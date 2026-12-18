@@ -215,12 +215,11 @@ export class Avatar {
     head.quaternion.copy(pq.invert().multiply(q));
   }
 
-  gripControl(side, point, direction, span, weight) {
-    const b = this.bones, hand = b[side+'Hand'], mid = b[side+'HandMiddle1'];
+  reachControl(side, point, weight, clearLap = false) {
+    const b = this.bones, hand = b[side+'Hand'];
     if (!hand || weight <= 0) return;
     hand.getWorldPosition(current);
-    const length = mid ? mid.getWorldPosition(palm).distanceTo(current)*.8 : .055;
-    wristGoal.copy(point).addScaledVector(direction,-length);
+    wristGoal.copy(point);
     // Move the wrist through space before solving the elbow. Blending two
     // independently solved rotations can flip the forearm midway to the rim.
     if (weight < 1) wristGoal.lerp(current, 1 - weight);
@@ -233,8 +232,26 @@ export class Avatar {
       fore.getWorldPosition(target).sub(upper);
       target.addScaledVector(lower, -target.dot(lower));
       if (target.lengthSq() > .0001) pole.lerp(target.normalize(), 1 - weight);
+      if (clearLap) {
+        // Short cabins put the rim near the lap. Lead the wrist forward
+        // so it never folds directly underneath the elbow pole.
+        const arc = Math.sin(weight * Math.PI);
+        target.set(0, 0, .12).applyAxisAngle(Y, this.root.rotation.y);
+        wristGoal.addScaledVector(target, arc);
+        target.set(side === 'Left' ? 1 : -1, 0, -.45).applyAxisAngle(Y, this.root.rotation.y);
+        pole.addScaledVector(target, arc);
+      }
     }
     reach(arm, fore, hand, wristGoal, pole, THREE.MathUtils.smoothstep(weight,0,.28));
+  }
+
+  gripControl(side, point, direction, span, weight) {
+    const b = this.bones, hand = b[side+'Hand'], mid = b[side+'HandMiddle1'];
+    if (!hand || weight <= 0) return;
+    hand.getWorldPosition(current);
+    const length = mid ? mid.getWorldPosition(palm).distanceTo(current)*.8 : .055;
+    wristGoal.copy(point).addScaledVector(direction,-length);
+    this.reachControl(side, wristGoal, weight);
     orientHand(hand,mid,b[side+'HandIndex1'],b[side+'HandPinky1'],direction,span,weight);
     for (const digit of ['Index','Middle','Ring','Pinky']) {
       for (let i=1; i<=3; i++) b[side+'Hand'+digit+i]?.rotateX(weight * (i === 2 ? .86 : .48));
@@ -315,6 +332,9 @@ export class Avatar {
     fingers.subVectors(handle,upper).normalize().addScaledVector(Y,-.32).normalize();
     wristGoal.copy(handle).addScaledVector(outside,.032).addScaledVector(fingers,-palmLength);
     pole.copy(outside).multiplyScalar(.38).addScaledVector(Y,-.91);
+    // Keep the elbow trailing the wrist at close inside handles.
+    target.set(0,0,-.34).applyAxisAngle(Y,this.root.rotation.y);
+    pole.addScaledVector(target, 1 - THREE.MathUtils.smoothstep(upper.distanceTo(handle), .25, .56));
     reach(arm,fore,hand,wristGoal,pole,influence);
     hand.getWorldPosition(current);
     if (digit) {

@@ -85,7 +85,7 @@ export class Arrest {
     return true;
   }
 
-  pose(dt, goal, look, speed) {
+  pose(dt, goal, look, speed, faceTarget = false) {
     const av=this.officer, root=av.root, pos=root.position;
     if (this.source.av) this.source.av.root.visible=false;
     if (this.source.seat) this.source.seat.visible=false;
@@ -93,7 +93,7 @@ export class Arrest {
     const dx=goal.x-pos.x, dz=goal.z-pos.z, distance=Math.hypot(dx,dz);
     const step=Math.min(distance,speed*dt);
     if (step>0) { pos.x+=dx*step/distance; pos.z+=dz*step/distance; }
-    const facing=distance>.18 ? goal : look;
+    const facing=!faceTarget && distance>.18 ? goal : look;
     const angle=Math.atan2(facing.x-pos.x,facing.z-pos.z)-root.rotation.y;
     root.rotation.y+=Math.atan2(Math.sin(angle),Math.cos(angle))*(1-Math.exp(-dt*14));
     const surface=this.jobs.world.walkAt || this.jobs.world.heightAt;
@@ -226,18 +226,31 @@ export class Arrest {
       police.releaseAt+=dt;
       this.exitTime+=dt;
       const {stand,side}=this.zone;
-      const goal=beside(this.car,stand.x+side*.55,stand.z-.96);
-      this.pose(dt,goal,w,2);
+      // Stay beside the sill while the driver turns. Step back with the
+      // driver, facing their shoulder rather than walking away from them.
       if (this.pulled) {
-        const arm=w.av.bones[side<0?'RightArm':'LeftArm'];
+        // On a high cab, wait for the descending elbow to reach street height.
+        const highCab = this.car.type === 'bus' || this.car.type === 'truck';
+        const step = 1 - smoothstep(j.progress, .01, highCab ? .23 : .37);
+        const goal = beside(this.car, stand.x + side * (-.54 + .48 * step), stand.z - .25 - .71 * step);
+        const look = w.av.bones.Hips.getWorldPosition(hip);
+        this.pose(dt,goal,look,2.8,true);
+
+        const lean = smoothstep(this.exitTime,0,.32) * smoothstep(j.progress,.07,.4);
+        this.officer.bones.Spine?.rotateX(.43 * lean);
+        this.officer.bones.Spine1?.rotateX(.21 * lean);
+        const hand = side < 0 ? 'Right' : 'Left';
+        const arm = w.av.bones[hand + (highCab ? 'ForeArm' : 'Arm')];
         if (arm) {
-          const hand = side < 0 ? 'Right' : 'Left';
           arm.getWorldPosition(grip);
           const shoulder = this.officer.bones[hand+'Arm'].getWorldPosition(hip);
-          const contact = 1 - smoothstep(shoulder.distanceTo(grip), .56, .88);
-          this.officer.handTo(hand, grip, contact * smoothstep(this.exitTime,0,.28) * smoothstep(j.progress,0,.28));
+          // Stop the wrist at the sleeve surface rather than the bone centre.
+          const distance = shoulder.distanceTo(grip);
+          grip.lerp(shoulder, .085 / Math.max(.085, distance));
+          const contact = 1 - smoothstep(distance, .72, 1.02);
+          this.officer.handTo(hand, grip, contact * smoothstep(this.exitTime,0,.28) * smoothstep(j.progress,.01,highCab ? .07 : .15));
         }
-      }
+      } else this.pose(dt,beside(this.car,stand.x+side*.55,stand.z-.96),w,2);
       return;
     }
     if (driving) return;

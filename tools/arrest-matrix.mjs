@@ -3,6 +3,7 @@
 // sequence. --all-cameras isolates each exit using six initial camera modes,
 // alternating the blocked side. ONLY=Swift,Erick limits a local rerun.
 import { launch, openPage } from './headless.mjs';
+import fs from 'node:fs';
 import assert from 'node:assert/strict';
 const { browser, context } = await launch({ width: 800, height: 450 });
 try {
@@ -20,6 +21,14 @@ try {
     }
   );
   await page.waitForFunction(() => window.__step, null, { timeout: 120000 });
+  const shots = process.env.SHOTS;
+  if (shots) {
+    fs.mkdirSync(shots, { recursive: true });
+    page.on('console', (msg) => {
+      const match = /^FRAME ([\w-]+) (.+)$/.exec(msg.text());
+      if (match) fs.writeFileSync(shots + '/' + match[1] + '.jpg', Buffer.from(match[2], 'base64'));
+    });
+  }
   const ids = await page.evaluate(async () => {
     const { VARIANTS, A } = await import('/src/core/assets.js');
     const { vehicleVariants } = await import('/src/vehicles/catalog.js');
@@ -100,7 +109,9 @@ try {
                 continue;
               }
             }
-            rows.push((stop ? g.mode === 'foot' : p.reason === 'Patrol collision') ? 'hit' : p.reason || 'miss');
+            rows.push(
+              (stop ? g.mode === 'foot' : p.reason === 'Patrol collision') ? 'hit' : p.reason || 'miss'
+            );
           }
           return rows;
         },
@@ -112,7 +123,7 @@ try {
       continue;
     }
     const results = await page.evaluate(
-      async ({ id, modes }) => {
+      async ({ id, modes, capture }) => {
         const { loadHi } = await import('/src/core/assets.js');
         await loadHi(id);
         const { shoeGap } = await import('/src/people/shoe-contact.js');
@@ -166,6 +177,9 @@ try {
           };
           const prev = {};
           row.clipped = 0;
+          row.closest = 10;
+          row.contactTicks = 0;
+          const camera = g.camera.clone();
           for (let n = 0; n < 430 && p.detained; n++) {
             j.update(dt, g.mode, car, {}, car.yaw, []);
             p.time += dt;
@@ -174,6 +188,41 @@ try {
             testCareer.updateCamera(dt);
             g.camera.updateMatrixWorld(true);
             w.group.updateMatrixWorld(true);
+            if (row.pull && g.mode === 'car') {
+              const limb = side < 0 ? 'Right' : 'Left';
+              const hand = a.officer.bones[limb + 'Hand'].getWorldPosition(w.group.position.clone());
+              const arm = w.av.bones[
+                limb + (['Bus', 'Truck'].includes(id) ? 'ForeArm' : 'Arm')
+              ].getWorldPosition(w.group.position.clone());
+              const gap = hand.distanceTo(arm);
+              row.closest = Math.min(row.closest, gap);
+              if (gap < 0.17) row.contactTicks++;
+            }
+            if (
+              (capture && [0, 24, 35, 48, 64, 96, 149, 201].includes(n)) ||
+              (capture && ['Bus', 'Truck'].includes(id) && [84, 105, 114].includes(n))
+            ) {
+              const angle = car.yaw + (side * Math.PI) / 2 + (Math.floor(view / 2) - 1) * 0.84;
+              const offset = ['Bus', 'Truck'].includes(id) ? car.driver.position.z : 0;
+              const center = car.group.position
+                .clone()
+                .set(
+                  car.x + side * Math.cos(car.yaw) * 1.4 + offset * Math.sin(car.yaw),
+                  car.y + 0.94,
+                  car.z - side * Math.sin(car.yaw) * 1.4 + offset * Math.cos(car.yaw)
+                );
+              camera.position.set(
+                center.x + 4 * Math.sin(angle),
+                car.y + 2.2,
+                center.z + 4 * Math.cos(angle)
+              );
+              camera.lookAt(center);
+              camera.fov = 41;
+              camera.updateProjectionMatrix();
+              g.renderer.render(g.scene, camera);
+              const data = g.renderer.domElement.toDataURL('image/jpeg', 0.86).split(',')[1];
+              console.log('FRAME ' + id + '-' + view + '-' + n + ' ' + data);
+            }
             if (!a.officer.root.visible) throw Error(id + ' officer disappeared');
             if (!w.group.visible) throw Error(id + ' driver disappeared');
             const screen = w.av.bones.Hips.getWorldPosition(w.group.position.clone()).project(g.camera);
@@ -199,7 +248,7 @@ try {
         }
         return rows;
       },
-      { id, modes }
+      { id, modes, capture: !!shots }
     );
     console.log(id, JSON.stringify(results));
     for (const row of results)
@@ -210,7 +259,7 @@ try {
         row.clipped ||
         (row.cabin && (!row.door || !row.pull)) ||
         row.max > 0.18 ||
-        (row.pull && !row.landed)
+        (row.pull && (!row.landed || !row.contactTicks))
       )
         failures.push([id, row]);
   }

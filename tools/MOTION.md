@@ -33,3 +33,20 @@ The two marked crossing fixtures are on compact-map access spurs. Pedestrians wa
 ## Vehicle appearance checks
 
 Run `node tools/car-views.mjs /tmp/cars-base` and `node tools/car-views.mjs /tmp/cars-high --high` from the project root. Each sheet has twelve orbit views, two elevated views, the grille and hatch, both front hubs, four open-door angles and two cabin views. The high run requests the detailed model where available. Use `ONLY=Swift,Alto` for a subset. The tool checks wheel-cap attachment on all four wheels of the affected cars. Inspect the images for remaining marks, clearance and trim alignment. These are isolated renders under neutral lighting.
+
+### Vehicle handoffs and arrest captures
+
+Run from the repository root with the Chromium installation used by the other motion checks.
+
+```sh
+SHOTS=/tmp/patna-driver node tools/vehicle-motion-matrix.mjs
+SHOTS=/tmp/patna-passenger node tools/vehicle-motion-matrix.mjs --passenger
+SHOTS=/tmp/patna-arrest node tools/arrest-matrix.mjs --all-cameras
+node tools/checks.mjs door takeover bolero baleno scorpio-glass swift fortuner stress
+```
+
+Omit `SHOTS` for numerical checks only. Set `ONLY=Swift,Baleno` to limit either matrix. Use a fresh output directory for each comparison.
+
+The car sweep runs the Balanced Marine Drive capture session with ambient traffic off and a fixed 60 Hz simulation step. For each catalog car it requests exit, entry and exit through F, then stages an occupied vehicle and starts the normal takeover interaction. The passenger run makes driver-side access unavailable in the fixture. Approach, door sweep, passenger handling and seat transfer still run in game code. Each saved phase has rear-quarter, side and front-quarter views. The motion check measures hand and forearm world movement and rotation and the departing driver's local wrist rotation during extraction.
+
+The arrest sweep starts from six camera modes, alternating the accessible side. Gameplay can override those modes during detention. The screen check uses the gameplay camera. Saved close-ups use a separate camera with three angles per side. Contact ticks measure wrist proximity to an upper arm or high-cab elbow, not mesh intersection or grasp force. The tests use controlled approaches and do not reproduce arbitrary road obstruction, network delays, live traffic or frame pacing.

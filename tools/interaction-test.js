@@ -53,8 +53,8 @@ button.addEventListener('click',async()=>{
         const position=hand.getWorldPosition(av.root.position.clone());
         const old=previousHands.get(hand);
         if (old) {
-          assert(old.position.distanceTo(position)<.15,'Hand jumped in '+phase);
-          assert(old.rotation.angleTo(hand.quaternion)<.42,'Wrist snapped in '+phase);
+          assert(old.position.distanceTo(position)<.15,'Hand jumped in '+phase+' '+(av===player?'player':'npc')+' '+side+' at '+g.jack.elapsed+' distance '+old.position.distanceTo(position));
+          assert(old.rotation.angleTo(hand.quaternion)<.42,'Wrist snapped in '+phase+' '+(av===player?'player':'npc')+' '+side+' at '+g.jack.elapsed+' angle '+old.rotation.angleTo(hand.quaternion));
         }
         previousHands.set(hand,{position,rotation:hand.quaternion.clone()});
       }

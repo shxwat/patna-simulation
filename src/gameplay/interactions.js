@@ -184,7 +184,18 @@ export class VehicleInteractions {
         // out over the sill in the first 55% of the haul, then the readable part: dragged clear and thrown
         const t = clamp((T - REACH) / HAUL, 0, 1);
         const u = 1 - ease(t);
+        // Preserve the final wheel grip at the seated-to-pulled handoff,
+        // then relax the wrists as the driver's arms leave the rim.
+        const hands = npc.avatar.bones;
+        const release = smoothstep(T - REACH, 0, .24);
+        if (release < 1) {
+          j.lastGrip ||= [hands.LeftHand.quaternion.clone(), hands.RightHand.quaternion.clone()];
+        }
         this.transfer(j, npc.avatar, u, dt, npc);
+        if (release < 1) {
+          hands.LeftHand.quaternion.slerp(j.lastGrip[0], 1 - release);
+          hands.RightHand.quaternion.slerp(j.lastGrip[1], 1 - release);
+        }
         // stumbling as he comes: the body pitches toward the player and twists
         const s = smoothstep(1 - u, .55, 1);
         npc.avatar.bones.Spine?.rotateX(-.35 * s);
@@ -193,14 +204,14 @@ export class VehicleInteractions {
       }
     }
     // the player: lean in and grab, then step back along the body as he hauls, then back to the door
-    const haul = smoothstep(T, REACH, REACH + HAUL * .7) * (1 - smoothstep(T, REACH + HAUL, REACH + HAUL + SETTLE));
+    const haul = smoothstep(T, REACH + HAUL * .18, REACH + HAUL * .79) * (1 - smoothstep(T, REACH + HAUL, REACH + HAUL + SETTLE));
     // he steps back along the body (out of the driver's way) and swings him out past the door
     const behind = j.npcStand && j.npcStand.z < j.stand.z - .5;   // no room out from the body: he goes behind
     // (tight against the median he steps forward into the door's mouth and drags the driver out past
     // his back toward the rear of the car instead)
     const back = toWorld(v, j.stand.x + j.side * (behind ? -.05 : .10) * haul, j.stand.z + (behind ? .48 : -.62) * haul);
     this.prepareWalker(target.set(back.x, this.world.heightAt(back.x, back.z, v.y), back.z), heading + j.side * (behind ? -.55 : .55) * haul, dt, 1);
-    const lean = smoothstep(T, 0, REACH * .8) * (1 - smoothstep(T, REACH + .15, REACH + HAUL * .6));
+    const lean = smoothstep(T, 0, REACH * .8) * (1 - smoothstep(T, REACH + HAUL * .38, REACH + HAUL * .72));
     av.bones.Spine?.rotateX(.5 * lean);
     av.root.position.x += Math.sin(heading) * .24 * lean; av.root.position.z += Math.cos(heading) * .24 * lean;
     groundShoes(av,this.world,v.y);
@@ -509,7 +520,8 @@ export class VehicleInteractions {
       }
       // During extraction the shoulder turns past the wheel. Interpolate
       // the wrist target instead of blending across opposing elbow rotations.
-      if (releasing && influence > 0 && influence < 1) {
+      if (!bike && !releasing && wheel) av.reachControl(name, grip, influence, true);
+      else if (releasing && influence > 0 && influence < 1) {
         av.bones[name+'Hand'].getWorldPosition(wrist);
         av.handTo(name, wrist.lerp(grip,influence), 1);
       } else av.handTo(name, grip, influence);
@@ -788,7 +800,11 @@ export class VehicleInteractions {
     } else if (j.phase === 'transfer') {
       const dismount = j.arrest && (v.type === 'bike' || v.type === 'auto');
       const duration = v.type === 'bus' || v.type === 'truck' ? 2.05 : j.pulled ? 1.16 : dismount ? 1.26 : j.profile.transfer;
-      const fraction = clamp(j.elapsed / duration, 0, 1);
+      // Crossing the centre console from the opposite door adds roughly
+      // twice the lateral seat offset to the driver's path.
+      const across = j.door && !j.arrest && j.side * v.driver.position.x < 0;
+      const crossing = across ? Math.min(.8, Math.abs(v.driver.position.x) * 2) : 0;
+      const fraction = clamp(j.elapsed / (duration + crossing), 0, 1);
       j.support = j.exiting ? 1 - smoothstep(fraction,.3,1) : Math.max(j.support,smoothstep(fraction,0,.65));
       // Each sill crossing already has its own easing. Avoid speeding
       // through the centre of the pull with a second smoothstep.
