@@ -221,7 +221,20 @@ export class Avatar {
     hand.getWorldPosition(current);
     const length = mid ? mid.getWorldPosition(palm).distanceTo(current)*.8 : .055;
     wristGoal.copy(point).addScaledVector(direction,-length);
-    this.handTo(side,wristGoal,weight);
+    // Move the wrist through space before solving the elbow. Blending two
+    // independently solved rotations can flip the forearm midway to the rim.
+    if (weight < 1) wristGoal.lerp(current, 1 - weight);
+    const arm = b[side+'Arm'], fore = b[side+'ForeArm'];
+    pole.set(side === 'Left' ? .45 : -.45, -.92, -.18).applyAxisAngle(Y, this.root.rotation.y);
+    if (weight < 1 && arm && fore) {
+      // Start in the animated elbow plane, then fold down towards the seat.
+      arm.getWorldPosition(upper);
+      lower.subVectors(current, upper).normalize();
+      fore.getWorldPosition(target).sub(upper);
+      target.addScaledVector(lower, -target.dot(lower));
+      if (target.lengthSq() > .0001) pole.lerp(target.normalize(), 1 - weight);
+    }
+    reach(arm, fore, hand, wristGoal, pole, THREE.MathUtils.smoothstep(weight,0,.28));
     orientHand(hand,mid,b[side+'HandIndex1'],b[side+'HandPinky1'],direction,span,weight);
     for (const digit of ['Index','Middle','Ring','Pinky']) {
       for (let i=1; i<=3; i++) b[side+'Hand'+digit+i]?.rotateX(weight * (i === 2 ? .86 : .48));

@@ -5,6 +5,27 @@ const OPEN = 1.01;
 const rotationAxis = new THREE.Vector3(0,1,0);
 const normal = new THREE.Vector3();
 
+// Low-detail cabins have a single lining box spanning both doors. Their
+// side labels are reversed on some models, so use the actual hinge side.
+// Shorten only the clone's transform. The shared traffic mesh stays intact.
+export function fitDoorLinings(root, doors) {
+  root.traverse(mesh => {
+    if (!mesh.isMesh || !/_lining_wall_/.test(mesh.name)) return;
+    const geometry = mesh.geometry;
+    if (!geometry.boundingBox) geometry.computeBoundingBox();
+    const { min, max } = geometry.boundingBox;
+    const side = Math.sign(mesh.position.x + (min.x + max.x) * mesh.scale.x / 2);
+    const door = doors.get(side);
+    if (!door || mesh.parent !== door.pivot.parent) return;
+    const rear = mesh.position.z + min.z * mesh.scale.z;
+    const edge = door.pivot.position.z + door.latch.position.z;
+    if (edge <= rear || edge >= mesh.position.z + max.z * mesh.scale.z) return;
+    mesh.scale.z = (edge - rear) / (max.z - min.z);
+    mesh.position.z = rear - min.z * mesh.scale.z;
+    mesh.updateMatrix();
+  });
+}
+
 export class VehicleDoor {
   constructor(pivot, outer, inner, latch, side) {
     this.pivot = pivot;

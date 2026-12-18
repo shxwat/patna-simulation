@@ -174,7 +174,7 @@ export class VehicleInteractions {
       return;
     }
     const T = j.elapsed, npc = v.npc;
-    const REACH = .50, HAUL = 1.30, SETTLE = .35;
+    const REACH = .56, HAUL = 1.42, SETTLE = .45;
     const heading = v.yaw - j.side * Math.PI * .49;
     if (!j.startled) { j.startled = true; this.sound('startle', w.x, y + 1, w.z); }
     // the driver: seated and flinching while the hands come in, then hauled out along the cabin path
@@ -183,7 +183,7 @@ export class VehicleInteractions {
       else {
         // out over the sill in the first 55% of the haul, then the readable part: dragged clear and thrown
         const t = clamp((T - REACH) / HAUL, 0, 1);
-        const u = t < .55 ? 1 - .7 * ease(t / .55) : .3 * (1 - ease((t - .55) / .45));
+        const u = 1 - ease(t);
         this.transfer(j, npc.avatar, u, dt, npc);
         // stumbling as he comes: the body pitches toward the player and twists
         const s = smoothstep(1 - u, .55, 1);
@@ -205,7 +205,7 @@ export class VehicleInteractions {
     av.root.position.x += Math.sin(heading) * .24 * lean; av.root.position.z += Math.cos(heading) * .24 * lean;
     groundShoes(av,this.world,v.y);
     if (npc && !j.released) {
-      const grabW = smoothstep(T, .05, REACH) * (1 - smoothstep(T, REACH + HAUL * .8, REACH + HAUL));
+      const grabW = smoothstep(T, .05, REACH) * (1 - smoothstep(T, REACH + HAUL * .60, REACH + HAUL * .94));
       const chest = npc.avatar.bones.Spine2 || npc.avatar.bones.Spine1 || npc.avatar.bones.Spine;
       // Keep the two grips on their respective sides of the jacket
       // even as the driver's shoulders turn through the opening.
@@ -628,7 +628,7 @@ export class VehicleInteractions {
     this.stepFoot(av, inner, standingFeet[inner], plantInner, well, u, j.pulled ? [.06,.31] : [.14, .28], j.pulled ? [.35,.77] : [.44, .70], sillTop);
     // Match the seated pose at the handoff to driving. Passengers have
     // their own seated animation and never reach for the steering wheel.
-    if (!npc || npc === v.npc) this.drivingHands(v,av,smoothstep(u,j.pulled ? .68 : .74,1),j.pulled);
+    if (!npc || npc === v.npc) this.drivingHands(v,av,smoothstep(u,j.pulled || npc ? .58 : .62,.99),j.pulled || !!npc);
     if (u < .75) groundShoes(av,this.world,v.y);
     if (!npc) {
       this.walker.x = av.root.position.x; this.walker.z = av.root.position.z;

@@ -19,7 +19,7 @@ function pointBone(bone, child, x, y, z, weight) {
 export function surrender(walker, dt, remaining, pulled = false) {
   const { av, group, yaw, x, y, z } = walker, b = av.bones;
   const elapsed = SURRENDER_SECONDS - remaining;
-  const hands = smoothstep(elapsed, pulled ? .62 : 0, pulled ? 1.36 : .56) * smoothstep(remaining, 0, .47);
+  const hands = smoothstep(elapsed, pulled ? .93 : 0, pulled ? 1.62 : .56) * smoothstep(remaining, 0, .47);
   const knees = smoothstep(elapsed, pulled ? 0 : .38, pulled ? .46 : 1.32) * smoothstep(remaining, .28, 1.12);
   const s = Math.sin(yaw), c = Math.cos(yaw);
   group.position.set(x,y,z);
@@ -28,7 +28,7 @@ export function surrender(walker, dt, remaining, pulled = false) {
   av.move(0,dt,'idle','walk',0,{ lockFeet:false });
   // A forceful exit drops the weight onto the knees first. The torso
   // folds forward and the hands brace before rising into surrender.
-  const brace = pulled ? smoothstep(elapsed,0,.44)*(1-smoothstep(elapsed,.57,1.08)) : 0;
+  const brace = pulled ? smoothstep(elapsed,0,.44)*(1-smoothstep(elapsed,.78,1.30)) : 0;
   b.Spine?.rotateX(.14 * knees + .67 * brace);
   b.Spine1?.rotateX(.43 * brace);
   b.Head?.rotateX(.19 * hands);

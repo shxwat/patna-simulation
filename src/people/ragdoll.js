@@ -71,9 +71,9 @@ export class Ragdoll {
     const chest=part('Spine','Neck',.151,23,hips,[.54,.32,.4]);
     part('Head',at('Head').addScaledVector(up,.116),.119,5,chest,[.59,.47,.72]);
     for (const prefix of ['Left','Right']) {
-      const upper=part(prefix+'Arm',prefix+'ForeArm',.062,2.4,chest,[1.85,1.32,.88]);
-      const fore=part(prefix+'ForeArm',prefix+'Hand',.049,1.45,upper,[-2.32,.09]);
-      part(prefix+'Hand',at(prefix+'Hand').addScaledVector(up,-.12),.048,.65,fore,[.68,.48,.45]);
+      const upper=part(prefix+'Arm',prefix+'ForeArm',.062,2.4,chest,[1.48,1.1,.65]);
+      const fore=part(prefix+'ForeArm',prefix+'Hand',.049,1.45,upper,[-2.28,.025]);
+      part(prefix+'Hand',at(prefix+'Hand').addScaledVector(up,-.12),.048,.65,fore,[.46,.32,.32]);
       const thigh=part(prefix+'UpLeg',prefix+'Leg',.086,8,hips,[.63,1.12,.38]);
       const shin=part(prefix+'Leg',prefix+'Foot',.061,3.8,thigh,[-.14,2.35]);
       part(prefix+'Foot',at(prefix+'Foot').addScaledVector(forward,.145),.062,1.2,shin,[.54,.33,.23]);
@@ -99,13 +99,13 @@ export class Ragdoll {
     cfg.position=vec(center);
     cfg.rotation.fromQuat(new Quat(rotation.x,rotation.y,rotation.z,rotation.w));
     cfg.type=density ? RigidBodyType.DYNAMIC : RigidBodyType.STATIC;
-    cfg.angularDamping=2.15;
+    cfg.angularDamping=3.3;
     cfg.linearDamping=.34;
     const body=new RigidBody(cfg), shape=new ShapeConfig();
     shape.geometry=geometry;
     shape.density=density || 1;
     shape.friction=this.friction;
-    shape.restitution=.035;
+    shape.restitution=.01;
     body.addShape(new Shape(shape));
     this.world.addRigidBody(body);
     return body;

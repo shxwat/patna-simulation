@@ -7,7 +7,7 @@ try {
   await page.waitForFunction(() => window.__game, null, {timeout:90000});
   const result = await page.evaluate(async () => {
     const { A, loadHi, hasHighModel } = await import('/src/core/assets.js');
-    const { VehicleDoor } = await import('/src/vehicles/door.js');
+    const { VehicleDoor, fitDoorLinings } = await import('/src/vehicles/door.js');
     const THREE = await import('three');
     const failures = [];
     let checked = 0;
@@ -28,6 +28,7 @@ try {
           const get = part => src.getObjectByName(prefix + part + '_' + role);
           const pivot = get('door');
           const door = new VehicleDoor(pivot, get('grip_outer'), get('grip_inner'), get('door_back'), side);
+          fitDoorLinings(src, new Map([[side, door]]));
           const label = [name, obj === car.hi ? 'high' : 'low', role].join(' ');
           const ray = new THREE.Raycaster();
           src.updateMatrixWorld(true);
@@ -49,6 +50,12 @@ try {
           door.request(door,true);
           for (let i=0;i<90;i++) door.step(1/60);
           src.updateMatrixWorld(true);
+          src.traverse(mesh => {
+            if (!mesh.isMesh || !/_lining_wall_/.test(mesh.name)) return;
+            const box = new THREE.Box3().setFromObject(mesh);
+            if (Math.sign(box.min.x + box.max.x) === side && box.max.z > pivot.position.z + door.latch.position.z + .001)
+              failures.push(label + ' fixed cabin lining');
+          });
           if (probes.length < 4 || probes.some(p => p.mesh.localToWorld(p.local.clone()).distanceTo(p.closed) < .20))
             failures.push(label + ' insufficient travel (' + probes.length + ' hits)');
           door.request(door,false);

@@ -170,7 +170,9 @@ export class Arrest {
     this.reach+=dt;
     if (citation || !door) return this.reach>.4;
     door.grip(grip);
-    this.officer.handTo(side<0?'Right':'Left',grip,smoothstep(this.reach,0,.32));
+    // Release the handle before the officer steps behind the open door.
+    const hold = smoothstep(this.reach, 0, .32) * (1 - smoothstep(door.angle, .36, .94));
+    this.officer.handTo(side<0?'Right':'Left',grip,hold);
     if (this.reach<.32 || !door.request(this,true)) return false;
     if (!door.angle) this.jobs.sound('hinge',goal.x,goal.y+.75,goal.z);
     if (!door.step(dt,a=>this.jobs.sweepClear(car,door,a))) {
@@ -228,7 +230,13 @@ export class Arrest {
       this.pose(dt,goal,w,2);
       if (this.pulled) {
         const arm=w.av.bones[side<0?'RightArm':'LeftArm'];
-        if (arm) this.officer.handTo('Right',arm.getWorldPosition(grip),smoothstep(this.exitTime,0,.2)*smoothstep(j.progress,0,.18));
+        if (arm) {
+          const hand = side < 0 ? 'Right' : 'Left';
+          arm.getWorldPosition(grip);
+          const shoulder = this.officer.bones[hand+'Arm'].getWorldPosition(hip);
+          const contact = 1 - smoothstep(shoulder.distanceTo(grip), .56, .88);
+          this.officer.handTo(hand, grip, contact * smoothstep(this.exitTime,0,.28) * smoothstep(j.progress,0,.28));
+        }
       }
       return;
     }

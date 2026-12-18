@@ -11,7 +11,7 @@ import { Avatar, advanceGait, bakePose } from '../people/people.js';
 import { contactMaterial, vehicleCaster } from '../vehicles/vehicle-shadows.js';
 import { lampKind, movingPart, collectLamps, buildAux, auxLampMat, beamMaterial, beamGeometry } from '../vehicles/vehicle-lamps.js';
 import { rigShellDoors, shellDoorProfile } from '../vehicles/shell-doors.js';
-import { VehicleDoor } from '../vehicles/door.js';
+import { VehicleDoor, fitDoorLinings } from '../vehicles/door.js';
 import { SCORPIO_S11 } from '../vehicles/scorpio-s11.js';
 import { buildInterior, CarInterior } from '../vehicles/car-interior.js';
 import { detailTrafficBody, detailTrafficLamp, detailTrafficTyre } from '../vehicles/traffic-car-detail.js';
@@ -288,6 +288,7 @@ export class PlayerVehicle {
       const latch = pivot?.getObjectByName(prefix + 'door_back_' + name);
       if (pivot && outer && inner && latch) this.doors.set(side,new VehicleDoor(pivot,outer,inner,latch,side));
     }
+    if (this.doors.size) fitDoorLinings(src, this.doors);
     // the cabin cowl was modelled up to eye height and hid the road; keep it below the windscreen base
     src.traverse((o) => {
       if (!o.isMesh || o.name !== 'int_cowl') return;
