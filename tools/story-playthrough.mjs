@@ -77,6 +77,11 @@ try {
             if (Math.abs(Math.sin(turn)) > 0.38) keys.push(Math.sin(turn) > 0 ? 'a' : 'd');
           }
         } else {
+          if (id === 'bulletRide' && a.speed > 1 && g.camS.mode !== 5) {
+            if (g.walker.group.visible || a.driver.visible || !s.actors.get('raghu').group.visible ||
+                !s.actors.get('mamaji').group.visible)
+              throw Error('Expected only Raghu and Mama on the moving Bullet');
+          }
           const route = p.bulletRoute;
           while (index < route.length - 1 && d(...route[index]) < Math.max(5, a.speed * 0.72)) index++;
           const [x, z] = route[index];

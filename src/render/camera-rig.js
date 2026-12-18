@@ -171,7 +171,9 @@ export function createCameraRig({
           : camS.mode;
     const first = m === 5;
     car.driver.visible = false;
-    walker.group.visible = !first;
+    const castDriver = mode === 'car' && car.storyDriver;
+    walker.group.visible = !first && !castDriver;
+    if (castDriver) castDriver.group.visible = !first && !castDriver.hidden;
     const riding = mode === 'car' && car.type === 'bike';
     if (riding && !walker.helmet) walker.helmet = wearHelmet(walker.av, 0x292b30);
     if (walker.helmet) walker.helmet.visible = riding;

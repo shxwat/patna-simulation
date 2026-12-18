@@ -356,7 +356,7 @@ export class Actor {
       if (s.name === 'driver' && s.vehicle.pv.bikeFit) this.body.avatar?.bikeContacts(s.vehicle.pv);
       if (s.name === 'pillion') {
         const driver = s.vehicle.occupants.get('driver');
-        // Target the top of the sleeve, not the centre of the shoulder joint.
+        // Roll the palm down the outer sleeve so the thumb clears the collar.
         // Palm faces down, with fingers extending over the front of the shoulder.
         if (driver) for (const side of ['Left', 'Right']) {
           const shoulder = driver.body.bone(side + 'Arm');
@@ -365,13 +365,13 @@ export class Actor {
           const sign = side === 'Left' ? 1 : -1;
           const frame = driver.group.matrixWorld;
           const wrist = shoulder.getWorldPosition(v2);
-          v1.set(-.015 * sign, .101, -.078).applyQuaternion(driver.group.getWorldQuaternion(q1));
+          v1.set(.019 * sign, .096, -.064).applyQuaternion(driver.group.getWorldQuaternion(q1));
           wrist.add(v1);
           reach(bones[side + 'Arm'], bones[side + 'ForeArm'], bones[key], wrist,
             v1.set(sign * .55, -1, -.15).transformDirection(frame), 1);
           orientHand(bones[key], bones[key+'Middle1'], bones[key+'Index1'], bones[key+'Pinky1'],
-            v1.set(-.12 * sign, -.12, 1).transformDirection(frame),
-            v2.set(sign, 0, .12).transformDirection(frame), 1);
+            v1.set(-.035 * sign, -.12, 1).transformDirection(frame),
+            v2.set(sign, -.46, .02).transformDirection(frame), 1);
         }
       }
     }
@@ -527,11 +527,16 @@ export class StoryVehicle {
   }
   vacate(actor) {
     for (const [name, who] of this.occupants) if (who === actor) this.occupants.delete(name);
+    if (this.pv.storyDriver === actor) this.hideRider();
   }
   occupant(name) { return this.occupants.get(name) ?? null; }
   // the vehicle's own baked hero rider is replaced by the seated actors
   hideRider() {
     const pv = this.pv;
+    // The driving camera normally shows the free-roam walker in this seat.
+    // Restore the cast after first person when the shot takes control again.
+    if (pv.storyDriver) pv.storyDriver.group.visible = !pv.storyDriver.hidden;
+    pv.storyDriver = this.controlled ? this.occupants.get('driver') : null;
     pv.driver.visible = !this.occupants.size && pv.driven && this.controlled;
     for (const m of pv.riderMeshes || []) m.visible = false;
   }
