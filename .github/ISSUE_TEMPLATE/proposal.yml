@@ -1,0 +1,24 @@
+name: Feature or improvement
+description: Propose a focused improvement to gameplay, accessibility, tools or documentation.
+title: "[Proposal] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Who encounters the problem and when?
+      description: Describe a specific route, interaction or development task.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would improve the experience?
+      description: Describe the smallest useful change and how someone could verify it.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Alternatives, constraints and contribution scope
+      description: Mention device impact, asset sources or accessibility needs. If requesting permission to contribute, describe your proposed work and the access needed.

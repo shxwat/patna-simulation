@@ -1,0 +1,31 @@
+name: Map correction
+description: Flag an incorrect road, landmark, crossing or elevation in Patna.
+title: "[Map] "
+labels: ["bug"]
+body:
+  - type: input
+    id: location
+    attributes:
+      label: Public landmark or map coordinates
+      placeholder: Patna Junction, north entrance facing Mahavir Mandir
+    validations:
+      required: true
+  - type: textarea
+    id: approach
+    attributes:
+      label: Approach and camera direction
+      description: Where did you start? Were you on a flyover, a ramp or the road below?
+    validations:
+      required: true
+  - type: textarea
+    id: correction
+    attributes:
+      label: What does the game show and what should be there?
+      description: Include when you last saw the location and whether the change is temporary.
+    validations:
+      required: true
+  - type: textarea
+    id: sources
+    attributes:
+      label: Supporting evidence
+      description: Link a public map or attach your own redacted photos and in-game screenshots. Avoid private addresses.
