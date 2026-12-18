@@ -694,10 +694,11 @@ export default {
         }
         await ctx.wait(.5);
         const cig = raghu.attach('cigarette', 'RightHand');
+        cig.userData.setEmber(0);
+        await ctx.wait(.85);
+        if (!raghu.body.handPose) raghu.attach(cig, 'Head', cig.userData.mounts.lips);
         ctx.cue('lighter', { gain: 0.85 });
-        await ctx.wait(0.45);
-        raghu.attach(cig, 'Head', cig.userData.mounts.lips);
-        cig.userData?.setEmber?.(1.0);
+        cig.userData.setEmber(1);
         ctx.cue('puff', { gain: 0.85 });
         await ctx.shot({
           pose: [offsetFrom(s.cigaretteSpot, 1.4, 1.52, 1.8)],
@@ -708,10 +709,10 @@ export default {
           duration: 2.0,
           blend: 0.3,
         });
+        raghu.detach(cig)?.userData.dispose?.();
         await ctx.say('raghu', 'Bas Mama, aa gaya aapka chahita bhanja.', { voice: 'ch1_s8_raghu_01' });
 
         // Call from the courtyard. Mama answers from the ground-floor doorway.
-        raghu.detach(cig);
         ctx.cue('hum', { gain: 0.78 });
         await ctx.parallel(
           ctx.shot({

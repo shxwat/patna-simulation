@@ -55,6 +55,56 @@ export function holdProp(body, prop) {
   }
   const forward = v(),
     across = v();
+  if (prop.userData.prop === 'cigarette') {
+    const mount = prop.userData.mounts.lips;
+    const angle = new THREE.Quaternion().setFromEuler(new THREE.Euler(...mount.rotation));
+    const arm = [b.RightArm, b.RightForeArm, b.RightHand];
+    const rest = arm.map(() => new THREE.Quaternion());
+    const grip = v(), offset = v();
+    function fingers() {
+      b.RightHandIndex3.getWorldPosition(grip);
+      grip.lerp(b.RightHandMiddle3.getWorldPosition(base), .5);
+      return root.worldToLocal(grip);
+    }
+    return function puff() {
+      const t = body.time - start;
+      const lift = step(t, 0, .82) - step(t, 2.02, 2.8);
+      root.updateWorldMatrix(true, true);
+      arm.forEach((bone, i) => rest[i].copy(bone.quaternion));
+      // Fit the filter to the closed lip seam in the head's rotating frame.
+      root.getWorldQuaternion(inv).invert();
+      b.Head.getWorldQuaternion(q).premultiply(inv);
+      root.worldToLocal(b.Head.getWorldPosition(lip));
+      lip.add(base.fromArray(mount.position).applyQuaternion(q));
+      prop.quaternion.copy(q).multiply(angle);
+      offset.set(0, 0, .042).applyQuaternion(prop.quaternion);
+      goal.copy(lip).add(offset);
+      hand('Right', goal, forward.set(.94, .38, -.16), across.set(-.3, 1, 0));
+      for (const finger of ['Ring', 'Pinky']) {
+        b['RightHand' + finger + '1'].rotateX(.35 * lift);
+        b['RightHand' + finger + '2'].rotateX(.78 * lift);
+      }
+      // Correct for finger length, keeping the wrist orientation during IK.
+      b.RightHand.getWorldQuaternion(palm);
+      goal.sub(fingers());
+      b.RightHand.getWorldPosition(wrist);
+      wrist.add(goal.applyQuaternion(root.getWorldQuaternion(q)));
+      reach(b.RightArm, b.RightForeArm, b.RightHand, wrist,
+        pole.set(-.68, -1, -.12).transformDirection(root.matrixWorld), 1);
+      b.RightForeArm.getWorldQuaternion(parent).invert();
+      b.RightHand.quaternion.copy(parent.multiply(palm));
+      arm.forEach((bone, i) => bone.quaternion.slerp(rest[i], 1 - lift));
+      prop.position.copy(fingers()).sub(offset).lerp(lip, lift);
+      for (const finger of ['Index', 'Middle']) {
+        const key = 'RightHand' + finger;
+        const side = finger === 'Index' ? 1 : -1;
+        goal.set(0, side * .013, .042).applyQuaternion(prop.quaternion).add(prop.position);
+        pole.set(-.35, side, .6).transformDirection(root.matrixWorld);
+        reach(b[key + '1'], b[key + '2'], b[key + '3'], root.localToWorld(goal), pole, (side > 0 ? .42 : .35) * lift);
+      }
+      if (t > 1.35) prop.userData.setEmber(1 - .8 * step(t, 1.35, 2.1));
+    };
+  }
   if (!bite)
     return function hold() {
       const t = body.time - start;

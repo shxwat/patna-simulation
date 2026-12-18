@@ -24,6 +24,25 @@ try {
       }
       return count;
     }
+    // Independent head-local measurement of Raghu's closed lip seam.
+    const smoker = spawnBody('raghu'), cig = makeProp('cigarette');
+    smoker.play('idle', { fade: 0 });
+    smoker.attach(cig);
+    const previous = new Vector3(), seam = new Vector3(.009, 0, .126);
+    out.filterStep = out.lipError = 0;
+    for (let i = 1; i <= 170; i++) {
+      smoker.update(1 / 60);
+      cig.getWorldPosition(v);
+      if (i > 1) out.filterStep = Math.max(out.filterStep, v.distanceTo(previous));
+      previous.copy(v);
+      if (i >= 52 && i <= 120) {
+        const head = smoker.bones.Head;
+        head.worldToLocal(v).multiplyScalar(head.getWorldScale(new Vector3()).x);
+        out.lipError = Math.max(out.lipError, v.distanceTo(seam));
+      }
+    }
+    smoker.detach(cig);
+    cig.userData.dispose();
     for (const name of ['phone', 'paanipuriPlate']) {
       const a = spawnBody('raghu'),
         girl = spawnBody('girl');
@@ -110,6 +129,8 @@ try {
     return out;
   });
   console.log(metrics);
+  assert.ok(metrics.lipError < .003, 'Filter must meet the lip seam');
+  assert.ok(metrics.filterStep < .06, 'No jump from hand to face');
   assert.equal(metrics.phone, 0);
   assert.equal(metrics.paanipuriPlate, 0);
   assert.ok(metrics.pickupHeight < .2, 'Avoid a high windup before picking up the puri');

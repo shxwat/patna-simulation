@@ -272,7 +272,7 @@ class Body {
     if (typeof k === 'number') object.scale.setScalar(k / s); else object.scale.fromArray(k).divideScalar(s);
     object.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
     this.attached.add(object);
-    if (['paanipuriPlate', 'phone', 'chaiCup'].includes(object.userData.prop)) {
+    if (['paanipuriPlate', 'phone', 'chaiCup', 'cigarette'].includes(object.userData.prop)) {
       this.held = object;
       this.heldAt = this.time;
       this.sipAt = this.id === 'raghu' ? .25 : Infinity;

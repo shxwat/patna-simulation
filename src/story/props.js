@@ -239,7 +239,7 @@ function cigarette() {
   ],
     // between index and middle finger, lit end away from the palm
     { bone: 'RightHand', position: [0.004, 0.072, -0.006], rotation: [-PI / 2 + 0.3, 0, 0] },
-    { mounts: { lips: { bone: 'Head', position: [0.012, 0.012, 0.105], rotation: [0.15, 0.25, 0] } } });
+    { mounts: { lips: { bone: 'Head', position: [0.009, 0, 0.126], rotation: [0.15, 0.25, 0] } } });
   // a soft glow card at the tip, scaled with the ember (brightens on a puff)
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: cvTex(32, 32, (g) => { const gr = g.createRadialGradient(16, 16, 0, 16, 16, 16); gr.addColorStop(0, 'rgba(255,140,60,1)'); gr.addColorStop(1, 'rgba(255,90,20,0)'); g.fillStyle = gr; g.fillRect(0, 0, 32, 32); }, false), color: 0xff8a3a, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
   glow.position.set(0, 0, L - 0.002); glow.scale.setScalar(0.022); glow.name = 'emberGlow';
