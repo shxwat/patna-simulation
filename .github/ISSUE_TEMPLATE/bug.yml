@@ -1,0 +1,40 @@
+name: Gameplay or performance bug
+description: Report a crash, control problem, animation glitch or frame drop.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "For security concerns, [report privately](https://github.com/shxwat/patna-simulation/security/advisories/new). Remove personal data and tokens from captures."
+  - type: input
+    id: build
+    attributes:
+      label: Build and location
+      placeholder: Stage, Marine Drive, beside the first roundabout
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce this?
+      description: Include the starting point, vehicle, camera, inputs and how often it happens.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: Device and settings
+      placeholder: Device, OS, browser version, graphics preset, resolution, weather and traffic
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Screenshots, clip or first console error
+      description: For stutters, mention whether this happened on first load or after repeating the route.
