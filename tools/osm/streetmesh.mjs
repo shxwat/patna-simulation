@@ -21,7 +21,10 @@ import { linkStreetKey } from '../../src/realmap/data.js';
 // node tools/osm/streetmesh.mjs --loc <id>: a playable location's streets (assets/locations/<id>/map.json,
 // flyovers and their ramps left out) into assets/locations/<id>/streetmesh.bin.gz
 const LOC = process.argv.includes('--loc') ? process.argv[process.argv.indexOf('--loc') + 1] : null;
-const OSM = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../assets', LOC ? 'locations/' + LOC : 'osm');
+const candidate = process.argv.indexOf('--scale-dir');
+if (candidate >= 0) (await import("./scale-clipper.mjs")).batchMinima(ClipperLib);
+if (candidate >= 0 && (!process.argv.includes('--city') || LOC)) throw Error('Use --scale-dir with --city only');
+const OSM = candidate >= 0 ? path.resolve(process.argv[candidate+1]) : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../assets', LOC ? 'locations/' + LOC : 'osm');
 const LOC_MAP = LOC ? JSON.parse(fs.readFileSync(path.join(OSM, 'map.json'), 'utf8')) : null;
 const unified = process.argv.includes('--city');
 function read(name) {
@@ -268,7 +271,7 @@ console.log(`${ways.length} ways -> ${tiles.size} tiles, ${vertices} vertices, $
 const { partitionStreets } = await import('./partition-streets.mjs');
 const partition = partitionStreets(buffer, path.join(outputDir,'chunks'));
 if (unified) {
-  const original = new Set(JSON.parse(fs.readFileSync(path.join(OSM,'chunks/index.json'))).tiles.map(t=>t.file));
+  const original = candidate >= 0 ? new Set() : new Set(JSON.parse(fs.readFileSync(path.join(OSM,'chunks/index.json'))).tiles.map(t=>t.file));
   for(const t of partition.tiles) if(original.has(t.file)){
     fs.unlinkSync(path.join(outputDir,'chunks',t.file));
     t.file='../'+t.file;

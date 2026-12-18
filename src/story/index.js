@@ -123,6 +123,7 @@ export function createStory(game) {
   const reducedMotion = !!game.reducedMotion || matchMedia('(prefers-reduced-motion: reduce)').matches;
   const actors = new Map(), vehicles = new Map();
   let modules = null, ui = null, audio = silentAudio, places = {}, set = null, setName = null;
+  let openingCovered = false;
   let chapter = null, scene_ = null, token = null, clock = 0, mode = 'idle', revealPending = false;
   let timers = [], grade = null, gradeName = 'day', userLens = null, baseBloom = null, baseThreshold = null, baseWarmth = null;
   let playState = null, marker = null, savedEnv = null, stallCovered = false, aborted = false, prompt = null;
@@ -133,6 +134,7 @@ export function createStory(game) {
     game, scene, camera, world, traffic, actors, vehicles, reducedMotion, tick: TICK, prefetchPoints: [],
     get active() { return mode !== 'idle'; },
     // the story draws the camera and owns input (a cutscene); false while the player has control
+    afterRender(canvas) { ui?.captureMemory?.(canvas); },
     get drawsCamera() { return mode === 'cutscene'; },
     // Keep the last rendered image under the fade while the next set loads.
     get betweenShots() { return mode === 'cutscene' && !director.current; },
@@ -475,6 +477,7 @@ export function createStory(game) {
     kill(own);
     if (aborted) return false;
     if (skipped) {
+      openingCovered = false;
       ui.clear?.();
       await ui.fade?.('black', .25);
       revealPending = true;
@@ -499,6 +502,10 @@ export function createStory(game) {
     const from = options.resume ?? options.from;
     let start = typeof from === 'number' ? from : Math.max(0, script.scenes.findIndex((s) => s.id === from));
     if (start >= script.scenes.length) start = 0;
+    // The free-roam framebuffer can still be visible while the first coach
+    // and cast load. Reveal it only after the director poses the first shot.
+    openingCovered = start === 0 && script.scenes[0]?.fadeIn === true;
+    if (openingCovered) ui.fade?.('black', 0);
     // Earlier end hooks spawn seated actors too. Don't cache fallback bodies while their models load.
     if (start > 0) await castReady;
     // resuming: earlier scenes' end states are applied instantly, so the world is as if they had played
@@ -516,6 +523,7 @@ export function createStory(game) {
   }
 
   function finishChapter() {
+    openingCovered = false;
     const hero = actors.get('raghu');
     const pose = hero && !hero.hidden ? { x: hero.x, y: hero.seated ? undefined : hero.y, z: hero.z, yaw: hero.yaw } : null;
     for (const v of vehicles.values()) if (v.controlled) { v.controlled = false; game.releaseVehicle?.(v.pv); }
@@ -604,6 +612,10 @@ export function createStory(game) {
     }
     if (mode !== 'cutscene' || !director.current) return false;
     director.present(alpha, dt);
+    if (openingCovered && director.current.started) {
+      openingCovered = false;
+      ui.fade?.('clear', .4);
+    }
     game.sky?.position.copy(camera.position);
     const f = director.focus;
     game.updateSunShadow?.(f.x, f.y, f.z);

@@ -8,7 +8,7 @@ import { updatePoles, poleAt } from './world/streetlight-impact.js';
 import { PhysicsEvents } from './physics/events.js';
 import { repair, syncDents, flushDents, readyDents, handDents } from './vehicles/damage.js';
 import { createCareer } from './ui/career.js';
-import { isUnifiedCity } from './locations/geography.js';
+import { isUnifiedCity, shortCity } from './locations/geography.js';
 import * as THREE from 'three';
 import * as C from './core/config.js';
 import { buildDiara } from './world/compact/diara.js';
@@ -173,7 +173,10 @@ class CityScene extends THREE.Scene {
     const children = this.children;
     for (let i = 0; i < children.length; i++) {
       const child = children[i];
-      if (child.visible && !child.userData.restingPose) child.updateMatrixWorld(false);
+      if (!child.visible || child.userData.restingPose) continue;
+      child.updateMatrixWorld(false);
+      // Pool poses change on simulation ticks, not on every display refresh.
+      if (child.userData.poolPose) child.userData.restingPose = true;
     }
   }
 }
@@ -1578,6 +1581,7 @@ function drawFrame(dt = t - presentedTime, alpha = 1) {
   inspector.renderStart();
   if (post) post(scene,camera,weather.wetness,quality.budget);
   else renderer.render(scene,camera);
+  if (story?.drawsCamera) story.afterRender(renderer.domElement);
   inspector.renderEnd();
   if (refreshShadow) {
     shadowCar = driverCar;
@@ -1591,7 +1595,7 @@ function drawFrame(dt = t - presentedTime, alpha = 1) {
 const carName = (t) => ({ hatch: 'Hatchback', sedan: 'Sedan', suv: 'SUV', auto: 'Auto-rickshaw', bus: 'Bus', truck: 'Truck', bike: 'Motorbike' }[t]);
 
 // React to sustained missed frames. A single streamed model cannot change the resolution.
-let sampleStart = 0, sampleCount = 0, lateFrames = 0, jitterFrames = 0, healthyWindows = 0, lastChange = 0;
+let sampleStart = 0, sampleCount = 0, lateFrames = 0, healthyWindows = 0, lastChange = 0;
 quality.budget = limited ? 1 : 0;
 const tick = 1/60;
 let accumulator = 0;
@@ -1608,9 +1612,7 @@ function advanceSimulation(dt) {
 }
 // The display's own frame interval, from the median of recent frames snapped to a common refresh rate.
 const recentFrames = new Float32Array(90), sortedFrames = new Float32Array(90);
-let recentCount = 0, refresh = 1 / 60, halfRate = false, starved = 0;
-// Retry full rate periodically on fast displays, backing off between probes.
-let halfSince = 0, halfProbe = 30000;
+let recentCount = 0, refresh = 1 / 60;
 function measureRefresh(raw) {
   recentFrames[recentCount++ % 90] = raw;
   if (recentCount < 30 || recentCount % 30) return;
@@ -1621,7 +1623,7 @@ function measureRefresh(raw) {
   for (const hz of [240, 165, 144, 120, 100, 90, 75, 72, 60, 50, 48, 30]) { const e = Math.abs(1 / hz - median); if (e < error) { error = e; best = 1 / hz; } }
   refresh = best;
 }
-let padStart = false, lastCallback = 0;
+let padStart = false;
 // An exception inside one frame must not stop the loop (a frozen picture with no message). A frame that
 // keeps failing shows the crash screen instead of repeating the error sixty times a second.
 let frameErrors = 0, frameErrorAt = 0;
@@ -1637,43 +1639,23 @@ function frame(now) {
 }
 function playFrame(now) {
   const raw = Math.max(0, (now - last) / 1000); last = now;
-  const interval = (now - lastCallback) / 1000; lastCallback = now;
   const start = !!navigator.getGamepads?.()[0]?.buttons[9]?.pressed;
   if (start && !padStart && !career?.open && started && !fullmap.open) menu.toggle();
   padStart = start;
   // paused: the last frame stays on screen and nothing is simulated or drawn
   if (!started || raw === 0 || career?.open || menu.open || contextLost) { requestAnimationFrame(frame); return; }
-  // Measure the actual callbacks, including skipped ones. If a render
-  // already used a 60 Hz frame, never skip the next opportunity to draw.
-  if (interval > 0 && interval < .30 && !document.hidden) measureRefresh(interval);
-  // Pace from the last presented frame. Counting callbacks after a missed
-  // vsync produced alternating 8/17 ms frames even in 120 Hz half-rate mode.
-  if (halfRate && refresh <= 1/120 && raw < refresh * 1.5) {
-    last -= raw * 1000;
-    requestAnimationFrame(frame);
-    return;
-  }
+  // Present on every available refresh. Simulation stays fixed at 60 Hz
+  // and advanceSimulation interpolates between ticks on faster displays.
   const dt = Math.min(.055, raw);
   if (raw < .30 && !document.hidden) {
+    measureRefresh(raw);
     if (!sampleStart) sampleStart = now;
     sampleCount++;
-    if (raw > (!quality.high ? 1/60 : Math.max(1/60, halfRate ? refresh * 2 : refresh)) + .001) lateFrames++;
-    // on a 120-240 Hz display a frame that misses the native refresh lands a whole vsync later: a game that
-    // mostly fits 60 Hz but not 120 alternates 8 and 17 ms and judders while it reads as 'fast enough'
-    if (!halfRate && refresh <= 1 / 120 && raw > refresh * 1.5) jitterFrames++;
+    if (raw > (!quality.high ? 1/60 : Math.max(1/60, refresh)) + .001) lateFrames++;
     // Pressure also spaces out reflection updates and reduces distant work.
     const windowMs = quality.low ? 750 : 1000;
     if (now - sampleStart >= windowMs && sampleCount >= 12) {
       const missed = lateFrames / sampleCount;
-      // uneven pacing on a fast display: drive it at half its rate, evenly, before touching resolution
-      if (!halfRate && refresh <= 1 / 120 && jitterFrames / sampleCount > .2) { halfRate = true; halfSince = now; lastChange = now; }
-      // Stay evenly paced on Balanced/Low. Probing 120 Hz every 30s
-      // adds a burst of uneven frames even when the drive is steady.
-      // All modes still follow a move to a slower monitor.
-      else if (halfRate && (refresh > 1 / 120 || (quality.high && now - halfSince > halfProbe))) {
-        halfProbe = refresh > 1 / 120 ? 30000 : Math.min(240000, halfProbe * 2);
-        halfRate = false; starved = 0; lastChange = now;   // a trial window never costs resolution
-      }
       healthyWindows = missed < .035 ? healthyWindows + 1 : 0;
       const cap = pixelLimit();
       const floor = quality.ultra && post ? Math.min(cap, scenePixelRatio(ULTRA_FLOOR))
@@ -1689,8 +1671,6 @@ function playFrame(now) {
         // Keep the native image unless another window misses the budget.
         if (!quality.balanced || quality.budget > 1)
           next = Math.max(floor, renderScale * (quality.balanced || quality.ultra ? .9 : .88));
-        // already at the floor and still late on a fast display: settle for every second refresh instead
-        if (quality.high && Math.abs(next - renderScale) <= .035 && !halfRate && refresh <= 1 / 120 && ++starved >= 2) { halfRate = true; halfSince = now; starved = 0; next = Math.min(cap, renderScale + .25); quality.budget = Math.max(0, quality.budget - 1); }
       } else if (healthyWindows >= (quality.ultra ? 3 : 4) && now - lastChange > (quality.ultra ? 4000 : 8000)) {
         // Recover one cost at a time. Reallocating HDR buffers on the
         // same frame that AO and distant avatars return causes a hitch.
@@ -1703,7 +1683,7 @@ function playFrame(now) {
       if (Math.abs(next - renderScale) > (quality.ultra ? .02 : .035)) {
         renderScale = next; applyRenderScale(false); lastChange = now;
       }
-      sampleStart = now; sampleCount = lateFrames = jitterFrames = 0;
+      sampleStart = now; sampleCount = lateFrames = 0;
     }
   }
   if (!document.hidden) {
@@ -1902,7 +1882,7 @@ if (Q.has('capture') || Q.has('debug')) {
   window.__press = (c) => once.add(c);
   window.__game = { scene, living, get career(){return career;}, get car() { return car; }, get mode() { return mode; }, traffic, walker, world, weather, camS, camera, renderer, crowd, life, police, get hp() { return hp; }, set hp(v) { hp = v; }, interactions, get jack() { return interactions.active; }, get parked() { return parked; }, fullmap,
     // rx-light: headless camera checks (move the camera, refresh the shadow box, render with post)
-    city, ENV, sun, post, sound, get story() { return story; }, playStory: (id, options) => startStory(id, options), get pacing() { return { limited, halfRate, refresh, renderScale, budget: quality.budget }; },
+    city, ENV, sun, post, sound, get story() { return story; }, playStory: (id, options) => startStory(id, options), get pacing() { return { limited, halfRate: false, refresh, renderScale, budget: quality.budget }; },
     setSceneryFocus(point) {
       if (!Q.has('capture')) return;
       if (point) hideArms();
@@ -2217,6 +2197,15 @@ const storyHandles = {
   },
 };
 async function startStory(id, options = {}) {
+  if (shortCity(Q)) {
+    // Restore the original world before the career loads its saved scene.
+    const url = new URL(location.href);
+    url.searchParams.delete('scale');
+    url.searchParams.set('autostart', '1');
+    url.searchParams.set('enterChapter', '1');
+    location.replace(url);
+    return;
+  }
   const runtime = await import('./story/index.js');
   story ??= runtime.createStory(storyHandles);
   const chapter = typeof id === 'string' ? await runtime.loadChapter(id) : id;
@@ -2265,6 +2254,12 @@ loadProgress(1, 'Ready');
 bootMark('ready');
 if (unified || Q.has('autostart') || Q.has('capture')) begin();
 // ?story=arrival[&scene=<id>] plays a chapter straight after loading (testing without the career screen)
+if (Q.has('enterChapter') && !shortCity(Q) && !Q.has('story') && !Q.has('capture')) {
+  const url = new URL(location.href);
+  url.searchParams.delete('enterChapter');
+  history.replaceState(history.state, '', url);
+  career?.enterStory();
+}
 if (Q.has('story') && !Q.has('capture')) startStory(Q.get('story') || 'arrival', { from: Q.get('scene') || undefined }).catch(error => console.error('[story]', error));
 if (Q.has('capture')) document.getElementById('loading')?.remove();
 else fadeAway(document.getElementById('loading'), 800);

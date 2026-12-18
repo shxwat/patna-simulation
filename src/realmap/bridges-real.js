@@ -826,11 +826,16 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
           const hw = 1.98, bottom = elevated ? -1.28 : -0.18;
           const canFill = !elevated && clearance > 0.45 &&
             network.check(mx, mz, hw + 0.7, (ga + gb) * 0.5, (heights[i] + heights[j]) * 0.5 - 0.2);
+          // The railway embankment can flare eight metres beyond the track.
+          // Use a vertical retaining face if the slope would cover a street.
+          const flare = groundGap => Math.max(0, Math.min(8, 1.5 * groundGap));
+          const radius = Math.hypot(hw + Math.max(flare(clearance), flare(heights[j] - gb)), length / 2);
+          const slope = canFill && network.check(mx, mz, radius, Math.min(ga, gb), Math.max(heights[i], heights[j]));
           C.quad(at(i, -hw, -0.16), at(i, hw, -0.16), at(j, hw, -0.16), at(j, -hw, -0.16),
             UP, null, elevated ? cSlab : ballast);
           for (const side of [-1, 1]) {
             const top = elevated ? 0.64 : -0.15;
-            const foot = (k, ground) => at(k, side * (hw + (canFill ? Math.min(8, 1.5 * (heights[k] - ground)) : 0)),
+            const foot = (k, ground) => at(k, side * (hw + (slope ? flare(heights[k] - ground) : 0)),
               canFill ? ground - heights[k] - 0.15 : bottom);
             C.quad(at(i, side * hw, top), at(j, side * hw, top), foot(j, gb), foot(i, ga),
               [frames[i][0] * side, 0, frames[i][1] * side], null, elevated ? cGird : ballast);

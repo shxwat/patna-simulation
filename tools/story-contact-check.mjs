@@ -37,6 +37,10 @@ try {
         if (i === 140 && name === 'phone') a.pose('lowerPhone', 1);
         a.update(1 / 60);
         girl.update(1 / 60);
+        if (name === 'paanipuriPlate' && i <= 85) {
+          const hand = a.bone('RightHand').getWorldPosition(v);
+          out.pickupHeight = Math.max(out.pickupHeight ?? 0, p.worldToLocal(hand).y);
+        }
         if (i % 3) continue;
         out[name] += probe(a, p, ({ x, y, z }) => {
           if (name === 'phone') return Math.abs(x) < 0.036 && Math.abs(y) < 0.0775 && Math.abs(z) < 0.00425;
@@ -48,6 +52,22 @@ try {
     const scene = new Scene();
     const story = { scene, groundAt: (x, z) => 0.04 * z, task: (fn) => new Promise(fn), makeProp };
     const a = new Actor(story, 'raghu', spawnBody('raghu', scene));
+    a.place([0, 0, 0]);
+    // The train has a 78 cm opening. Check the shell while it passes
+    // through, then follow the grip as the case swings down onto the platform.
+    const carried = a.attach('suitcase', 'RightHand', { mount: 'lift' });
+    out.caseEdge = out.carryGrip = 0;
+    a.moveTo([[0, .85], [0, 1.02], [0, 1.82]], { speed: .65, clip: 'walk' });
+    for (let i = 0; i < 250; i++) {
+      if (i === 190) carried.userData.lifting = false;
+      a.update(1 / 60);
+      const [width] = carried.userData.size;
+      if (i < 190) out.caseEdge = Math.max(out.caseEdge, Math.abs(carried.position.x) + width / 2);
+      const grip = carried.localToWorld(v.set(0, 0, carried.userData.gripZ));
+      out.carryGrip = Math.max(out.carryGrip,
+        grip.distanceTo(a.body.bone('RightHandMiddle1').getWorldPosition(new Vector3())));
+    }
+    a.detach('suitcase');
     a.place([0, 0, 0]);
     const bag = a.attach('suitcase', 'RightHand', { mount: 'roll' });
     const duffel = a.attach('duffel', 'Spine2', { mount: 'shoulder' });
@@ -92,6 +112,9 @@ try {
   console.log(metrics);
   assert.equal(metrics.phone, 0);
   assert.equal(metrics.paanipuriPlate, 0);
+  assert.ok(metrics.pickupHeight < .2, 'Avoid a high windup before picking up the puri');
+  assert.ok(metrics.caseEdge < .39);
+  assert.ok(metrics.carryGrip < .055);
   assert.ok(metrics.wheel < 0.001);
   assert.ok(metrics.grip < 0.055);
   assert.equal(metrics.duffel, 0);

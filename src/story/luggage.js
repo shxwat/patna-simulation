@@ -40,7 +40,11 @@ export function carryLuggage(actor, dt) {
     );
   }
   if (!bag) return;
-  const lift = (bag.userData.lift = MathUtils.damp(bag.userData.lift || 0, bag.userData.lifting ? 1 : 0, 10, dt));
+  // Pass the 78 cm doorway with the case ahead of the knees. Swing it
+  // out beside the hip only after clearing the jamb, then lower the wheels.
+  const lead = bag.userData.lifting ? 1 : Math.max(0, (bag.userData.lead ?? 0) - dt / .78);
+  bag.userData.lead = lead;
+  const lift = (bag.userData.lift = MathUtils.damp(bag.userData.lift ?? lead, MathUtils.smoothstep(lead, 0, .35), 10, dt));
   const roll = (bag.userData.roll = MathUtils.damp(
     bag.userData.roll || 0,
     lift > 0.1 ? 0 : Math.min(1, speed / 1.2),
@@ -50,8 +54,8 @@ export function carryLuggage(actor, dt) {
   const tilt = roll * 0.44;
   bag.rotation.set(tilt, Math.PI, 0);
   const { axle, gripZ, radius } = bag.userData;
-  const x = -0.409,
-    z = -0.046 - 0.19 * roll;
+  const x = -0.409 + .30 * MathUtils.smoothstep(lead, .42, 1),
+    z = -0.046 - 0.19 * roll + .44 * MathUtils.smoothstep(lead, 0, .68);
   // The leading pair of casters supports the tilted case. Transform its axle
   // before querying the floor so the handle follows ramps and pavement seams.
   point.set(0, -axle.height, -axle.depth).applyQuaternion(bag.quaternion);
@@ -64,7 +68,8 @@ export function carryLuggage(actor, dt) {
   grip.set(0, 0, gripZ).applyQuaternion(bag.quaternion).add(bag.position);
   grip.x += 0.035;
   grip.y += 0.042;
-  grip.z += 0.046;
+  const wristZ = .046 - .108 * lead;
+  grip.z += wristZ;
   reach(
     b.RightArm,
     b.RightForeArm,
@@ -76,7 +81,7 @@ export function carryLuggage(actor, dt) {
   // Aim the palm down around the horizontal bar.
   b.RightHand.getWorldPosition(point);
   b.RightHandMiddle1.getWorldPosition(pole).sub(point).normalize();
-  grip.set(-0.035, -0.042, -0.046).transformDirection(group.matrixWorld);
+  grip.set(-0.035, -0.042, -wristZ).transformDirection(group.matrixWorld);
   const q = bag.userData.align;
   b.RightHand.getWorldQuaternion(q);
   pole.applyQuaternion(q.invert());

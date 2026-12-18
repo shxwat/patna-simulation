@@ -36,6 +36,26 @@ body.story-cine #hud, body.story-cine #touch, body.story-cine #storyBadge { visi
 /* ---------------------------------------------------------------- fades */
 .st-fade { position: absolute; inset: 0; background: #000; opacity: 0; transition-property: opacity; transition-timing-function: ease-in-out }
 .st-fade[data-color="white"] { background: #fffaf0 }
+/* Hold the previous shot behind a warm lens bloom while the set changes. */
+.st-fade[data-color="memory"] {
+  inset: var(--st-bar) 0;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 25% 45%, #925226, #261a18 85%);
+}
+.st-fade[data-color="memory"] canvas {
+  position: absolute; inset: calc(-1 * var(--st-bar)) 0;
+  width: 100%; height: calc(100% + 2 * var(--st-bar));
+  filter: blur(6px) sepia(.25) brightness(.84);
+  transform: scale(1.045);
+}
+.st-fade[data-color="memory"]::after {
+  content: ""; position: absolute; inset: 0;
+  background: radial-gradient(ellipse at 15% 35%, #ffad5266, transparent 64%),
+              radial-gradient(ellipse, transparent 42%, #130d1377);
+}
+@media (prefers-reduced-motion: reduce) {
+  .st-fade[data-color="memory"] canvas { transform: none; filter: none }
+}
 .st-fade[data-on] { pointer-events: auto }
 
 /* ---------------------------------------------------------------- memory grade */

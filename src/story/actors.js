@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { A, VARIANTS, occupants } from '../core/assets.js';
 import { carryLuggage } from './luggage.js';
+import { orientHand } from '../people/avatar.js';
 import { reach } from '../people/rig.js';
 import { Avatar } from '../people/people.js';
 import { PlayerVehicle } from '../gameplay/player.js';
@@ -355,9 +356,23 @@ export class Actor {
       if (s.name === 'driver' && s.vehicle.pv.bikeFit) this.body.avatar?.bikeContacts(s.vehicle.pv);
       if (s.name === 'pillion') {
         const driver = s.vehicle.occupants.get('driver');
-        const left = driver?.body.bone('LeftArm'), right = driver?.body.bone('RightArm');
-        if (left) this.body.avatar?.handTo('Left', left.getWorldPosition(v2));
-        if (right) this.body.avatar?.handTo('Right', right.getWorldPosition(v2));
+        // Target the top of the sleeve, not the centre of the shoulder joint.
+        // Palm faces down, with fingers extending over the front of the shoulder.
+        if (driver) for (const side of ['Left', 'Right']) {
+          const shoulder = driver.body.bone(side + 'Arm');
+          if (!shoulder) continue;
+          const bones = this.body.bones, key = side + 'Hand';
+          const sign = side === 'Left' ? 1 : -1;
+          const frame = driver.group.matrixWorld;
+          const wrist = shoulder.getWorldPosition(v2);
+          v1.set(-.015 * sign, .101, -.078).applyQuaternion(driver.group.getWorldQuaternion(q1));
+          wrist.add(v1);
+          reach(bones[side + 'Arm'], bones[side + 'ForeArm'], bones[key], wrist,
+            v1.set(sign * .55, -1, -.15).transformDirection(frame), 1);
+          orientHand(bones[key], bones[key+'Middle1'], bones[key+'Index1'], bones[key+'Pinky1'],
+            v1.set(-.12 * sign, -.12, 1).transformDirection(frame),
+            v2.set(sign, 0, .12).transformDirection(frame), 1);
+        }
       }
     }
     this.group.getWorldPosition(v1);

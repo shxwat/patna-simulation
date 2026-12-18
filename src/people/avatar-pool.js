@@ -83,6 +83,7 @@ export class AvatarPool {
   // Back to the list of the template it was made from, whatever its person looks like by now.
   release(p) {
     const a = p.av;
+    a.root.userData.poolPose = a.root.userData.restingPose = false;
     a.root.visible = false;
     a.root.removeFromParent();
     if (a.poolId < 0) {
@@ -232,6 +233,10 @@ export class AvatarPool {
             : p.mode === 'getup'
               ? ['getup', p.upT || 0]
               : [p.fallClip || 'fall', p.downT || 0];
+      // The next scene traversal must see every new transform. Only reuse
+      // world matrices between ticks. Three still owns bone texture uploads.
+      r.userData.poolPose = true;
+      r.userData.restingPose = false;
       r.position.set(p.x, p.y + (mocapFall ? 0 : f * 0.12), p.z);
       r.rotation.set(mocapFall ? 0 : ((-f * Math.PI) / 2) * 0.96, p.yaw, 0, 'YXZ');
       r.scale.setScalar(p.s);
@@ -377,10 +382,10 @@ function freeze(a, drawn) {
   k[5] = r.scale.x;
   a.posed = false;
   if (!still) a.movedAt = drawn;
+  r.userData.restingPose = still;
   if (still === a.frozen) return;
   // matrixWorldAutoUpdate alone still traverses all child bones in r170.
   a.frozen = still;
-  r.userData.restingPose = still;
   for (const sk of (a.skeletons ||= [...new Set(a.meshes.map((m) => m.skeleton).filter(Boolean))]))
     sk.update = still ? keep : skeletonUpdate;
 }

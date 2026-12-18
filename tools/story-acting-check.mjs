@@ -54,7 +54,12 @@ try {
         result.phoneGrip = at(phone).distanceTo(at(actor.bone('RightHandIndex3')));
         actor.detach(phone);
         phone.userData.dispose();
-        actor.play('crouch', { fade: 0 });
+        // A clamped nod at the station must not keep blending into the bow.
+        actor.play('yes', { loop: false, fade: .2 });
+        tick(360);
+        actor.play('idle');
+        tick(60);
+        actor.play('crouch', { fade: .25 });
         actor.pose('pranam', 1);
         tick(70);
         // Mamaji faces Raghu 65 cm ahead. Check both sides of the stance.

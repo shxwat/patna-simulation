@@ -379,8 +379,19 @@ export function buildPromenade(scene, W, quality = {}, opts = {}) {
 // ---------------------------------------------------------------- walk heights + walker bounds
 function installQueries(W, F, stairs, runAt) {
   const eb = F.c, q = {};
+  // Deck, ground and bank tests often use the exact same wheel position.
+  // Only the static road sample is shared. Ghat and height rules stay independent.
+  let lastX = NaN, lastZ = NaN, sample;
+  const roadAt = (x, z) => {
+    if (x !== lastX || z !== lastZ) {
+      sample = W.index.query(x, z, 28, 0, q);
+      lastX = x;
+      lastZ = z;
+    }
+    return sample;
+  };
   const promQ = (x, z) => {
-    const r = W.index.query(x, z, 28, 0, q);
+    const r = roadAt(x, z);
     return r && promenadeAt(eb, r.i) && runAt(eb.s[r.i] + r.along) ? r : null;   // (not across a ghat that cut the run)
   };
   const stairAt = (r, pad = 0) => {
@@ -400,10 +411,10 @@ function installQueries(W, F, stairs, runAt) {
   // Under the promenade the river-side stone pitching starts at the walk's outer edge (riverside.js buildPitching:
   // BANK_TOP at PU1 down to -10.3 at PU0 + 20), steeper than the plain embankment slope g0 answers. Feet beside a
   // ghat landing stood up to a metre inside the stones.
-  const pq = {}, PITCH_END = PU0 + 20;
+  const PITCH_END = PU0 + 20;
   W.groundAt = (x, z) => {
     const p = promY(x, z); if (p !== null) return p;
-    const g = g0(x, z), r = W.index.query(x, z, 28, 0, pq);
+    const g = g0(x, z), r = roadAt(x, z);
     if (!r || r.u <= PU1 || r.u >= PITCH_END || !promenadeAt(eb, r.i) || W.river?.ghatAt(x, z) != null) return g;
     return Math.max(g, BANK_TOP + (-10.3 - BANK_TOP) * (r.u - PU1) / (PITCH_END - PU1));
   };

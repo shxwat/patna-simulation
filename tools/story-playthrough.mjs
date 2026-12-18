@@ -33,8 +33,12 @@ try {
       (check ? '&simSeed=77&traffic=48&weather=clear' : ''),
     check ? { transform: fullResolution } : {}
   );
+  // A failed scene is caught by the director and skipped. Chapter completion
+  // alone must not turn that into a successful playthrough.
+  const sceneErrors = [];
   page.on('pageerror', (e) => console.log(e.stack));
   page.on('console', (m) => {
+    if (m.type() === 'error' && m.text().includes('[story] scene')) sceneErrors.push(m.text());
     if (/\[story|\[career|THREE\.WebGLProgram/.test(m.text())) console.log(m.text());
   });
   page.on('response', (r) => {
@@ -146,7 +150,15 @@ try {
       });
     } else console.log('Flash candidates', data.flashes);
   }
-  if (!resume) assert.ok(seen.has('walkToAuto/playable/foot'));
+  assert.deepEqual(sceneErrors, []);
+  if (!resume) {
+    assert.ok(seen.has('walkToAuto/playable/foot'));
+    const scenes = new Set([...seen].map(state => state.split('/')[0]));
+    for (const id of ['train', 'notification', 'smile', 'flashback', 'arrival', 'walkToAuto',
+      'autoRide', 'mamaArrival', 'bulletRide', 'chaiEnding']) {
+      assert.ok(scenes.has(id), 'Missing scene ' + id);
+    }
+  }
   for (const state of ['bulletRide/playable/car', 'bulletRide/playable/foot', 'chaiEnding/cutscene/foot'])
     assert.ok(seen.has(state), state);
   assert.deepEqual(

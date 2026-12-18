@@ -446,16 +446,20 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     const plaza = W.dwarGround?.(x,z) ?? W.maidanApron?.(x,z);
     if (plaza != null) return plaza;
     for (const island of islands) if (Math.hypot(x - island.x, z - island.z) < island.radius) return island.y + 0.2;
-    { const gh = river.ghatAt(x, z); if (gh !== null) return gh; }   // [real-river] ghat steps
+    // A landing under the viaduct can extend past the first pier onto
+    // the embankment. Keep asphalt continuous at that change of grade.
+    const gh = river.ghatAt(x, z);
     const r = index.query(x, z, 36, -1, q);
     if (r && r.c.b[r.i] !== 1 && !pastEnd(r)) {
       const gap = r.c.gap[r.i], sep = gap > MEDIAN_MAX;
       const lo = sep ? CW_IN - 0.5 : -gap - 0.3;
       const level = r.c.elevation(r.i, r.along);
       if (r.u >= lo && r.u <= PARAPET + 0.15) return level + (r.u < CW_IN && !sep && !openings.get(r.c).median[r.i] ? 0.22 : 0);
+      if (gh !== null) return gh;
       const t = r.u > 0 ? (r.u - PARAPET - 0.15) / (EMB * 2) : (lo - r.u) / (EMB * 2);
       if (t < 1) { const g = terrain.at(x, z); return Math.max(g, level - 0.4 - t * (EMB + level - 0.1)); }
     }
+    if (gh !== null) return gh;
     const surface = W.maidanEntry?.(x,z) ?? terrain.at(x, z);
     return W.maidanTrail?.(x,z) ? Math.max(surface, GROUND+.17) : surface;
   };
@@ -491,8 +495,18 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   W.driveSurfaceAt = (x, z, y) => {
     const h = W.heightAt(x, z, y);
     const main = index.query(x, z, 30, -1, fq);
-    if (main && !pastEnd(main) && main.u >= CW_IN && main.u <= CW_OUT
-      && Math.abs(h - main.c.elevation(main.i, main.along)) < .01) return h + .02;
+    if (main && !pastEnd(main) && main.u >= CW_IN && main.u <= CW_OUT) {
+      const asphalt = main.c.elevation(main.i, main.along);
+      // At Digha the approach to the elevated road flares across the
+      // westbound lane. Keep wheels already on the main deck on its plane
+      // through the merge, while allowing the higher approach to descend.
+      if (main.c === wb && wb.len - wb.s[main.i] < 100 &&
+          Math.abs(y - asphalt) <= .12 && Math.abs(h - asphalt) < .6) return asphalt + .02;
+      // A descending slip road overlaps the inside of the carriageway.
+      // Its hidden surface must not make a step under one tyre at the join.
+      if (Math.abs(h - asphalt) < .01 ||
+          (h < asphalt && asphalt - h < .3 && Math.abs(y - asphalt) <= .12)) return asphalt + .02;
+    }
     const link = linkIndex.query(x, z, h, lq, vehicleLink);
     if (link && link.d <= link.hw && Math.abs(h - link.y) < .015) {
       const span = link.l.streetSpans?.some(([a, b]) => link.i >= a && link.i < b);
@@ -833,7 +847,14 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
         const plaza = forecourtTrees.get(tile.key);
         const nearTemple = Math.abs((tile.x + .5) * size - origin.x) < size &&
           Math.abs((tile.z + .5) * size - origin.z) < size;
-        const outsidePaving = foliage.filter(row => !onSabhyataBank(row[13],row[15]) && W.dwarGround?.(row[13], row[15]) == null && !parkLandmarkPaving(row[13], row[15]) &&
+        // A trunk clear of the kerb can still put a crown through a
+        // raised deck. Check the crown in 3D, including the Atal ramps.
+        const crownClear = row => {
+          if (row[0] >= 5) return true;
+          const scale = Math.hypot(row[1], row[2], row[3]);
+          return !linkIndex.intersects(row[13], row[15], 5 * scale, row[14] + 5, row[14] + 11 * scale);
+        };
+        const outsidePaving = foliage.filter(row => crownClear(row) && !onSabhyataBank(row[13],row[15]) && W.dwarGround?.(row[13], row[15]) == null && !parkLandmarkPaving(row[13], row[15]) &&
           W.offRoad(row[13], row[15]) && !W.containsBuilding(row[13], row[15], row[0] < 5 ? 0.5 : 0.15) &&
           !(row[0] < 5 && (inGolgharPark(row[13], row[15]) || maidanOpen(maidanRing, row[13], row[15], 0))) &&
           !(nearTemple && templePlazaContains(row[13] - origin.x, (row[15] - origin.z) / scaleZ)));

@@ -189,7 +189,7 @@ export default {
 
         ctx.cue('memoryIn', { gain: 0.9 });
         ctx.music('flashback', true);
-        await ctx.fade('white', 0.9);
+        await ctx.fade('memory', .52);
       },
       end(ctx) {
         ctx.actor('raghu').pose('lowerPhone', 0).pose('warm', 0).detach('phone')?.userData.dispose?.();
@@ -286,7 +286,7 @@ export default {
         });
         ctx.cue('memoryOut', { gain: 0.9 });
         ctx.music('off');
-        await ctx.fade('white', 0.85);
+        await ctx.fade('memory', .48);
       },
       end(ctx) {
         ctx.ui.memory?.(false);
@@ -359,16 +359,24 @@ export default {
             duration: 3.4,
           }),
           (async () => {
-            await raghu.moveTo([s.doorInside, s.doorStep, s.doorOut], { speed: 0.65, clip: 'carry' });
+            await raghu.moveTo([s.doorInside, s.doorStep, s.doorOut], { speed: 0.65, clip: 'walk' });
+            const trolley = raghu.props.get('suitcase');
+            if (trolley) trolley.userData.lifting = false;
+            await ctx.wait(.78);
             ctx.cue('luggageThud', { gain: 0.85 });
           })(),
         );
 
-        // Lower the case onto its casters as soon as both shoes are on the platform.
-        const trolley = raghu.props.get('suitcase');
-        if (trolley) trolley.userData.lifting = false;
         // Teen steps in to steady the suitcase
-        await teen.moveTo(offsetFrom(s.doorOut, 0.65, 0, .55), { speed: 1.2, face: raghu });
+        // Reframe for the helper, who is half a metre closer to the lens.
+        await ctx.parallel(
+          teen.moveTo(offsetFrom(s.doorOut, 0.65, 0, .55), { speed: 1.2, face: raghu }),
+          ctx.shot({
+            pose: [offsetFrom(s.doorOut, .21, 1.32, 2.18)],
+            look: offsetFrom(s.doorOut, .23, 1.14, .12),
+            lens: 19, duration: .65, blend: .55,
+          }),
+        );
         await teen.play('interact', { loop: false, hold: 0.8, then: 'idle' });
         raghu.lookAt(teen);
         await ctx.say('teen', 'Sambhaal ke bhaiya, bhaari lagta hai!', { voice: 'ch1_s5_teen_01' });
@@ -398,6 +406,12 @@ export default {
           raghu.moveTo(p.snatchPoint, { speed: 1.3, clip: 'walk' }),
         );
         await raghu.face(p.autoStand);
+        // The turn reverses his heading. Cut to his new eyeline without
+        // interpolating the camera through his torso.
+        await ctx.shot({
+          pose: [offsetFrom(raghu, -1.6, 1.5, 2.55)],
+          look: raghu, aim: [0, 1.29, 0], lens: 38, duration: .35,
+        });
 
         await ctx.say('raghu', 'Naya shehar, nayi shuruwaat... Patna, ab Raghu aa gaya!', { voice: 'ch1_s5_raghu_03' });
 
@@ -431,7 +445,7 @@ export default {
           .then(() => pp.hide())
           .catch(handleSceneCancellation);
         await ctx.shot({
-          pose: [offsetFrom(p.snatchPoint, -1.1, 1.52, 2.1)],
+          pose: [offsetFrom(raghu, -1.1, 1.52, 2.1)],
           look: raghu,
           aim: [0, 1.55, 0],
           lens: 58,
@@ -575,7 +589,9 @@ export default {
             auto.drive(m.path.slice(1), { speed: 11.5, stop: i === p.montageShots.length - 1, follow: true }),
             ctx.shot({
               follow: auto,
-              offset: i % 2 === 0 ? [3.6, 1.32, 5.4] : [-4.2, 1.4, 4.8],
+              // Track inside the narrow lanes, clear of pedestrians and ramp piers.
+              // The Digha lane ends at a wall. Trail the auto into its stop.
+              offset: m.cameraOffset ?? [3.6, 1.32, 5.4],
               aim: m.lookOffset,
               lens: 32,
               duration: 3.4,
@@ -699,11 +715,13 @@ export default {
         ctx.cue('hum', { gain: 0.78 });
         await ctx.parallel(
           ctx.shot({
-            pose: [s.camStairs],
+            // Cut through the open centre of the gate. Blending from outside
+            // would put the camera inside the solid gatepost.
+            pose: [offsetFrom(s.gateInside, -1.05, 1.55, -2.35)],
             look: raghu,
-            lens: 35,
+            aim: [0, 1.21, 0],
+            lens: 33,
             duration: 5.0,
-            blend: 0.5,
           }),
           (async () => {
             await raghu.moveTo([s.gate, s.gateInside], { speed: 1.25, clip: 'walk', face: s.mamaDoor });
@@ -725,9 +743,9 @@ export default {
           ctx.shot({
             pose: [s.camHug],
             look: mamaji,
+            aim: [0, 1.32, 0],
             lens: 38,
             duration: 3.4,
-            blend: 0.5,
           }),
         );
 
@@ -743,9 +761,9 @@ export default {
         await ctx.shot({
           pose: [offsetFrom(s.hugSpot, 2.75, .94, .15)],
           look: raghu,
-          aim: [0, .5, .3],
-          lens: 46,
-          duration: 1.8,
+          aim: [0, .69, .15],
+          lens: 29,
+          duration: 2.25,
           blend: 0.3,
         });
         mamaji.pose('lookDown', 0);
@@ -772,19 +790,29 @@ export default {
         await ctx.wait(.14);
         mamaji.pose('hug', 1);
         await ctx.shot({
-          pose: [offsetFrom(s.hugSpot, 1.98, 1.49, 1.01)],
+          pose: [offsetFrom(s.hugSpot, 2.22, 1.49, .27)],
           look: [offsetFrom(s.hugSpot, 0, 1.38, 0.2)],
-          lens: 55,
-          dof: 1.3,
+          lens: 46,
+          dof: 2.14,
           duration: 2.3,
           blend: 0.35,
         });
         raghu.pose('hug', 0);
         mamaji.pose('hug', 0);
-        await raghu.moveTo(offsetFrom(s.hugSpot, .04, 0, .68), { speed: .7, face: mamaji, keepFacing: true, clip: 'stroll' });
+        await ctx.parallel(
+          raghu.moveTo(offsetFrom(s.hugSpot, .04, 0, .68), { speed: .7, face: mamaji, keepFacing: true, clip: 'stroll' }),
+          ctx.shot({
+            pose: [s.camHug], look: [offsetFrom(s.hugSpot, 0, 1.34, .34)],
+            lens: 36, duration: .65, blend: .6,
+          }),
+        );
 
         await ctx.say('mamaji', 'Chalo andar chalo, haath-muh dho lo. Phir subah ki chai Marine Drive pe piyenge!', { voice: 'ch1_s8_mama_03' });
         await ctx.parallel(
+          ctx.shot({
+            pose: [s.camHug], look: mamaji, aim: [0, 1.04, .3],
+            lens: 29, duration: 3.7, blend: .55,
+          }),
           mamaji.moveTo(s.mamaDoor, { speed: 1.15, clip: 'stroll' }),
           raghu.moveTo(s.mamaStart, { speed: 1.15, clip: 'stroll' }),
         );
@@ -854,7 +882,7 @@ export default {
             aim: [0, 1.05, 0],
             lens: 36,
             duration: 1.6,
-            blend: 0.4,
+            blend: 0,
           }),
         );
         await ctx.say('mamaji', 'Chalo bhanje, aaj tum Bullet chalao. Seedha Marine Drive chalte hain chai peene!', { voice: 'ch1_s9_mama_01' });

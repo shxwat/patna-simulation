@@ -104,7 +104,7 @@ export class RiverModel {
       const x = this.x0 + i * G, z = this.z0 + j * G;
       H[k] = this.profile(x, z, D[k], this.dRoad[k]);
     }
-    fitBankAccess(this, streets, terrain);
+    fitBankAccess(this, streets, terrain, land.bankAccess);
     // ---- the floodplain joined to the embankment (mainland) vs islands and the far bank
     const main = this.main = new Uint8Array(N); sp = 0;
     const dry = (k) => R[k] === 1 && H[k] > WATER_Y + 0.05;
@@ -139,17 +139,18 @@ export class RiverModel {
 // Kacchi Dargah service access (OSM 998689864 and 998689865). The raster
 // channel crosses both arms. Estimate a low bank along their mapped lines
 // before the mainland fill and terrain handoff. Keep seasonal overtopping.
-function fitBankAccess({ H, NZ, NX, x0, z0 }, streets, terrain) {
+function fitBankAccess({ H, NZ, NX, x0, z0 }, streets, terrain, bank = {
+  arms: [[-5847.5,12397.7,-5427.3,12543.6],[-5501.5,12519.4,-5632.1,12526.5]],
+  south: -5640,
+}) {
   const distances = new Map();
   for (const { pts } of streets) {
     const [x, z] = pts[0], [u, v] = pts[pts.length - 1];
-    const approach = x === -5847.5 && z === 12397.7 && u === -5427.3 && v === 12543.6;
-    const spur = x === -5501.5 && z === 12519.4 && u === -5632.1 && v === 12526.5;
-    if (!approach && !spur) continue;
+    if (!bank.arms.some(([a,b,c,d]) => x === a && z === b && u === c && v === d)) continue;
     for (let n = 1; n < pts.length; n++) {
       const [a, b] = pts[n-1], [c, d] = pts[n];
       const dx = c-a, dz = d-b, len2 = dx*dx + dz*dz;
-      if (!len2 || Math.max(a,c) < -5640) continue;
+      if (!len2 || Math.max(a,c) < bank.south) continue;
       const i0 = Math.max(0, Math.floor((Math.min(a,c)-40-x0)/G2));
       const j0 = Math.max(0, Math.floor((Math.min(b,d)-40-z0)/G2));
       for (let i = i0; i < NX && x0+i*G2 <= Math.max(a,c)+40; i++) {

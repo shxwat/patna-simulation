@@ -1,7 +1,7 @@
 import { delivery } from '../core/delivery.js';
 import { unpackBoxes } from './box-packing.js';
 import { joinRajpath } from './ashok-rajpath.js';
-import { isUnifiedCity } from '../locations/geography.js';
+import { isUnifiedCity, shortCity } from '../locations/geography.js';
 // Loads the baked OSM corridor (assets/osm/, built by tools/osm/build.mjs) and answers spatial
 // questions about the real JP Ganga Path. Frame: x = metres north (Ganga side), z = metres east, y up.
 const BASE = new URL('../../assets/osm/', import.meta.url).href;
@@ -48,6 +48,9 @@ export function loadCorridorData(base = BASE) {
 }
 
 export async function loadOSM(base = BASE, streamStreets = false) {
+  if (base === BASE && streamStreets && shortCity(new URLSearchParams(location.search))) {
+    base = new URL('../../assets/osm-short/', import.meta.url).href;
+  }
   const chunkBase = new URL('chunks/', base).href;
   const unified = isUnifiedCity(new URLSearchParams(location.search));
   const districtData = async () => {
@@ -75,7 +78,7 @@ export async function loadOSM(base = BASE, streamStreets = false) {
     }
     async function boxes(name) {
       const prefix = '../city/buildings/';
-      const release = unified && name?.startsWith(prefix) && delivery.boxes?.[name.slice(prefix.length)];
+      const release = base === BASE && unified && name?.startsWith(prefix) && delivery.boxes?.[name.slice(prefix.length)];
       if (release) {
         try {
           const data = await packed(prefix + release, chunkBase);
@@ -210,7 +213,7 @@ export class Carriageway {
 export class RoadIndex {
   constructor(cws, cell = 24) {
     this.cws = cws; this.cell = cell; this.map = new Map();
-    this.nearCells = new Set();
+    this.nearCells = new Map();
     cws.forEach((c, ci) => { for (let i = 0; i < c.n; i++) this._add(c.x[i], c.z[i], ci, i); });
   }
   _key(ix, iz) { return ix * 100003 + iz; }
@@ -222,7 +225,7 @@ export class RoadIndex {
       // Exact negative test for common 23–36 m probes. A point within
       // two cells must be in this 5x5 neighbourhood, even across zero.
       for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++)
-        this.nearCells.add(this._key(ix + a, iz + b));
+        this.nearCells.set(this._key(ix + a, iz + b), null);
     }
     list.push(ci, i);
   }
@@ -258,6 +261,17 @@ export class RoadIndex {
     for (let i = nx - 1; i >= 0; i--) for (let j = nz - 1; j >= 0; j--) { relax(i, j, i + 1, j, size); relax(i, j, i, j + 1, size); relax(i, j, i + 1, j + 1, diagonal); relax(i, j, i + 1, j - 1, diagonal); }
     return fields[only + 1] = { size, pad, x0, z0, nx, nz, d };
   }
+  // Wheel, terrain and promenade probes repeatedly scan the same 5x5 grid.
+  // Cache only occupied buckets, in original scan order to preserve distance ties.
+  _neighbourhood(ix, iz, key) {
+    const lists = [];
+    for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) {
+      const list = this.map.get(this._key(ix + a, iz + b));
+      if (list) lists.push(list);
+    }
+    this.nearCells.set(key, lists);
+    return lists;
+  }
   // nearest sample (optionally only of carriageway `only`) within radius; returns { c, ci, i, d, u, along }
   query(x, z, radius = 40, only = -1, out = {}) {
     // A wide search would visit thousands of empty cells. The coarse distance field says roughly how far
@@ -273,12 +287,18 @@ export class RoadIndex {
       } else if (radius < f.pad - 2 * f.size) return null;
     }
     const cs = this.cell, r = Math.ceil(reach / cs), ix = Math.floor(x / cs), iz = Math.floor(z / cs);
-    if (r <= 2 && !this.nearCells.has(this._key(ix, iz))) return null;
+    const key = this._key(ix, iz);
+    if (r <= 2 && !this.nearCells.has(key)) return null;
     const skip = inner > cs * 3 ? (inner / cs - 1.5) ** 2 : -1;
+    const buckets = r === 2 && skip < 0 ? this.nearCells.get(key) || this._neighbourhood(ix, iz, key) : null;
+    // Cached probes visit one list per row. Wide searches keep the ring scan.
+    const first = buckets ? 0 : -r, last = buckets ? buckets.length - 1 : r;
+    const span = buckets ? 0 : r;
     let bd = radius * radius, bc = -1, bi = -1;
-    for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) {
+    for (let a = first; a <= last; a++) for (let b = -span; b <= span; b++) {
       if (a * a + b * b < skip) continue;
-      const list = this.map.get(this._key(ix + a, iz + b)); if (!list) continue;
+      const list = buckets ? buckets[a] : this.map.get(this._key(ix + a, iz + b));
+      if (!list) continue;
       for (let k = 0; k < list.length; k += 2) {
         const ci = list[k]; if (only >= 0 && ci !== only) continue;
         const c = this.cws[ci], i = list[k + 1], d = (c.x[i] - x) ** 2 + (c.z[i] - z) ** 2;

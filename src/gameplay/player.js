@@ -841,6 +841,8 @@ export class Walker {
   constructor(scene) {
     const tpl = A.hero || A.people[0];
     this.av = new Avatar(tpl); this.av.shadow(true);
+    // The title-to-story handoff can render before the first walking tick.
+    this.av.move(0, 1 / 60, 'idle', 'walk', 0, { lockFeet: false });
     this.group = this.av.root;
     scene.add(this.group);
     this.x = 0; this.z = 0; this.y = 0; this.vy = 0; this.yaw = 0; this.phase = 0; this.speed = 0; this.ground = true;

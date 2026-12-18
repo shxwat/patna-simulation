@@ -213,7 +213,9 @@ class Body {
     action.play();
     this.actions.add(action);
     for (const other of this.actions) {
-      if (other === action || !other.isRunning()) continue;
+      // A clamped one-shot is paused but still contributes its full pose.
+      // Fade it out too, or every later clip blends with the held frame.
+      if (other === action || !other.isScheduled() || !other.enabled) continue;
       if (fade > 0) other.fadeOut(fade); else other.stop();
     }
     if (fade > 0) action.fadeIn(fade); else action.setEffectiveWeight(1);

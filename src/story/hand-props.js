@@ -123,9 +123,9 @@ export function holdProp(body, prop) {
     };
   return function feed() {
     const t = body.time - start;
-    const pick = step(t, 0.45, 1.32),
-      lift = step(t, 1.43, 2.45),
-      lower = step(t, 2.65, 3.74);
+    const pick = step(t, 0.35, 1.25),
+      lift = step(t, 1.43, 2.36),
+      lower = step(t, 2.76, 3.96);
     const biteTime = step(t, 2.36, 2.55);
     const gaze = step(t, 0.12, 0.88) - step(t, 1.75, 2.34);
     const chew = (step(t, 2.5, 2.74) - step(t, 3.42, 3.88)) * Math.sin(t * 15);
@@ -158,22 +158,31 @@ export function holdProp(body, prop) {
     root.worldToLocal(lip);
     lip.y -= 0.008;
 
-    goal.set(-0.16, 1.07, 0.3).lerp(bowl, pick);
-    goal.y += 0.046 * pick + 0.145 * Math.sin(Math.PI * pick);
+    // Start beside the bowl. A short finger pickup keeps the elbow low.
+    goal.set(-0.038, 1.164, 0.252).lerp(bowl, pick);
+    goal.y += 0.046 * pick + 0.049 * Math.sin(Math.PI * pick);
     goal.lerp(lip, lift);
-    goal.x -= 0.084 * Math.sin(Math.PI * lift);
-    goal.y += 0.046 * Math.sin(Math.PI * lift);
-    goal.lerp(wrist.set(-0.18, 1.08, 0.295), lower);
-    goal.z -= 0.07 * Math.sin(Math.PI * lower);
+    goal.x -= 0.037 * Math.sin(Math.PI * lift);
+    goal.y += 0.012 * Math.sin(Math.PI * lift);
+    goal.lerp(wrist.set(-0.09, 1.12, 0.25), lower);
+    goal.z -= 0.035 * Math.sin(Math.PI * lower);
     const raised = lift * (1 - lower);
     hand(
       'Right',
-      wrist.copy(goal).addScaledVector(y.set(0, 1, 0), 0.035 * pick * (1 - lift)),
-      forward.set(1 - 0.72 * raised, -0.07 + 0.35 * raised - 0.92 * pick * (1 - lift), 0.18 + 0.82 * raised),
+      wrist.copy(goal).addScaledVector(y.set(0, 1, 0), 0.046 * pick * (1 - lift)),
+      forward.set(0.84 - 0.63 * raised, 0.03 + 0.19 * raised - 0.21 * pick * (1 - lift), 0.48 + 0.52 * raised),
       across.set(0, 0.65, -1)
     );
     // Close the thumb and first two fingers around the shell, then release at the lips.
     const pinch = step(t, 1.05, 1.43) - step(t, 2.55, 2.82);
+    // Fold the unused fingers loosely into the palm through the offer.
+    const curl = step(t, .68, 1.52) - step(t, 2.85, 3.7);
+    for (const finger of ['Ring', 'Pinky']) {
+      const key = 'RightHand' + finger;
+      b[key + '1'].rotateX(.24 * curl);
+      b[key + '2'].rotateX(.68 * curl);
+      b[key + '3'].rotateX(.32 * curl);
+    }
     if (pinch > 0) {
       for (const finger of ['Thumb', 'Index', 'Middle']) {
         const key = 'RightHand' + finger;

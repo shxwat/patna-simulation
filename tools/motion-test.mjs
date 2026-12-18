@@ -11,7 +11,7 @@ await page.waitForFunction('window.__step', { timeout: 180000 });
 const result = await page.evaluate(() => {
   const g = window.__game, out = {}, eb = g.world.cws[0];
   const spread = (values) => { const mean = values.reduce((a, b) => a + b, 0) / values.length; return +Math.sqrt(values.reduce((a, b) => a + (b - mean) ** 2, 0) / values.length).toFixed(3); };
-  for (const [name, hz, jitter] of [['60 Hz', 60, 0], ['60 Hz jittery', 60, .18], ['120 Hz', 120, 0], ['144 Hz', 144, 0], ['50 Hz', 50, 0], ['75 Hz jittery', 75, .1], ['30 Hz', 30, 0]]) {
+  for (const [name, hz, jitter] of [['60 Hz', 60, 0], ['60 Hz jittery', 60, .18], ['90 Hz', 90, 0], ['120 Hz', 120, 0], ['144 Hz', 144, 0], ['50 Hz', 50, 0], ['75 Hz jittery', 75, .1], ['30 Hz', 30, 0]]) {
     // a fresh run-up on the same straight for every rate, so real acceleration and crashes stay out of the numbers
     const i = Math.round(6000 / (eb.len / eb.n));
     Object.assign(g.car, g.world.poseAt(eb.x[i], eb.z[i], 0, 0), { vx: 0, vz: 0, spin: 0, speed: 0 });

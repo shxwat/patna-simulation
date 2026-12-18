@@ -114,7 +114,7 @@ function shareSkeleton(meshes) {
 }
 
 const _pA = new THREE.Vector3(), _pB = new THREE.Vector3(), _pC = new THREE.Vector3(), _pD = new THREE.Vector3();
-function orientHand(hand, mid, index, pinky, wantDir, wantSpan, influence) {
+export function orientHand(hand, mid, index, pinky, wantDir, wantSpan, influence) {
   if (!hand || !mid || influence <= 0.01) return;
   hand.updateMatrixWorld(true);
   hand.getWorldPosition(_pA);

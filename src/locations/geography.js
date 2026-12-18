@@ -24,3 +24,10 @@ export function isUnifiedCity(query) {
   return !query.has('legacyLocations') && !query.has('bakeCity') &&
     query.get('map') !== 'compact' && query.get('loc') !== 'compact';
 }
+
+// Alternate bake for shorter free-roam journeys. Authored story tracks and
+// legacy, unstreamed worlds require the original coordinate frame.
+export function shortCity(query) {
+  return query.get('scale') === 'short' && isUnifiedCity(query) && !query.has('story')
+    && query.get('stream') !== '0' && query.get('band') !== 'trim' && query.get('fill') !== '1';
+}

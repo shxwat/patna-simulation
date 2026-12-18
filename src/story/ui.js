@@ -204,15 +204,40 @@ export function createStoryUI() {
 
   // ------------------------------------------------------------ fades
   let fadeToken = 0;
+  // Copy the outgoing shot once, while the WebGL drawing buffer is valid.
+  // No readback or blur pass during ordinary gameplay.
+  let capturePending = false;
+  function captureMemory(source) {
+    if (!capturePending) return;
+    capturePending = false;
+    if (!source?.width || !source.height) return;
+    const still = el('canvas');
+    still.width = Math.min(1024, source.width);
+    still.height = Math.round(still.width * source.height / source.width);
+    const ctx = still.getContext('2d', { alpha: false });
+    if (!ctx) return;
+    ctx.drawImage(source, 0, 0, still.width, still.height);
+    fadeEl.replaceChildren(still);
+  }
   function fade(to = 'black', seconds = 1) {
     const token = ++fadeToken;
     const clear = to === 'clear';
-    if (!clear) fadeEl.dataset.color = to === 'white' ? 'white' : 'black';
+    capturePending = to === 'memory';
+    if (!clear) {
+      fadeEl.replaceChildren();
+      fadeEl.dataset.color = capturePending ? 'memory' : to === 'white' ? 'white' : 'black';
+    }
     fadeEl.style.transitionDuration = Math.max(0, seconds) + 's';
     void fadeEl.offsetWidth; // commit the duration before the change, so the transition uses it
     fadeEl.style.opacity = clear ? '0' : '1';
     flag(fadeEl, 'on', !clear);
-    return new Promise((r) => setTimeout(() => { if (token === fadeToken && clear) fadeEl.removeAttribute('data-color'); r(); }, Math.max(0, seconds) * 1000 + 30));
+    return new Promise(resolve => setTimeout(() => {
+      if (token === fadeToken && clear) {
+        fadeEl.removeAttribute('data-color');
+        fadeEl.replaceChildren();
+      }
+      resolve();
+    }, Math.max(0, seconds) * 1000 + 30));
   }
 
   // ------------------------------------------------------------ title card
@@ -260,6 +285,7 @@ export function createStoryUI() {
     },
     clearPrompt() { prompt.removeAttribute('data-show'); prompt.onclick = null; },
     fade,
+    captureMemory,
     memory(on = true) { flag(memory, 'on', on); },
     // skipButton(onSkip, { label, key }): key is an optional KeyboardEvent.code (e.g. 'Backspace')
     skipButton(handler, { label = 'Skip scene', key = null } = {}) {

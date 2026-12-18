@@ -147,6 +147,7 @@ export function storyPlaces(world) {
       label: 'Boring Canal · Bailey Road',
       // Stay on the straight canal stretch. The earlier eased bend cut across a grass verge.
       path: AUTO_ROUTE.slice(53, 56),
+      cameraOffset: [-1.65, 2.18, 5.4],
       pose: (v) => [v.x - 8.0, v.y + 2.5, v.z + 6.5],
       lookOffset: [0, 1.0, 0],
     },
@@ -160,6 +161,7 @@ export function storyPlaces(world) {
       label: 'Digha · Arriving',
       // Start on the residential lane below the ramp, clear of the stacked road.
       path: AUTO_ROUTE.slice(149),
+      cameraOffset: [.45, 2.15, -5.2],
       pose: (v) => [v.x + 6.0, v.y + 2.3, v.z + 7.0],
       lookOffset: [0, 0.9, 0],
     },

@@ -17,7 +17,7 @@ export function coverTrees(tile, land, world, foliage, low) {
   for(let i=0; i<n*n && foliage.length-start<limit; i++) {
     const j=(i*947)%(n*n);
     const x=x0+(Math.floor(j/n)+.15+random()*.7)*10;
-    const z=z0+(j%n+.15+random()*.7)*10;
+    let z=z0+(j%n+.15+random()*.7)*10;
     const cell=land.h-1-Math.floor((x-land.x0)/land.cell);
     const col=Math.floor((z-land.z0)/land.cell);
     if (cell<0 || cell>=land.h || col<0 || col>=land.w) continue;
@@ -31,6 +31,16 @@ export function coverTrees(tile, land, world, foliage, low) {
     if (occupied.has(k) || occupied.has(k+1) || occupied.has(k-1) ||
         occupied.has(k-1000) || occupied.has(k+1000)) continue;
     occupied.add(k);
+    // Digha approach: the generated crown at the raised deck grows
+    // across the bike lane. Keep this tree on the same outer verge.
+    if (x > 3508 && x < 3520 && z > -4478 && z < -4469) {
+      const vergeZ = z - 6;
+      if (world.offRoad(x,vergeZ) && !world.containsBuilding(x,vergeZ,2) &&
+          !world.buildingWaterAt(x,vergeZ) && !occupied.has(key(x,vergeZ))) {
+        z = vergeZ;
+        occupied.add(key(x,z));
+      }
+    }
     const scale=(c===10 ? .85 : .66)+random()*.56;
     const kind=random()<.55?0:random()<.65?1:3;
     const mat=treeMatrix(x,world.terrainAt(x,z)-.12,z,scale,kind===1?1:0,random()*Math.PI*2);
