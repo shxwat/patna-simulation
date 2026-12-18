@@ -1,7 +1,6 @@
-import * as THREE from 'three';
 import { SpatialGrid } from './city.js';
 import { streetWidth } from './network.js';
-import { jerseyBarrierMeshes } from '../world/jersey-barrier.js';
+import { barrierSpan, jerseyBarrierMeshes } from '../world/jersey-barrier.js';
 
 // Fit the separator between mapped pairs, rather than putting a wall on a
 // two-way centreline. In left-hand traffic the median is on the driver's right.
@@ -66,15 +65,8 @@ export function cityMedians(world) {
           walls.addBox(wall.x-5,wall.z-5,wall.x+5,wall.z+5,wall);
           wall.divider=true; wall.top=Math.max(ay,by)+.98;
         }
-        let along=0,next=1;
-        for(let j=1;j<run.length;j++){
-          const a=run[j-1],b=run[j],length=Math.hypot(b[0]-a[0],b[2]-a[2]);
-          while(next<along+length){
-            const t=(next-along)/(length||1),x=THREE.MathUtils.lerp(a[0],b[0],t),z=THREE.MathUtils.lerp(a[2],b[2],t);
-            barrierPlacements.push({x,y:THREE.MathUtils.lerp(a[1],b[1],t)+.02,z,yaw:Math.atan2(b[0]-a[0],b[2]-a[2]),scaleX:.5/.62});
-            next+=2;
-          }
-          along+=length;
+        for(let i=0;i<run.length-1;i+=2){
+          barrierSpan(barrierPlacements,run[i],run[Math.min(i+2,run.length-1)],.5);
         }
       }
       run=[];

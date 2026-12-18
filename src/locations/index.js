@@ -104,7 +104,7 @@ export const LOCATIONS = [
   { id: 'patna-junction', name: 'Patna Junction', subtitle: 'Railway Station', ready: true, hudLine: 'Railway Station · Patna', traffic: { perLane: 60, perLaneLow: 36 },
     blurb: 'The station square, the platforms and the streets around Patna’s main railway station.',
     load: () => import('./patna-junction/index.js') },
-  { id: 'boring-road', name: 'Boring Road', subtitle: 'J.P.N. Path · Patna', ready: true, hudLine: 'Boring Road · Patna', traffic: { perLane: 68, perLaneLow: 40 },
+  { id: 'boring-road', name: 'Boring Road', subtitle: 'J.P.N. Path · Patna', ready: true, hudLine: 'Boring Road · Patna', traffic: { perLane: 76, perLaneLow: 44 },
     blurb: 'Start among the shops, food stalls and busy junctions of Boring Road.',
     preloadData: () => import('../realmap/data.js').then(m => m.loadCorridorData()),
     load: () => import('./boring-road/index.js') },

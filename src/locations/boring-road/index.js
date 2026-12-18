@@ -18,7 +18,7 @@ export default {
   zone: 'Boring Road',
   corridor: true,
   osm: { centre: [25.62, 85.14], bbox: [25.555, 85.06, 25.668, 85.28], dir: DIR },
-  traffic: { perLane: 68, perLaneLow: 40 },
+  traffic: { perLane: 76, perLaneLow: 44 },
   loadData: survey => loadRealMap(DIR, survey),
   async build(scene, ctx) {
     const world = await buildRealWorld(scene, ctx.quality, {

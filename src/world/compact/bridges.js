@@ -11,7 +11,7 @@ import * as C from '../../core/config.js';
 import * as TX from '../../core/tex.js';
 import { box, cyl, paint, merge, decal, rng } from '../../core/geo.js';
 import { A, pbrTop } from '../../core/assets.js';
-import { jerseyBarrierMeshes, jerseyBarrierSource } from '../jersey-barrier.js';
+import { barrierSpan, jerseyBarrierMeshes, jerseyBarrierSource } from '../jersey-barrier.js';
 
 const R = rng(4242);
 const _q = new THREE.Quaternion(), _v = new THREE.Vector3(), XA = new THREE.Vector3(1, 0, 0);
@@ -338,16 +338,14 @@ export function buildBridges(scene, W, k) {
         const sg = sd.sg;
         if (sd.bar) {
           if (jerseyBarrierSource()) {
-            for (let x = a + 1; x < b; x += 2) {
-              const d = s.curve ? s.zc(x + 0.5) - s.zc(x - 0.5) : 0;
-              const k = Math.hypot(1, d), side = s.hw - BAR / 2;
-              barriers.push({
-                x: x - (d / k) * side * sg,
-                y: s.y(x) + 0.04,
-                z: s.zc(x) + (1 / k) * side * sg,
-                yaw: Math.atan2(1, d),
-                scaleX: BAR / 0.62,
-              });
+            const edge = x => {
+              const d = s.curve ? s.zc(x + .5) - s.zc(x - .5) : 0;
+              const offset = sg * (s.hw - BAR / 2) / Math.hypot(1, d);
+              return [x - d * offset, s.y(x) + .04, s.zc(x) + offset];
+            };
+            const count = Math.ceil((b - a) / 2);
+            for (let j = 0; j < count; j++) {
+              barrierSpan(barriers, edge(a + (b-a)*j/count), edge(a + (b-a)*(j+1)/count), BAR);
             }
           } else cp.push(paint(extrude(S, mirror(NJ(s.hw), sg)), 0xd3cec2));
         }

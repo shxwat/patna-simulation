@@ -49,9 +49,22 @@ export function boringRoad(scene, W, terrain, { low = false } = {}) {
   if (!segs.length) return 0;
   const groundAt = (x, z) => terrain.at(x, z);
   const nearPlot = (x, z, pad) => BORING_PLOTS.some(P => Math.hypot(x - P.x, z - P.z) < Math.max(P.w, P.d) / 2 + pad);
-  // colliders are known before the model arrives, so nothing drives through a hoarding pole while it loads
+  // Register collisions only after the corresponding asset has loaded.
+  const solids = [];
+  const solid = (...args) => solids.push(args);
   for (const P of BORING_PLOTS) {
-    if (P.clear) W.addOBB(P.x, P.z, P.w / 2, P.d / 2, P.yaw, groundAt(P.x, P.z), P.h);
+    if (P.id.endsWith('_gate')) {
+      // Closed railings, pillars and the two 30 m boundary wings.
+      const base = groundAt(P.x, P.z) - .05;
+      solid(P.x, P.z, 4.5, .06, P.yaw, base, 2.8);
+      for (const side of [-1, 1]) {
+        const segment = (d, hw, hl, h) => solid(P.x + Math.cos(P.yaw)*side*d,
+          P.z - Math.sin(P.yaw)*side*d, hw, hl, P.yaw, base, h);
+        segment(5.1, .8, .8, 7.6);
+        segment(6.9, .35, .4, 3.4);
+        segment(18.625, 11.375, .25, 2.6);
+      }
+    } else if (P.clear) solid(P.x, P.z, P.w / 2, P.d / 2, P.yaw, groundAt(P.x, P.z), P.h);
   }
   // street kit placements: [node, x, z, yaw]
   const kit = [];
@@ -67,7 +80,7 @@ export function boringRoad(scene, W, terrain, { low = false } = {}) {
       if (n % 3 === 0) {
         // unipoles stand a little further back, square to the traffic so both faces read
         kit.push([UNIPOLES[(n / 3 | 0) % UNIPOLES.length], cx + nx * (back + 1.2), cz + nz * (back + 1.2), Math.atan2(sg.tx, sg.tz) + (side > 0 ? 0 : Math.PI)]);
-        W.addOBB(cx + nx * (back + 1.2), cz + nz * (back + 1.2), .45, .45, 0);
+        solid(cx + nx * (back + 1.2), cz + nz * (back + 1.2), .45, .45, 0);
       } else kit.push([VSIGNS[n % VSIGNS.length], x, z, yaw]);
     }
     walked += sg.len;
@@ -84,7 +97,7 @@ export function boringRoad(scene, W, terrain, { low = false } = {}) {
   for (const [x, z, sg] of booths) {
     const off = STREET_WIDTHS[sg.cls] / 2 + 1.4, bx = x + sg.tz * off + sg.tx * 9, bz = z - sg.tx * off + sg.tz * 9;
     kit.push(['police_booth', bx, bz, Math.atan2(-sg.tz, sg.tx)]);
-    W.addOBB(bx, bz, .9, .9, 0);
+    solid(bx, bz, .9, .9, 0);
   }
   // food carts on the kerb in front of Harilal's and G V Mall
   for (const id of ['harilals', 'gv_mall', 'nath_tower']) {
@@ -101,14 +114,15 @@ export function boringRoad(scene, W, terrain, { low = false } = {}) {
     ['cart_momo', 'cart_litti', 'cart_chai'].forEach((cart, i) => {
       const x = best.x + nx * off + sg.tx * (i - 1) * 3.4, z = best.z + nz * off + sg.tz * (i - 1) * 3.4;
       kit.push([cart, x, z, Math.atan2(-nx, -nz)]);
-      W.addOBB(x, z, 1.1, .7, Math.atan2(-nx, -nz));
+      solid(x, z, 1.1, .7, Math.atan2(-nx, -nz));
     });
   }
 
-  lohiaPathChakra(W, kit);
+  lohiaPathChakra(W, kit, solid);
   const frontage = frontageBoards(scene, W, terrain, segs, W.nightSet);
 
   gltfLoader.loadAsync(URL_GLB).then(({ scene: root }) => {
+    for (const args of solids) W.addOBB(...args);
     const glowing = new Set();
     root.traverse(o => {
       if (!o.isMesh) return;
@@ -175,7 +189,7 @@ const APPROACHES = [
   [/^serpentine road$/i, ['gantry_court']],
   [/^(kautilya marg|patna high court road|high court road)$/i, ['gantry_court']],
 ];
-function lohiaPathChakra(W, kit) {
+function lohiaPathChakra(W, kit, solid) {
   const used = new Map(), placed = [];
   for (const s of W.streets || []) {
     if (s.br || /flyover/i.test(s.name || '')) continue;
@@ -199,7 +213,7 @@ function lohiaPathChakra(W, kit) {
       const lx = -tz, lz = tx;   // left of travel
       const cx = mx + lx * shift, cz = mz + lz * shift;
       kit.push([ids[k], cx, cz, Math.atan2(-tx, -tz), span / 14]);
-      for (const sgn of [-1, 1]) W.addOBB(cx + lx * sgn * span / 2, cz + lz * sgn * span / 2, .4, .4, 0);
+      for (const sgn of [-1, 1]) solid(cx + lx * sgn * span / 2, cz + lz * sgn * span / 2, .4, .4, 0);
       placed.push([mx, mz]); used.set(rule, k + 1);
       break;
     }
@@ -215,7 +229,7 @@ function lohiaPathChakra(W, kit) {
     if (found) {
       const [x, z] = found;
       kit.push(['chakra_monument', x, z, Math.atan2(HARTALI.x - x, HARTALI.z - z)]);
-      W.addOBB(x, z, 3, 2, Math.atan2(HARTALI.x - x, HARTALI.z - z));
+      solid(x, z, 3, 2, Math.atan2(HARTALI.x - x, HARTALI.z - z));
       break;
     }
   }

@@ -20,7 +20,7 @@ import * as RX from './road-look.js';   // [rx-road]
 import { buildHighwaySigns } from './highway-signs.js';
 import { pier } from './road.js';
 import { FLYOVER_AO } from './structure-ao.js';   // [rx-road]
-import { jerseyBarrierMeshes } from '../world/jersey-barrier.js';
+import { barrierSpan, jerseyBarrierMeshes } from '../world/jersey-barrier.js';
 
 export const JP_H = 16.5;     // J.P. Setu road deck (the rail deck inside the truss clears the Ganga Path by 6 m)
 export const GS_H = 9.5;      // Gandhi Setu deck over the Ganga Path and the river
@@ -617,7 +617,6 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
     const two = !d.oneway, lanesN = Math.max(1, d.lanes || 2);
     const bailey = /Bailey Road/i.test(d.name);
     const truss = d.truss || null;     // [s0, s1] of a steel truss span section (no concrete girder there)
-    let nextBarrier = 1;
     for (let i = 0; i + 1 < n; i++) {
       const a = F[i], b = F[i + 1], mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2, sm = (a.s + b.s) / 2;
       const D = T.get(mx, mz, 'deck'), C = T.get(mx, mz, 'conc');
@@ -648,20 +647,6 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
       // centre line and lane dashes are drawn (worn) by asphaltLook instead of as separate quads
       // a slip road shares the carriageway's surface where the two overlap
       if (!(d.slip && overGP(mx, mz, -1.5))) D.quad(at(a, -e, 0.03), at(a, e, 0.03), at(b, e, 0.03), at(b, -e, 0.03), UP, [[-e, a.s], [e, a.s], [e, b.s], [-e, b.s]], new THREE.Color(e / 16, two ? 1 : 0, lanesN / 8));
-      while (nextBarrier < b.s) {
-        const along = nextBarrier;
-        if (along > a.s + 1e-5 && along < b.s - 1e-5) {
-          const p = pointAt(d, along);
-          for (const side of [-1, 1]) if (!barGap(d, along, side)) barrierPlacements.push({
-            x: p.x - p.tz * side * (hw - BAR / 2),
-            y: p.y + 0.03,
-            z: p.z + p.tx * side * (hw - BAR / 2),
-            yaw: Math.atan2(p.tx, p.tz),
-            scaleX: BAR / 0.62,
-          });
-        }
-        nextBarrier += 2;
-      }
       // New Jersey barriers
       for (const sg of [-1, 1]) {
         // Share the asphalt edge exactly, both in plan and in height. Previously
@@ -671,6 +656,8 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
           C.quad(at(a,sg*hw,0),at(b,sg*hw,0),at(b,sg*hw,-.62),at(a,sg*hw,-.62),latN(a,sg),null,cSlab);
           continue;
         }
+        const offset = sg * (hw - BAR / 2);
+        barrierSpan(barrierPlacements, at(a, offset, .03), at(b, offset, .03), BAR);
         // The instanced GLB supplies the visible Jersey profile. Keep the deck fascia underneath it.
         C.quad(at(a, sg * hw, 0), at(b, sg * hw, 0), at(b, sg * hw, -0.62), at(a, sg * hw, -0.62), latN(a, sg), null, cSlab);
       }

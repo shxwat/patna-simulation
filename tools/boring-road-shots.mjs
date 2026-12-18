@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { ROOT, openPage } from './headless.mjs';
+import { openPage } from './headless.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -19,6 +19,8 @@ fs.mkdirSync(out, { recursive: true });
 const VIEWS = process.env.VIEWS ? JSON.parse(process.env.VIEWS) : [
   { id: 'road-west', x: -528, z: -2461, look: [-573, -2410] },
   { id: 'chauraha', x: -432, z: -2572, look: [-388, -2628] },
+  { id: 'nath-tower', x: -395, z: -2644, look: [-373, -2615] },
+  { id: 'hartali', x: -1410, z: -2210, look: [-1460, -2200] },
   { id: 'harilals', x: -404, z: -2611, look: [-434, -2604] },
   { id: 'gv-mall', x: -772, z: -2178, look: [-824, -2204] },
   { id: 'an-college-gate', x: -50, z: -3020, look: [-66, -3033] },
@@ -26,30 +28,27 @@ const VIEWS = process.env.VIEWS ? JSON.parse(process.env.VIEWS) : [
 ];
 
 const browser = await chromium.launch({ executablePath: chrome, headless: true,
-  args: ['--use-angle=d3d11', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--mute-audio'] });
+  args: [...(process.platform === 'darwin' ? ['--use-angle=metal'] : []), '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--mute-audio'] });
 const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
 try {
-  const { page, errors } = await openPage(context, `?debug&q=low&intro=0&mode=custom&hour=${hour}&loc=boring-road`);
+  const { page, errors } = await openPage(context, `?debug&live=0&q=balanced&intro=0&mode=custom&hour=${hour}&loc=boring-road`);
   await page.locator('#playCity').waitFor({ state: 'visible', timeout: 240000 });
   await page.locator('#playCity').click();
   await page.waitForFunction(() => window.__game && !document.getElementById('loading'), null, { timeout: 240000 });
   for (const v of VIEWS) {
     await page.evaluate(({ x, z, look }) => {
       const g = window.__game, w = g.walker;
-      if (g.mode !== 'foot') return;
+      if (g.mode !== 'foot') throw new Error('Expected on-foot start');
       w.x = x; w.z = z; w.y = g.world.heightAt(x, z);
       w.yaw = Math.atan2(look[0] - x, look[1] - z);
       g.camS.init = false; g.camS.yaw = w.yaw;
     }, v);
-    await page.waitForFunction(({ x, z }) => window.__game.world.streetTiles?.readyAt?.(x, z) ?? true, v, { timeout: 60000 }).catch(() => {});
+    await page.waitForFunction(({ x, z }) => window.__game.world.streetTiles?.readyAt?.(x, z) ?? true, v, { timeout: 60000 });
     await page.waitForTimeout(4000);
     await page.screenshot({ path: path.join(out, v.id + '.png') });
     console.log('saved', v.id);
   }
-  const stats = await page.evaluate(() => window.__game.renderer.info.render);
-  console.log('render', JSON.stringify({ calls: stats.calls, triangles: stats.triangles }));
-  if (errors.length) console.log('errors\n' + errors.slice(0, 20).join('\n'));
+  if (errors.length) throw new Error('errors\n' + errors.slice(0, 20).join('\n'));
 } finally {
   await browser.close();
 }
-void ROOT;

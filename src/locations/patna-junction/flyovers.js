@@ -6,7 +6,7 @@ import { STREET_WIDTHS, roadFrame } from '../../realmap/network.js';
 import { segDist } from './contacts.js';
 import { galvanisedLook } from '../../realmap/road-look.js';
 import { waveMaterial } from '../../env/city-life.js';
-import { jerseyBarrierMeshes } from '../../world/jersey-barrier.js';
+import { barrierSpan, jerseyBarrierMeshes } from '../../world/jersey-barrier.js';
 
 function mergeGeos(list) {
   const pos = [], nor = [], idx = [];
@@ -40,7 +40,7 @@ export function buildFlyovers(raised, T, onNight = null) {
       const fr = roadFrame(s.pts);
       const P = (i, side, dy = 0) => [s.pts[i][0] + fr[i][0] * hw * side, GROUND + s.y[i] + dy, s.pts[i][1] + fr[i][1] * hw * side];
       const deckColor = new THREE.Color(hw / 16, s.oneway ? 0 : 1, Math.max(1, Math.round(hw * 2 / 3.7)) / 8);
-      let run = 0, lampRun = 15, travelled = 0, nextBarrier = 1;
+      let run = 0, lampRun = 15, travelled = 0;
       for (let i = 0; i + 1 < s.pts.length; i++) {
         const j = i + 1, [ax, az] = s.pts[i], [bx, bz] = s.pts[j], L = Math.hypot(bx - ax, bz - az);
         if (L < 0.05) continue;
@@ -53,22 +53,10 @@ export function buildFlyovers(raised, T, onNight = null) {
         const to = travelled;
         T.get(mx, mz, 'deck').quad(P(i, 1, 0.06), P(i, -1, 0.06), P(j, -1, 0.06), P(j, 1, 0.06),
           [0, 1, 0], [[hw, from], [-hw, from], [-hw, to], [hw, to]], deckColor);
-        while (nextBarrier < to) {
-          const d = nextBarrier - from;
-          if (d >= 0 && Math.max(ya, yb) >= 0.3) {
-            const t = d / L, x = ax + (bx - ax) * t, z = az + (bz - az) * t;
-            const nx = fr[i][0] + (fr[j][0] - fr[i][0]) * t;
-            const nz = fr[i][1] + (fr[j][1] - fr[i][1]) * t;
-            const y = GROUND + ya + (yb - ya) * t + 0.04;
-            const yaw = Math.atan2(bx - ax, bz - az);
-            for (const side of [-1, 1]) barrierPlacements.push({
-              x: x + nx * side * (hw - 0.31), y, z: z + nz * side * (hw - 0.31), yaw,
-            });
-          }
-          nextBarrier += 2;
-        }
         if (Math.max(ya, yb) < 0.3) continue;
         for (const side of [1, -1]) {
+          const edge = side * (hw - .31) / hw;
+          barrierSpan(barrierPlacements, P(i, edge, .06), P(j, edge, .06), .62);
           // Keep the retaining wall / deck edge below the GLB barrier; it is also part of the deck silhouette.
           const B = T.get(mx, mz, 'conc'), o = [fr[i][0] * side, 0, fr[i][1] * side];
           if (!s.br) B.quad(P(i, side, 0.06), P(j, side, 0.06), [P(j, side)[0], GROUND, P(j, side)[2]], [P(i, side)[0], GROUND, P(i, side)[2]], o, null, wallC);
