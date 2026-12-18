@@ -37,7 +37,7 @@ See [gamepad controls and mission rules](REFERENCE.md#playing) for the full cont
 
 ## Run it locally
 
-From the repository root, start a static server with Python 3.
+With [permission to work locally](CONTRIBUTING.md), start a static server from the repository root with Python 3.
 
 ```sh
 python3 -m http.server 5330 --bind 127.0.0.1
@@ -57,6 +57,18 @@ Three.js renders the city with WebGL 2. The browser runs traffic, pedestrians an
 | Terrain, roads and streamed districts | [World builder](src/locations/marine-drive/world.js) · [Station district](src/locations/junction-district.js) |
 | Map preparation and new districts | [Data pipeline](REFERENCE.md#data-pipeline) · [Adding a place](REFERENCE.md#adding-a-new-place) |
 | Quality and reliability | [Test checklist](CHECKLIST.md) · [Performance measurements](REFERENCE.md#performance) · [Known issues](REFERENCE.md#known-issues) |
+
+## Contribute to Patna Simulation
+
+Know a turn we missed in Patna? Found a glitch on your commute through the game? Share the nearest landmark, your direction of travel and what you expected to see.
+
+[Report a bug](https://github.com/shxwat/patna-simulation/issues/new?template=bug.yml) · [Correct the map](https://github.com/shxwat/patna-simulation/issues/new?template=map.yml) · [Propose an improvement](https://github.com/shxwat/patna-simulation/issues/new?template=proposal.yml)
+
+| Get involved | Where to start |
+| --- | --- |
+| Test a reported issue | [Good first issues](https://github.com/shxwat/patna-simulation/labels/good%20first%20issue) · [Help wanted](https://github.com/shxwat/patna-simulation/labels/help%20wanted) |
+| Contribute code or assets | Read the [contribution guide](CONTRIBUTING.md) and request written permission under the [license](LICENSE). Approved changes target `stage`. |
+| Participate safely | [Code of conduct](CODE_OF_CONDUCT.md) · [Private security reports](SECURITY.md) |
 
 ## Credits and license
 
