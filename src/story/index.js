@@ -457,8 +457,9 @@ export function createStory(game) {
     const own = newToken(true);
     const previous = token;
     token = own;
-    try { await def.end(makeCtx(def, own), { skipped }); } catch (error) { if (!(error instanceof StorySkip)) console.error('[story] end of', def.id, error); }
-    token = previous;
+    try { await def.end(makeCtx(def, own), { skipped }); }
+    catch (error) { if (!(error instanceof StorySkip)) throw error; }
+    finally { token = previous; }
   }
   async function runScene(def, index, options) {
     scene_ = def;
@@ -471,8 +472,8 @@ export function createStory(game) {
     if (revealPending) { revealPending = false; if (def.fadeIn !== false) ui.fade?.('clear', .5); }
     let skipped = false;
     try { await runBody(def, ctx); } catch (error) {
+      if (!(error instanceof StorySkip)) throw error;
       skipped = true;
-      if (!(error instanceof StorySkip)) console.error('[story] scene', def.id, error);
     }
     kill(own);
     if (aborted) return false;
@@ -490,7 +491,30 @@ export function createStory(game) {
     if (mode !== 'idle') throw new Error('[story] a chapter is already playing');
     chapter = script; aborted = false; clock = 0; timers = [];
     mode = 'loading';
-    await loadModules();
+    try {
+      await loadModules();
+    } catch (error) {
+      modules = null;
+      chapter = null;
+      mode = 'idle';
+      throw error;
+    }
+    let result;
+    try {
+      result = await runChapter(script, options);
+    } finally {
+      // Setup and end hooks can reject too. Release input and the camera
+      // before the career offers a retry. Only completed runs earn rewards.
+      kill(token);
+      timers = [];
+      revealPending = false;
+      finishChapter();
+    }
+    options.onDone?.(result);
+    return result;
+  }
+
+  async function runChapter(script, options) {
     const env = game.envCore;
     if (env) savedEnv = { mode: env.mode, custom: { ...env.custom } };
     if (game.post) { userLens = game.post.lens; }
@@ -516,10 +540,7 @@ export function createStory(game) {
       last = script.scenes[i];
       if (!await runScene(last, i, options)) break;
     }
-    const result = { id: script.id, completed: !aborted, scene: last?.id ?? null };
-    finishChapter();
-    options.onDone?.(result);
-    return result;
+    return { id: script.id, completed: !aborted, scene: last?.id ?? null };
   }
 
   function finishChapter() {

@@ -278,15 +278,17 @@ export function createCareer(game) {
           result = row(item.title, 'Part complete · +' + money(payout), '<b class="medal">S</b>');
           hud.toast(item.title + ' · +' + money(payout), 5);
         } else {
-          s.run = null;
+          // A stopped chapter is resumable from its latest onScene save.
           save();
-          hud.toast('Story paused · J se dobara shuru karo', 4);
+          hud.toast('Story paused · J to continue', 4);
         }
       },
     }).catch((err) => {
       storyPlaying = false;
-      s.run = null;
+      // Loading can reject before the director has entered a single scene.
+      // Keep any previous checkpoint and make a retry available from J.
       save();
+      hud.toast('Story could not load · J to retry', 5);
       console.error('[career story]', err);
     });
   }

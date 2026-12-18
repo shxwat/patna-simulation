@@ -33,12 +33,12 @@ try {
       (check ? '&simSeed=77&traffic=48&weather=clear' : ''),
     check ? { transform: fullResolution } : {}
   );
-  // A failed scene is caught by the director and skipped. Chapter completion
+  // A failed scene can return the player to free roam. Chapter completion
   // alone must not turn that into a successful playthrough.
   const sceneErrors = [];
   page.on('pageerror', (e) => console.log(e.stack));
   page.on('console', (m) => {
-    if (m.type() === 'error' && m.text().includes('[story] scene')) sceneErrors.push(m.text());
+    if (m.type() === 'error' && /\[story\] (scene|end of)|\[career story\]/.test(m.text())) sceneErrors.push(m.text());
     if (/\[story|\[career|THREE\.WebGLProgram/.test(m.text())) console.log(m.text());
   });
   page.on('response', (r) => {
@@ -103,6 +103,7 @@ try {
         chapter: g.career.state.chapter,
       };
     }, index);
+    if (sceneErrors.length) throw Error(sceneErrors.join('\n'));
     index = frame.index;
     if (frame.offRoute) throw Error('Lost Bullet route at ' + frame.pose.join(' '));
     if (frame.state === 'bulletRide/playable/car' && Number.isFinite(frame.guide) && frame.guide > 25)
