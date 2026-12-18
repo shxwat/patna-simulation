@@ -814,30 +814,44 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
       const frames = roadFrame(points);
       const at = (i, offset, y) => [points[i][0] + frames[i][0] * offset,
         heights[i] + y, points[i][1] + frames[i][1] * offset];
+      // Adjacent ballast strips share a cross-section. Taper to the
+      // retaining wall before a street instead of leaving the slope open.
+      const hw = 1.98;
+      const terrain = points.map(([x,z]) => tAt(x,z));
+      const fills = new Uint8Array(kinds.length);
+      const flare = k => Math.max(0, Math.min(8, 1.5 * (heights[k] - terrain[k])));
+      for (let i = 0; i < kinds.length; i++) {
+        if (kinds[i] === 'truss' || kinds[i] === 'viaduct' || heights[i] - terrain[i] <= .45) continue;
+        const j = i + 1, [ax, az] = points[i], [bx, bz] = points[j];
+        const x = (ax + bx) / 2, z = (az + bz) / 2;
+        if (!network.check(x,z,hw + .7,(terrain[i]+terrain[j])/2,(heights[i]+heights[j])/2 - .2)) continue;
+        const radius = Math.hypot(hw + Math.max(flare(i),flare(j)), (distance[j]-distance[i])/2);
+        fills[i] = network.check(x,z,radius,Math.min(terrain[i],terrain[j]),Math.max(heights[i],heights[j])) ? 2 : 1;
+      }
+      const width = k => hw + (fills[k-1] === 2 && fills[k] === 2 ? flare(k) : 0);
       let nextPier = 18, nextWire = 0;
       for (let i = 0; i < kinds.length; i++) {
         const j = i + 1, [ax, az] = points[i], [bx, bz] = points[j];
         const length = distance[j] - distance[i], s = distance[i], kind = kinds[i];
         const mx = (ax + bx) * 0.5, mz = (az + bz) * 0.5;
         const S = T.get(mx, mz, 'steel'), C = T.get(mx, mz, 'conc');
-        const ga = tAt(ax, az), gb = tAt(bx, bz), clearance = heights[i] - ga;
+        const ga = terrain[i], clearance = heights[i] - ga;
         const elevated = kind === 'viaduct';
         if (kind !== 'truss') {
-          const hw = 1.98, bottom = elevated ? -1.28 : -0.18;
-          const canFill = !elevated && clearance > 0.45 &&
-            network.check(mx, mz, hw + 0.7, (ga + gb) * 0.5, (heights[i] + heights[j]) * 0.5 - 0.2);
-          // The railway embankment can flare eight metres beyond the track.
-          // Use a vertical retaining face if the slope would cover a street.
-          const flare = groundGap => Math.max(0, Math.min(8, 1.5 * groundGap));
-          const radius = Math.hypot(hw + Math.max(flare(clearance), flare(heights[j] - gb)), length / 2);
-          const slope = canFill && network.check(mx, mz, radius, Math.min(ga, gb), Math.max(heights[i], heights[j]));
+          const bottom = elevated ? -1.28 : -0.18;
+          const foot = (k, side) => at(k, side * width(k), fills[i] ? terrain[k] - heights[k] - .15 : bottom);
+          // Close the exposed abutment at a change from fill to open deck.
+          if (fills[i]) for (const k of [i,j]) {
+            if (fills[k === i ? i-1 : j] || heights[k] <= terrain[k]) continue;
+            const sign = k === i ? -1 : 1;
+            C.quad(at(k,-hw,-.15), at(k,hw,-.15), foot(k,1), foot(k,-1),
+              [sign*(bx-ax),0,sign*(bz-az)], null, ballast);
+          }
           C.quad(at(i, -hw, -0.16), at(i, hw, -0.16), at(j, hw, -0.16), at(j, -hw, -0.16),
             UP, null, elevated ? cSlab : ballast);
           for (const side of [-1, 1]) {
             const top = elevated ? 0.64 : -0.15;
-            const foot = (k, ground) => at(k, side * (hw + (slope ? flare(heights[k] - ground) : 0)),
-              canFill ? ground - heights[k] - 0.15 : bottom);
-            C.quad(at(i, side * hw, top), at(j, side * hw, top), foot(j, gb), foot(i, ga),
+            C.quad(at(i, side * hw, top), at(j, side * hw, top), foot(j, side), foot(i, side),
               [frames[i][0] * side, 0, frames[i][1] * side], null, elevated ? cGird : ballast);
             if (elevated) C.quad(at(i, side * hw, top), at(j, side * hw, top),
               at(j, side * (hw - 0.16), top), at(i, side * (hw - 0.16), top), UP, null, cBar);

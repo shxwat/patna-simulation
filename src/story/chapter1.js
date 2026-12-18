@@ -715,12 +715,12 @@ export default {
         ctx.cue('hum', { gain: 0.78 });
         await ctx.parallel(
           ctx.shot({
-            // Cut through the open centre of the gate. Blending from outside
-            // would put the camera inside the solid gatepost.
-            pose: [offsetFrom(s.gateInside, -1.05, 1.55, -2.35)],
+            // Stay on the gate side of the streamed concrete pier, looking
+            // through the opening as Raghu crosses into the courtyard.
+            pose: [offsetFrom(s.gateInside, 1.18, 1.51, -1.58)],
             look: raghu,
-            aim: [0, 1.21, 0],
-            lens: 33,
+            aim: [0, 1.47, 0],
+            lens: 28,
             duration: 5.0,
           }),
           (async () => {
