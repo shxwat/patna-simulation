@@ -4,7 +4,12 @@
 
 [Play on stage](https://ganga-path-stage.vercel.app) · [Controls](#playing) · [Local setup](#run-it-locally) · [Developer guide](PROJECT.md) · [Engine reference](REFERENCE.md) · [Map coverage](docs/patna-coverage.md)
 
-![In-game view of a black Fortuner on J.P. Ganga Path, with vendors and pedestrians along the riverfront](og-image.jpg)
+<a href="https://github.com/shxwat/patna-simulation/raw/87b34fee07fe47ecbdbda54aa1533672a9c94663/assets/intro/riverlight.mp4">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="og-image.jpg">
+    <img src="docs/riverlight.gif" width="100%" alt="Watch Riverlight — sunrise over the Ganga, a ride along Marine Drive and a nighttime police chase in Patna Simulation">
+  </picture>
+</a>
 
 > **Development status** · The [public site](https://patnasimulation.site) is in maintenance mode. The game runs locally from the repository with a WebGL 2 browser and a static file server.
 
