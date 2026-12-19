@@ -1004,10 +1004,13 @@ export class Walker {
         ? ['knock', (RECOVERY_SECONDS - inp.recovery) * Math.max(1, knock.duration / (RECOVERY_SECONDS - rise))]
         : ['getup', (1 - inp.recovery / rise) * getup.duration];
     }
-    this.av.move(this.ground ? Math.max(actualSpeed, turnStride / dt) : 0, dt, inp.crouch ? 'crouch' : 'idle', gait, -this.balance.turn * .35, {
+    if (this.gesture && ((this.gesture.elapsed += dt) >= this.gesture.duration || this.flinch || !this.ground))
+      this.gesture = null;
+    const idlePose = inp.crouch ? 'crouch' : this.gesture?.kind === 'fold' ? 'fold' : 'idle';
+    this.av.move(this.ground ? Math.max(actualSpeed, turnStride / dt) : 0, dt, idlePose, gait, -this.balance.turn * .35, {
       phase: this.phase, groundAt: this.ground ? surface : null, fighting: inp.guarding || this.alert > 0,
       flinch: Math.max(this.flinch, this.stumble * .85), heavy: this.heavyHit, standing: !inp.crouch, balance: this.balance, steady: 0.75,
-      onStep: this.onStep, alignFeet:true, flatIdle:true, landing,
+      gesture: this.gesture, onStep: this.onStep, alignFeet:true, flatIdle:true, landing,
       reaction: recovery && { time: recovery[1], recovering: recovery[0] === 'getup', vx: this.vx, vz: this.vz },
       down: recovery || (!this.ground && hop ? ['hop', Math.min(.05 + this.airTime, .37 + .22 * THREE.MathUtils.smoothstep(-this.vy, 0, 4.6), hop.duration * .95)] : null),
     });

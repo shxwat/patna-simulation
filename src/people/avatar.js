@@ -11,6 +11,19 @@ import { createOfficerEyes, lookAtTraffic, officerBlink } from '../pedestrians/o
 import { poseFace } from '../pedestrians/cast.js';
 
 const Y = new THREE.Vector3(0, 1, 0);
+const relaxedFinger = new THREE.Quaternion();
+// Local joint rotations for the right palm. Keep a slight curl towards the
+// little finger and oppose the thumb separately from the four knuckles.
+const waveJoints = Object.entries({
+  Thumb: [[.15, -.46, -.82], [.08, .32, .23], [.06, .09, .12]],
+  Index: [[-.09, 0, -.135], [.11, 0, .015], [.07, 0, 0]],
+  Middle: [[-.07, 0, -.025], [.14, 0, 0], [.08, 0, 0]],
+  Ring: [[-.04, 0, .097], [.18, 0, 0], [.10, 0, 0]],
+  Pinky: [[-.025, 0, .26], [.22, 0, -.025], [.13, 0, 0]],
+}).flatMap(([digit, angles]) => angles.map(([x, y, z], i) =>
+  ['RightHand' + digit + (i + 1), new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z))]));
+const _emA = new THREE.Vector3(), _emB = new THREE.Vector3();
+const _emC = new THREE.Vector3(), _emD = new THREE.Vector3();
 const phoneGeo = new THREE.BoxGeometry(.068,.119,.012);
 const phoneMat = new THREE.MeshStandardMaterial({ color:0x262936,roughness:.43,metalness:.2 });
 const cupGeo = new THREE.CylinderGeometry(.033,.024,.071,12,1,true).translate(0,.027,0);
@@ -464,6 +477,105 @@ export class Avatar {
     for (const [id, sampler] of clip.tracks) {
       const bone = this.bones[id];
       if (bone) bone.quaternion.slerp(q.fromArray(sampler.evaluate(time)), weight * (/^Spine/.test(id) ? torso : 1));
+    }
+  }
+
+  applyEmote(kind, t, w) {
+    if (!kind || w <= 0.01) return;
+    const yaw = this.root.rotation.y, s = this.root.scale.x;
+    if (!this.bones.RightHand || !this.bones.LeftHand) return;
+    const fwd = _emC.set(Math.sin(yaw), 0, Math.cos(yaw));
+    const lat = _emD.set(Math.cos(yaw), 0, -Math.sin(yaw));
+    const b = this.bones;
+    const chest = b.Spine2 || b.Spine1, hips = b.Hips;
+    const poleL = target.set(0.45 * lat.x - 0.16 * fwd.x, -0.78, 0.45 * lat.z - 0.16 * fwd.z);
+    const poleR = current.set(-0.45 * lat.x - 0.16 * fwd.x, -0.78, -0.45 * lat.z - 0.16 * fwd.z);
+    if (kind === 'greet' || kind === 'cheer') {
+      for (const side of ['Right', 'Left']) {
+        for (const digit of ['Index', 'Middle', 'Ring', 'Pinky']) {
+          for (let i = 1; i <= 3; i++)
+            b[side + 'Hand' + digit + i]?.quaternion.slerp(relaxedFinger, w);
+        }
+      }
+    }
+    if (kind === 'greet' && chest) {
+      // Namaste: palms upright and flat together in front of sternum with a gentle bow
+      if (b.Spine1) rotWorld(b.Spine1, lat, 0.09 * w, !!b.Head);
+      if (b.Head) rotWorld(b.Head, lat, 0.09 * w, true);
+      chest.getWorldPosition(_emA);
+      const upDir = upper.set(0.32 * fwd.x, 0.94, 0.32 * fwd.z).normalize();
+      const fwSpan = lower.set(fwd.x, -0.34, fwd.z).normalize();
+      for (const [side, sg, p] of [['Left', 1, poleL], ['Right', -1, poleR]]) {
+        _emB.copy(_emA).addScaledVector(fwd, 0.24 * s).addScaledVector(lat, sg * 0.022 * s);
+        _emB.y += 0.055 * s;
+        reach(b[side + 'Arm'], b[side + 'ForeArm'], b[side + 'Hand'], _emB, p, w);
+        orientHand(b[side + 'Hand'], b[side + 'HandMiddle1'], b[side + 'HandIndex1'], b[side + 'HandPinky1'], upDir, fwSpan, w);
+      }
+    } else if (kind === 'wave' && b.RightArm && chest) {
+      // Friendly open-palm wave at shoulder-head height
+      b.RightArm.getWorldPosition(_emA);
+      for (const [name, pose] of waveJoints) b[name]?.quaternion.slerp(pose, w);
+      const sw = Math.sin(t * 7.2) * .065;
+      _emB.copy(_emA).addScaledVector(lat, (-0.22 + sw) * s).addScaledVector(fwd, 0.20 * s);
+      _emB.y += 0.31 * s;
+      reach(b.RightArm, b.RightForeArm, b.RightHand, _emB, poleR, w);
+      // The wrist follows the forearm with a short delay.
+      const sway = .23 * Math.sin(t * 7.2 - .48);
+      const upDir = upper.copy(fwd).multiplyScalar(.10).addScaledVector(lat, sway).setY(1).normalize();
+      const outSpan = lower.set(-lat.x, 0, -lat.z).normalize();
+      orientHand(b.RightHand, b.RightHandMiddle1, b.RightHandIndex1, b.RightHandPinky1, upDir, outSpan, w);
+      if (b.Head) {
+        rotWorld(b.Head, fwd, -0.055 * w, false);
+        rotWorld(b.Head, Y, Math.sin(t * 1.8) * 0.08 * w, false);
+      }
+    } else if (kind === 'cheer' && chest) {
+      // Rhythmic double-clap applause at chest height
+      const sep = (0.022 + (0.5 + 0.5 * Math.cos(t * 9.6)) * 0.095) * s;
+      const bounce = Math.sin(t * 9.6) * 0.018;
+      if (b.Spine1) rotWorld(b.Spine1, lat, bounce * w, !!b.Head);
+      if (b.Head) rotWorld(b.Head, lat, bounce * 1.4 * w, true);
+      chest.getWorldPosition(_emA);
+      for (const [side, sg, p] of [['Left', 1, poleL], ['Right', -1, poleR]]) {
+        _emB.copy(_emA).addScaledVector(fwd, 0.24 * s).addScaledVector(lat, sg * sep);
+        _emB.y += 0.04 * s;
+        reach(b[side + 'Arm'], b[side + 'ForeArm'], b[side + 'Hand'], _emB, p, w);
+        orientHand(b[side+'Hand'], b[side+'HandMiddle1'], b[side+'HandIndex1'], b[side+'HandPinky1'],
+          upper.copy(fwd).setY(.85).normalize(), lower.copy(fwd).setY(-1.18).normalize(), w);
+      }
+    } else if (kind === 'stretch' && chest) {
+      // Overhead / shoulder stretch cycle
+      const u = 0.5 - 0.5 * Math.cos(Math.min(1, (t % 2.8) / 2.2) * Math.PI * 2);
+      const k = w * u;
+      if (k > 0.02) {
+        if (b.Spine1) rotWorld(b.Spine1, lat, -0.085 * k, !!b.Head);
+        if (b.Head) rotWorld(b.Head, lat, -0.07 * k, true);
+        for (const [side, sg] of [['Left', 1], ['Right', -1]]) {
+          const arm = b[side + 'Arm']; if (!arm) continue;
+          arm.getWorldPosition(_emA);
+          _emB.copy(_emA).addScaledVector(lat, sg * 0.22 * s).addScaledVector(fwd, 0.11 * s);
+          _emB.y += 0.38 * s;
+          reach(arm, b[side + 'ForeArm'], b[side + 'Hand'], _emB, sg > 0 ? poleL : poleR, k * 0.92);
+          // Keep the wrists aligned with the raised forearms instead of
+          // inheriting the bend of the arms-down idle animation.
+          const lift = upper.copy(lat).multiplyScalar(sg * .32).addScaledVector(fwd, .12).setY(1).normalize();
+          orientHand(b[side+'Hand'], b[side+'HandMiddle1'], b[side+'HandIndex1'], b[side+'HandPinky1'],
+            lift, lower.copy(lat).multiplyScalar(sg), k);
+          for (const digit of ['Index', 'Middle', 'Ring', 'Pinky']) {
+            for (let i = 1; i <= 3; i++) b[side+'Hand'+digit+i]?.quaternion.slerp(relaxedFinger, k * .8);
+          }
+        }
+      }
+    } else if (kind === 'akimbo' && hips) {
+      // Casual relaxed hand-on-hip stance
+      hips.getWorldPosition(_emA);
+      const side = (Math.floor(this.seed * 10) % 2) ? 'Right' : 'Left';
+      const sg = side === 'Left' ? 1 : -1;
+      _emB.copy(_emA).addScaledVector(lat, sg * 0.21 * s).addScaledVector(fwd, 0.02 * s);
+      _emB.y += 0.09 * s;
+      const p = target.set(sg * 0.65 * lat.x - 0.35 * fwd.x, -0.35, sg * 0.65 * lat.z - 0.35 * fwd.z);
+      reach(b[side + 'Arm'], b[side + 'ForeArm'], b[side + 'Hand'], _emB, p, w * 0.95);
+
+      if (b.Spine) rotWorld(b.Spine, fwd, sg * 0.025 * w, false);
     }
   }
 
@@ -973,6 +1085,11 @@ export class Avatar {
     }
     this.yaw0 = this.root.rotation.y;
     this.bodyMotion(stance, flinch);
+    if (motion.gesture && !stance && !flinch && speed < .095) {
+      const { kind, elapsed, duration } = motion.gesture;
+      const w = THREE.MathUtils.smoothstep(Math.min(elapsed, duration - elapsed), 0, .38);
+      this.applyEmote(kind, elapsed, w);
+    }
     // World-space limb queries update their own branches. The renderer updates the full rig.
     if (stance > 0.01) this.fightFeet(dt, stance);
     else {

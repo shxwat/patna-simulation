@@ -529,6 +529,11 @@ const shortcut = Q.get('start') === 'drive' || Q.has('at') || Q.has('s') || Q.ha
 const startHome = !shortcut && Q.get('start') === 'home' ? world.playerHome : null;
 let spawnPose = REAL ? world.spawn(Q) : null;
 const walker = new Walker(scene);
+const gestures = [
+  ['greet', 'Namaste'], ['wave', 'Wave'], ['cheer', 'Cheer'],
+  ['stretch', 'Stretch'], ['fold', 'Fold arms'], ['akimbo', 'Relaxed stance'],
+];
+let nextGesture = 0;
 let mode = 'car';
 async function placePlayer(id) {
   let landmark = null;
@@ -1282,6 +1287,20 @@ function step(dt, draw = true, present = true) {
 
   if (police?.detained || wasted) { inputCache.mx=inputCache.mz=0; inputCache.jump=false; once.delete('KeyF'); once.delete('KeyE'); once.delete('Mouse0'); }
 
+  if (!started || mode !== 'foot' || story?.active || police.detained || wasted || interactions.active ||
+      !walker.ground || walker.speed > .095 || walker.alert > 0 || inputCache.mx || inputCache.mz ||
+      inputCache.crouch || inputCache.jump || inputCache.guarding || once.has('KeyE') || once.has('Mouse0') || once.has('KeyF')) {
+    walker.gesture = null;
+  } else if (once.size) {
+    const pick = once.has('KeyZ') ? nextGesture : gestures.findIndex((_, i) => once.has('Digit' + (i + 1)));
+    if (pick >= 0 && !walker.gesture) {
+      const [kind, label] = gestures[pick];
+      walker.gesture = { kind, elapsed: 0, duration: 3.2 };
+      nextGesture = (pick + 1) % gestures.length;
+      crowd.reactEmote(walker, kind, t);
+      hud.toast(label);
+    }
+  }
   // fists: E / left click on foot
   if ((once.has('KeyE') || once.has('Mouse0')) && started && mode === 'foot' && punchCd <= 0 && !wasted && !interactions.active) {
     if (walker.av.punch(punchSide)) {

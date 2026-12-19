@@ -12,7 +12,7 @@
     "check:modules": "node --experimental-vm-modules tools/checks/module-links.mjs",
     "test:interactions": "node tools/checks.mjs",
     "test:game": "npm run verify && npm run test:browser && npm run test:roam && npm run test:story",
-    "test:roam": "node tools/start-flow-check.mjs && node tools/mobile-check.mjs && node tools/map-navigation-check.mjs && node tools/horn-check.mjs && node tools/traffic-fire-check.mjs && node tools/free-roam-check.mjs",
+    "test:roam": "node tools/start-flow-check.mjs && node tools/mobile-check.mjs && node tools/map-navigation-check.mjs && node tools/horn-check.mjs && node tools/traffic-fire-check.mjs && node tools/free-roam-check.mjs && node tools/gesture-check.mjs",
     "test:story": "node tools/story-retry-check.mjs && node tools/story-failure-check.mjs && node tools/story-gate-check.mjs && node tools/story-playthrough.mjs",
     "test:browser": "npm run test:driving && npm run test:city && npm run test:interactions"
   },

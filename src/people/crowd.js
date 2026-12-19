@@ -382,6 +382,21 @@ export class Crowd {
     }
   }
 
+  reactEmote({x, y, z, yaw}, kind, time) {
+    if (!['greet', 'wave', 'cheer'].includes(kind)) return;
+    let replied = 0;
+    for (const p of this.nearby(x, z, y, 5.5)) {
+      if (p.mode !== 'stand' || !this.canAct(p) || p.zone === 'keeper' || p.flinch || p.kx || p.kz || p.chat || p.umbO || p.coverO ||
+          !['idle', 'idle2', 'fold'].includes(p.act || 'idle')) continue;
+      const dx = p.x - x, dz = p.z - z;
+      if (dx * dx + dz * dz > 5.5 ** 2 || dx * Math.sin(yaw) + dz * Math.cos(yaw) < .5 ||
+          dx * Math.sin(p.yaw) + dz * Math.cos(p.yaw) > 0) continue;
+      const respond = time + .3 + .2 * replied;
+      p.attention = { x, z, respond, until: respond + 2.4, gesture: {kind, elapsed: 0, duration: 2.4} };
+      if (++replied === 2) break;
+    }
+  }
+
   hearHorn(x, y, z, time) {
     for (const p of this.people) {
       const d = Math.hypot(x-p.x,z-p.z);
@@ -915,6 +930,7 @@ export class Crowd {
         const notice = p.attention;
         if (t > notice.until) p.attention = null;
         else if (t > notice.respond) {
+          if (notice.gesture) notice.gesture.elapsed = t - notice.respond;
           p.head = THREE.MathUtils.clamp(ang(Math.atan2(notice.x-p.x,notice.z-p.z)-p.yaw),-1.1,1.1);
           if (p.mode === 'walk' && personality[0] === 'curious') want *= .67;
         }

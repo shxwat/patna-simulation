@@ -310,6 +310,7 @@ export class AvatarPool {
         p.gait,
         (p.head || 0) + (p.balance?.turn || 0) * 0.55,
         {
+          gesture: p.mode === 'stand' && !f && !down ? p.attention?.gesture : null,
           phase: p.phase ?? p.ph,
           groundAt: levelAware ? this._boundGround : groundAt,
           lockFeet: d2 < 22 ** 2 && !down,
