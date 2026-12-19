@@ -616,6 +616,31 @@ export class Avatar {
     }
   }
 
+  // Use the shoe's bind-space vertical, preserving the idle clip's toe-out.
+  // A toe-only contact otherwise leaves the whole heel suspended.
+  levelShoe(f, weight) {
+    if (!f.ankle || !f.toe || weight <= 0) return;
+    if (!f.shoeUp) {
+      const rig = this.meshes.find(m => m.skeleton?.bones.includes(f.ankle))?.skeleton;
+      if (!rig) return;
+      const inverse = rig.boneInverses[rig.bones.indexOf(f.ankle)];
+      f.shoeUp = Y.clone().transformDirection(inverse);
+      const toe = rig.boneInverses[rig.bones.indexOf(f.toe)];
+      if (toe && f.toe.parent === f.ankle) {
+        const local = toe.clone().invert().premultiply(inverse);
+        f.restToe = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().extractRotation(local));
+      }
+    }
+    pole.copy(f.shoeUp).transformDirection(f.ankle.matrixWorld);
+    q.setFromUnitVectors(pole, Y);
+    f.ankle.getWorldQuaternion(pq);
+    q.multiply(pq);
+    f.ankle.parent.getWorldQuaternion(pq);
+    f.ankle.quaternion.slerp(pq.invert().multiply(q), weight);
+    if (f.restToe) f.toe.quaternion.slerp(f.restToe, weight);
+    f.ankle.updateMatrixWorld(true);
+  }
+
   // Foot contact. Each foot keeps the clip's own height above the root plane, but laid on the ground under it
   // (and never below it: the retargeted UAL clips carry their soles a few cm under the root), so a sole sits
   // exactly on pavers, kerbs, steps and slopes. A planted foot is also locked in place against sliding; the
@@ -631,6 +656,9 @@ export class Avatar {
     // a toe matrix left over from the last solve reads a lifted foot as the clip's own swing height, and the
     // solve then lifts it again every frame (a standing walker ended with a knee raised to the chest).
     (hips || this.root).updateWorldMatrix(true, true);
+    const level = motion.flatIdle && motion.standing && groundAt && this.sole
+      ? THREE.MathUtils.smoothstep(this.w.idle, .32, .96) : 0;
+    if (level) for (const f of this.feet) this.levelShoe(f, level);
     const curvePhase = gait ? (phase + gait.offset) % 1 : 0;
     const ry = this.root.position.y, s = this.root.scale.x;
     if (!gait && motion.standing && groundAt && this.sole) this.settleFeet(dt);
@@ -657,7 +685,7 @@ export class Avatar {
       // the clip's sole height above its own root plane, and the ground under where this foot will stand
       const at = f.weight >= 0.03 ? target.copy(f.lock).sub(current).clampLength(0, 0.30).multiplyScalar(f.weight).add(current) : target.copy(current);
       const sole = this.soleY(i);
-      f.rise = Math.max(0, sole - ry);
+      f.rise = Math.max(0, sole - ry) * (1 - level);
       // The fitted scan rest poses contain small sole height differences that should
       // disappear under body weight while keeping the mocap's swing clearance.
       if (this.keyedPose) {

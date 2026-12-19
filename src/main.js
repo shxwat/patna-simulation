@@ -18,7 +18,7 @@ import { makeSky, loadSkyLighting, skyReflection, installAtmosphericDepth, bakeD
 import { ENV } from './env/env.js';
 import { createEnvCore, PATNA_LIGHTING, aerialDensity } from './env/core.js';
 import { createEnvPanel } from './env/panel.js';
-import { streetContacts } from './render/scene-detail.js';
+import { shoeContacts, streetContacts } from './render/scene-detail.js';
 import { createWeather } from './env/weather.js';
 import { TileBounds } from './render/tile-bounds.js';
 import { screenEffects } from './render/screen-effects.js';
@@ -309,6 +309,7 @@ if (streaming && Q.get('cold') !== '0') chunks.cold = new ColdStore();
 bootMark('attached');
 const crowd = REAL ? realLife.crowd : new Crowd(scene, world.stallSpots, world, quality);
 const life = REAL ? realLife.life : new LifeFX(scene, world, quality);
+const updateShoes = REAL ? shoeContacts(scene) : null;
 const updateContacts = REAL ? null : streetContacts(scene,world,quality);
 traffic.cam = camera;
 traffic.chunks = world.chunks ?? null;   // sim14: streaming LOD tiers for the traffic simulation rate (when the world streams)
@@ -1569,6 +1570,7 @@ function drawFrame(dt = t - presentedTime, alpha = 1) {
     chunks.update(camera, dt);
     world.streetTiles?.update(chunks.focus, sceneryFocus);
   }
+  updateShoes?.(mode === 'foot' && !interactions.active && !police.detained && !wasted ? walker : null);
   updateContacts?.(camera, crowd.pool.active, mode === 'foot' ? walker : null);
   if (carProbe && driverCar && dt > 0) {
     carProbe.attach(car);

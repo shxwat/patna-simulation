@@ -51,17 +51,53 @@ export function detailFacades(scene, world, front, cityOffset) {
 }
 
 const shape = (x,z) => 1 - THREE.MathUtils.smoothstep(Math.hypot(x,z),.15,1);
-function contactTexture() {
+function contactTexture(alpha = 124) {
   const size=48, data=new Uint8Array(size*size*4);
   for (let j=0;j<size;j++) for(let i=0;i<size;i++){
     const value = shape((i+.5-size*.5)/(size*.5),(j+.5-size*.5)/(size*.5));
     const k=(j*size+i)*4;
     data[k]=data[k+1]=data[k+2]=255;
-    data[k+3]=Math.round(124*value**1.7);
+    data[k+3]=Math.round(alpha*value**1.7);
   }
   const map = new THREE.DataTexture(data,size,size);
   map.magFilter=THREE.LinearFilter;map.minFilter=THREE.LinearMipmapLinearFilter;
   map.generateMipmaps=true;map.needsUpdate=true;return map;
+}
+
+// Two small, sole-aligned patches bridge the sun map's texel-sized gap.
+// Follow the animated shoes, never the character centre or an airborne foot.
+export function shoeContacts(scene) {
+  const mat = new THREE.MeshBasicMaterial({ color: 0x161210, map: contactTexture(200), transparent: true,
+    depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), mat, 2);
+  mesh.name = 'Player shoe contacts';
+  mesh.visible = false;
+  mesh.frustumCulled = false;
+  mesh.userData.noReflect = true;
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  scene.add(mesh);
+  const pose = new THREE.Object3D(), toe = new THREE.Vector3();
+  return walker => {
+    mesh.visible = false;
+    if (!walker?.ground || !walker.group.visible || !walker.av.sole) return;
+    let n = 0;
+    for (const f of walker.av.feet) {
+      if (!f.ankle || !f.toe || !f.planted || !Number.isFinite(f.ground)) continue;
+      f.ankle.getWorldPosition(pose.position);
+      f.toe.getWorldPosition(toe);
+      const strength = f.weight * (1 - THREE.MathUtils.smoothstep(f.rise + f.lift, .005, .075));
+      if (!(strength > .05) || Math.abs(pose.position.y - f.ground) > .22) continue;
+      pose.rotation.y = Math.atan2(toe.x - pose.position.x, toe.z - pose.position.z);
+      pose.position.lerp(toe, .41);
+      pose.position.y = f.ground + .003;
+      pose.scale.set(.29 * strength, 1, .53 * strength);
+      pose.updateMatrix();
+      mesh.setMatrixAt(n++, pose.matrix);
+    }
+    mesh.count = n;
+    mesh.visible = n > 0;
+    if (n) mesh.instanceMatrix.needsUpdate = true;
+  };
 }
 
 // A batched near-ground pass under feet and cart wheels. Vehicle contact shadows are handled separately.

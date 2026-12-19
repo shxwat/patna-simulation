@@ -72,6 +72,20 @@ export async function runEngineChecks(win, scenario) {
     const pad = world.poseAt(c.x[index], c.z[index], 0);
     Object.assign(walker, pad, { vx: 0, vz: 0, speed: 0, vy: 0, ground: true });
     g.camS.yaw = walker.yaw; g.camS.uYaw = 0;
+    const checkStance = () => {
+      step(100);
+      walker.group.updateMatrixWorld(true);
+      const v = walker.group.position.clone();
+      for (const [i, points] of walker.av.sole.entries()) {
+        const heights = points.map(([bone, point]) => v.copy(point).applyMatrix4(bone.matrixWorld).y);
+        const half = Math.floor(heights.length / 2);
+        for (const end of [heights.slice(0, half), heights.slice(half)]) {
+          const gap = Math.min(...end) - walker.av.feet[i].ground;
+          assert(Math.abs(gap) < .012, 'Standing heel or toe off the road by ' + gap + ' m');
+        }
+      }
+    };
+    checkStance();
     const initial = [walker.x, walker.z, walker.phase];
     step(55, ['KeyW']);
     assert(Math.hypot(walker.x - initial[0], walker.z - initial[1]) > 0.7, 'Walk moved too little');
@@ -93,6 +107,7 @@ export async function runEngineChecks(win, scenario) {
     assert(!walker.ground && walker.vy < 0 && walker.av.act.hop.time > apex + .03, 'Jump froze during descent');
     step(40);
     assert(walker.ground && finitePose(walker.group), 'Jump did not land on a finite pose');
+    checkStance();
     for (let i = 0; i < 13; i++) win.__advance(0.045);
     assert(finitePose(walker.group), 'Character pose failed after slow frames');
     step(60, ['KeyW','KeyS','KeyA','KeyD']);
