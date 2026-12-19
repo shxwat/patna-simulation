@@ -1,7 +1,7 @@
 // Solve hands after the base clip in actor space so the props stay steady
 // through wrist rotations, including when the train moves.
 import * as THREE from 'three';
-import { reach } from '../people/rig.js';
+import { aimJoint, reach } from '../people/rig.js';
 
 export function holdProp(body, prop) {
   const b = body.bones,
@@ -40,7 +40,7 @@ export function holdProp(body, prop) {
     const key = side + 'Hand',
       hand = b[key];
     const up = side === 'Left';
-    wrist.copy(point).addScaledVector(forward.normalize(), up ? -0.073 : phone ? -0.066 : -0.112);
+    wrist.copy(point).addScaledVector(forward.normalize(), up ? -0.073 : phone ? -0.066 : bite ? -.121 : -.112);
     pole.set(up ? 0.66 : -0.72, -1, -0.16).transformDirection(root.matrixWorld);
     reach(b[side + 'Arm'], b[side + 'ForeArm'], hand, root.localToWorld(wrist), pole, 1);
     hand.getWorldPosition(wrist);
@@ -58,50 +58,63 @@ export function holdProp(body, prop) {
   if (prop.userData.prop === 'cigarette') {
     const mount = prop.userData.mounts.lips;
     const angle = new THREE.Quaternion().setFromEuler(new THREE.Euler(...mount.rotation));
+    const grip = v(), offset = v(), target = v();
     const arm = [b.RightArm, b.RightForeArm, b.RightHand];
     const rest = arm.map(() => new THREE.Quaternion());
-    const grip = v(), offset = v();
+    const carry = new THREE.Quaternion().setFromEuler(new THREE.Euler(.54, -.48, 0));
     function fingers() {
       b.RightHandIndex3.getWorldPosition(grip);
       grip.lerp(b.RightHandMiddle3.getWorldPosition(base), .5);
-      return root.worldToLocal(grip);
+      return grip;
     }
     return function puff() {
       const t = body.time - start;
-      const lift = step(t, 0, .82) - step(t, 2.02, 2.8);
-      root.updateWorldMatrix(true, true);
+      const lift = step(t, .12, .82) - step(t, 2.02, 2.68);
+      const blend = step(t, 0, .27) - step(t, 2.53, 2.84);
       arm.forEach((bone, i) => rest[i].copy(bone.quaternion));
+      root.updateWorldMatrix(true, true);
+
       // Fit the filter to the closed lip seam in the head's rotating frame.
       root.getWorldQuaternion(inv).invert();
       b.Head.getWorldQuaternion(q).premultiply(inv);
       root.worldToLocal(b.Head.getWorldPosition(lip));
       lip.add(base.fromArray(mount.position).applyQuaternion(q));
-      prop.quaternion.copy(q).multiply(angle);
-      offset.set(0, 0, .042).applyQuaternion(prop.quaternion);
-      goal.copy(lip).add(offset);
-      hand('Right', goal, forward.set(.94, .38, -.16), across.set(-.3, 1, 0));
+      prop.quaternion.copy(carry).slerp(q.multiply(angle), lift);
+      offset.set(0, 0, .034).applyQuaternion(prop.quaternion);
+      // Carry the filter and wrist along the same arc. The cigarette always
+      // follows the finger pads, including while the elbow is extending.
+      const arc = Math.sin(Math.PI * lift);
+      target.set(-.235, .95, .208).lerp(lip, lift).add(offset);
+      target.z += .16 * arc;
+      target.x -= .045 * arc;
+      hand('Right', target, forward.set(.8, -.42 + .84 * lift, .21 - .38 * lift),
+        across.set(-.32, 1, -.14));
       for (const finger of ['Ring', 'Pinky']) {
-        b['RightHand' + finger + '1'].rotateX(.35 * lift);
-        b['RightHand' + finger + '2'].rotateX(.78 * lift);
+        const key = 'RightHand' + finger;
+        const k = finger === 'Ring' ? .18 : .26;
+        b[key + '1'].rotateX(k);
+        b[key + '2'].rotateX(k + .13 * lift);
       }
-      // Correct for finger length, keeping the wrist orientation during IK.
+      // Align the pads on opposite sides of the paper without snapping
+      // either finger to a fully bent IK solution.
+      const centre = dir.copy(fingers());
+      for (const finger of ['Index', 'Middle']) {
+        const key = 'RightHand' + finger;
+        const side = finger === 'Index' ? 1 : -1;
+        goal.set(0, side * .013, 0).applyQuaternion(prop.quaternion);
+        goal.applyQuaternion(root.getWorldQuaternion(q)).add(centre);
+        aimJoint(b[key + '1'], b[key + '3'], goal);
+      }
       b.RightHand.getWorldQuaternion(palm);
-      goal.sub(fingers());
+      goal.copy(target).sub(root.worldToLocal(fingers()));
       b.RightHand.getWorldPosition(wrist);
       wrist.add(goal.applyQuaternion(root.getWorldQuaternion(q)));
       reach(b.RightArm, b.RightForeArm, b.RightHand, wrist,
         pole.set(-.68, -1, -.12).transformDirection(root.matrixWorld), 1);
       b.RightForeArm.getWorldQuaternion(parent).invert();
       b.RightHand.quaternion.copy(parent.multiply(palm));
-      arm.forEach((bone, i) => bone.quaternion.slerp(rest[i], 1 - lift));
-      prop.position.copy(fingers()).sub(offset).lerp(lip, lift);
-      for (const finger of ['Index', 'Middle']) {
-        const key = 'RightHand' + finger;
-        const side = finger === 'Index' ? 1 : -1;
-        goal.set(0, side * .013, .042).applyQuaternion(prop.quaternion).add(prop.position);
-        pole.set(-.35, side, .6).transformDirection(root.matrixWorld);
-        reach(b[key + '1'], b[key + '2'], b[key + '3'], root.localToWorld(goal), pole, (side > 0 ? .42 : .35) * lift);
-      }
+      arm.forEach((bone, i) => bone.quaternion.slerp(rest[i], 1 - blend));
+      prop.position.copy(root.worldToLocal(fingers())).sub(offset);
       if (t > 1.35) prop.userData.setEmber(1 - .8 * step(t, 1.35, 2.1));
     };
   }
@@ -189,8 +202,8 @@ export function holdProp(body, prop) {
     const bowl = prop.position.set(0.176, 1.115 + 0.011 * Math.sin(2 * t) + 0.026 * gaze, 0.27);
     hand(
       'Left',
-      goal.copy(bowl).addScaledVector(y.set(0, 1, 0), -0.044),
-      forward.set(-0.49, -0.07, 1),
+      goal.copy(bowl).addScaledVector(y.set(0, 1, 0), -0.039),
+      forward.set(-0.49, .055, 1),
       across.set(1, 0, 0.49)
     );
     // Straighten the supporting fingers instead of inheriting a closed idle fist.
@@ -199,6 +212,12 @@ export function holdProp(body, prop) {
       for (let i = 1; i <= 3; i++) b[key + i].quaternion.identity();
     }
     for (let i = 1; i <= 3; i++) b['LeftHandThumb' + i].quaternion.identity();
+    // Support the curved rim with the pads of the outer fingers.
+    for (const finger of ['Index', 'Middle', 'Ring', 'Pinky']) {
+      const key = 'LeftHand' + finger;
+      b[key + '2'].rotateX(.16);
+      b[key + '3'].rotateX(.13);
+    }
     // Track the receiving actor, including her lean, instead of Raghu's mouth.
     recipient.bones.Head.getWorldPosition(lip);
     lip.addScaledVector(
@@ -219,28 +238,29 @@ export function holdProp(body, prop) {
     const raised = lift * (1 - lower);
     hand(
       'Right',
-      wrist.copy(goal).addScaledVector(y.set(0, 1, 0), 0.046 * pick * (1 - lift)),
-      forward.set(0.84 - 0.63 * raised, 0.03 + 0.19 * raised - 0.21 * pick * (1 - lift), 0.48 + 0.52 * raised),
-      across.set(0, 0.65, -1)
+      wrist.copy(goal).addScaledVector(y.set(0, 1, 0), 0.036 * pick * (1 - lift) + .017 * raised).addScaledVector(z.set(0, 0, -1), .012 * raised),
+      forward.set(0.9 - 0.41 * raised, -0.12 + 0.22 * raised - 0.23 * pick * (1 - lift), 0.21 + 0.65 * raised),
+      across.set(0, 0.16 + .63 * raised, -1)
     );
     // Close the thumb and first two fingers around the shell, then release at the lips.
     const pinch = step(t, 1.05, 1.43) - step(t, 2.55, 2.82);
-    // Fold the unused fingers loosely into the palm through the offer.
-    const curl = step(t, .68, 1.52) - step(t, 2.85, 3.7);
+    // Clear the neighbouring shells, then relax the outer fingers as the hand rises.
+    const curl = step(t, .38, 1.02) - step(t, 2.85, 3.7);
     for (const finger of ['Ring', 'Pinky']) {
       const key = 'RightHand' + finger;
-      b[key + '1'].rotateX(.24 * curl);
-      b[key + '2'].rotateX(.68 * curl);
-      b[key + '3'].rotateX(.32 * curl);
+      b[key + '1'].rotateX((-.88 + .38 * raised) * curl);
+      b[key + '2'].rotateX((.05 + .41 * raised) * curl);
+      b[key + '3'].rotateX(.16 * curl);
     }
     if (pinch > 0) {
       for (const finger of ['Thumb', 'Index', 'Middle']) {
         const key = 'RightHand' + finger;
         const side = finger === 'Thumb' ? -1 : 1;
         wrist.copy(goal);
-        wrist.y += side * 0.028;
-        wrist.z += finger === 'Middle' ? 0.015 : -0.006;
-        pole.set(-0.1, side, 0.1).transformDirection(root.matrixWorld);
+        wrist.y += side * (side < 0 ? .018 * raised : .028);
+        wrist.x -= side < 0 ? .028 - .012 * raised : .006;
+        wrist.z += finger === 'Middle' ? .013 : side < 0 ? -.014 : -.012;
+        pole.set(-.26, side, -.32).transformDirection(root.matrixWorld);
         reach(b[key + '1'], b[key + '2'], b[key + '3'], root.localToWorld(wrist), pole, pinch);
       }
     }

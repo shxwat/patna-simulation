@@ -29,12 +29,18 @@ try {
     smoker.play('idle', { fade: 0 });
     smoker.attach(cig);
     const previous = new Vector3(), seam = new Vector3(.009, 0, .126);
-    out.filterStep = out.lipError = 0;
+    const pads = new Vector3(), middle = new Vector3(), contact = new Vector3();
+    out.filterStep = out.lipError = out.gripSlip = out.shellGap = 0;
+    out.neighbourClearance = Infinity;
     for (let i = 1; i <= 170; i++) {
       smoker.update(1 / 60);
       cig.getWorldPosition(v);
       if (i > 1) out.filterStep = Math.max(out.filterStep, v.distanceTo(previous));
       previous.copy(v);
+      smoker.bones.RightHandIndex3.getWorldPosition(pads);
+      pads.lerp(smoker.bones.RightHandMiddle3.getWorldPosition(middle), .5);
+      cig.localToWorld(contact.set(0, 0, .034));
+      out.gripSlip = Math.max(out.gripSlip, contact.distanceTo(pads));
       if (i >= 52 && i <= 120) {
         const head = smoker.bones.Head;
         head.worldToLocal(v).multiplyScalar(head.getWorldScale(new Vector3()).x);
@@ -59,6 +65,20 @@ try {
         if (name === 'paanipuriPlate' && i <= 85) {
           const hand = a.bone('RightHand').getWorldPosition(v);
           out.pickupHeight = Math.max(out.pickupHeight ?? 0, p.worldToLocal(hand).y);
+        }
+        if (name === 'paanipuriPlate' && i >= 86 && i <= 152) {
+          p.getObjectByName('filled puri').getWorldPosition(contact);
+          for (const finger of ['Index', 'Middle']) {
+            a.bones['RightHand' + finger + '3'].getWorldPosition(pads);
+            out.shellGap = Math.max(out.shellGap, pads.distanceTo(contact) - .024);
+          }
+          // Nearest spare puri under the outside fingers during pickup.
+          for (const finger of ['Ring', 'Pinky']) {
+            a.bones['RightHand' + finger + '3'].getWorldPosition(pads);
+            p.worldToLocal(pads);
+            const clearance = pads.distanceTo(middle.set(-.022, .016, .034)) - .023;
+            out.neighbourClearance = Math.min(out.neighbourClearance, clearance);
+          }
         }
         if (i % 3) continue;
         out[name] += probe(a, p, ({ x, y, z }) => {
@@ -130,7 +150,10 @@ try {
   });
   console.log(metrics);
   assert.ok(metrics.lipError < .003, 'Filter must meet the lip seam');
-  assert.ok(metrics.filterStep < .06, 'No jump from hand to face');
+  assert.ok(metrics.gripSlip < .002, 'Cigarette must stay between the pads throughout the lift and return');
+  assert.ok(metrics.shellGap < .014, 'Keep both fingers on the rising puri');
+  assert.ok(metrics.neighbourClearance > .01, 'Outer fingers must clear the spare puri');
+  assert.ok(metrics.filterStep < .035, 'No jump from hand to face');
   assert.equal(metrics.phone, 0);
   assert.equal(metrics.paanipuriPlate, 0);
   assert.ok(metrics.pickupHeight < .2, 'Avoid a high windup before picking up the puri');
