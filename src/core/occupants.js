@@ -1,3 +1,4 @@
+import { poseHand } from '../people/hand-pose.js';
 import { driverFits } from '../vehicles/driver-fit.js';
 import * as THREE from 'three';
 import * as SkeletonUtils from '../../lib/addons/SkeletonUtils.js';
@@ -30,6 +31,8 @@ function bakePose(tpl, clip, t, who) {
       reach(bones[name + 'Arm'], bones[name + 'ForeArm'], bones[name + 'Hand'], goal, pole.set(side * 0.45, -1, -0.18));
     }
   }
+  for (const side of ['Left','Right']) poseHand(bones, side, driving ? 'wheel' : 'rest');
+  root.updateMatrixWorld(true);
   root.traverse((o) => {
     if (!o.isSkinnedMesh) return;
     o.skeleton.update();

@@ -9,7 +9,8 @@ import { gltfLoader } from '../core/asset-cache.js';
 import { loadMotion } from '../core/motion-loader.js';
 import { holdProp } from './hand-props.js';
 import { perform, speak } from './performance.js';
-import { Avatar } from '../people/avatar.js';
+import { poseHand } from '../people/hand-pose.js';
+import { Avatar, orientHand } from '../people/avatar.js';
 import { measureGaits, fallbackMotion, reach } from '../people/rig.js';
 import { applyPortrait } from '../pedestrians/portraits.js';
 
@@ -321,6 +322,9 @@ class Body {
       const head = this.group.worldToLocal(b.Head.getWorldPosition(v2));
       arm('Left', local(head.x + .158, head.y - .06, head.z + .145), w.shock, 1, -.8, .1);
     }
+    if (w.pranam || w.hug) {
+      for (const side of ['Right', 'Left']) poseHand(b, side, 'rest', Math.max(w.hug || 0, w.pranam || 0));
+    }
     if (w.pranam > 0) {
       // bow from the waist toward the elder's feet; both hands reach to the ground just ahead
       const k = w.pranam;
@@ -345,7 +349,10 @@ class Body {
     }
     if (w.wave > 0) {
       const k = w.wave, y = chestY();
+      poseHand(b, 'Right', 'open', k);
       arm('Right', local(-.34 + .07 * Math.sin(this.time * 8), y + .42, .16), k, -.7, -.6, -.2);
+      const lift = v1.set(.21 * Math.sin(this.time * 8 - .45), 1, .1).normalize().applyQuaternion(gq);
+      orientHand(b.RightHand, b.RightHandMiddle1, b.RightHandIndex1, b.RightHandPinky1, lift, v2.copy(lat).negate(), k);
     }
     for (const [side, { target, weight }] of Object.entries(this.reaches)) {
       const point = target.isObject3D ? target.getWorldPosition(v1) : v1.copy(target);

@@ -1,5 +1,6 @@
 // Solve hands after the base clip in actor space so the props stay steady
 // through wrist rotations, including when the train moves.
+import { poseHand } from '../people/hand-pose.js';
 import * as THREE from 'three';
 import { aimJoint, reach } from '../people/rig.js';
 
@@ -137,9 +138,12 @@ export function holdProp(body, prop) {
         goal.set(-0.15, lip.y - 0.36, 0.29).lerp(wrist.set(-0.073, lip.y - 0.196, 0.405), k);
       } else {
         prop.rotation.set(-0.64 * tilt, 0, 0.05 * k);
-        lip.y -= 0.062 - 0.024 * tilt;
-        // The inside rim comes toward the lips as the kulhad tips.
-        lip.z += 0.147 + 0.014 * tilt;
+        // Pivot the near rim around the mouth instead of rotating the
+        // cup centre into the jaw. Follow head turns during dialogue.
+        root.getWorldQuaternion(inv).invert();
+        b.Head.getWorldQuaternion(q).premultiply(inv);
+        lip.add(base.set(0, 0, .13).applyQuaternion(q));
+        lip.sub(base.set(0, .035, -.034).applyQuaternion(prop.quaternion));
         goal.set(-0.196, 1.135 + 0.012 * Math.sin(2 * t), 0.295).lerp(lip, k);
         goal.z += 0.1 * Math.sin(Math.PI * k);
       }
@@ -164,25 +168,19 @@ export function holdProp(body, prop) {
         b.RightHandThumb3.quaternion.identity();
         return;
       }
-      goal.x -= 0.04;
-      forward.set(0.74, 0.21 + 0.38 * k, 0.55 - 0.91 * k);
-      hand('Right', goal, forward, across.set(0, 0.82, -0.56));
-      const radius = 0.031;
-      for (const f of ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky']) {
-        const key = 'RightHand' + f;
-        if (!b[key + '3']) continue;
-        const thumb = f === 'Thumb';
-        wrist.set(
-          0.003,
-          thumb ? 0.004 : f === 'Index' ? 0.018 : f === 'Middle' ? 0.003 : f === 'Ring' ? -0.01 : -0.023,
-          thumb ? -radius : radius
-        );
-
-        wrist.applyQuaternion(prop.quaternion);
-        wrist.add(prop.position);
-        pole.set(-1, 0.1, thumb ? -1 : 1).transformDirection(root.matrixWorld);
-        reach(b[key + '1'], b[key + '2'], b[key + '3'], root.localToWorld(wrist), pole, 0.93);
-      }
+      // The palm tracks the side of the cup, with the fingers around the
+      // near wall and the thumb on the opposite side. Tip the entire grip.
+      q.setFromAxisAngle(y.set(0, 1, 0), .66).premultiply(prop.quaternion);
+      forward.set(.26, .08, .96).applyQuaternion(q);
+      across.set(0, 1, 0).applyQuaternion(prop.quaternion);
+      goal.set(-.049, .006, .055).applyQuaternion(q).add(prop.position);
+      hand('Right', goal, forward, across);
+      poseHand(b, 'Right', 'cup');
+      b.RightHandThumb1.rotateZ(-.08);
+      b.RightHandThumb2.rotateZ(-.48);
+      b.RightHandRing1.rotateX(-.11);
+      b.RightHandPinky1.rotateX(-.12);
+      b.RightHandIndex1.rotateX(-.05);
     };
   return function feed() {
     const t = body.time - start;

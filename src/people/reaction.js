@@ -58,7 +58,7 @@ export class GroundReaction {
         }
       }
       limbTarget.copy(n.position);
-      if (i<2) avatar.handTo(i===0?'Left':'Right',limbTarget,this.weight);
+      if (i<2) avatar.handTo(i===0?'Left':'Right',limbTarget,this.weight,null);
       else avatar.footTo(i-2,limbTarget,this.weight);
     }
     this.valid=true;

@@ -8,20 +8,11 @@ import { CAR_SEATED_TIME, getBones, reach, aimJoint } from './rig.js';
 import { GroundReaction } from './reaction.js';
 import { gaitName } from '../pedestrians/gait.js';
 import { createOfficerEyes, lookAtTraffic, officerBlink } from '../pedestrians/officer-face.js';
+import { poseHand } from './hand-pose.js';
 import { poseFace } from '../pedestrians/cast.js';
 
 const Y = new THREE.Vector3(0, 1, 0);
 const relaxedFinger = new THREE.Quaternion();
-// Local joint rotations for the right palm. Keep a slight curl towards the
-// little finger and oppose the thumb separately from the four knuckles.
-const waveJoints = Object.entries({
-  Thumb: [[.15, -.46, -.82], [.08, .32, .23], [.06, .09, .12]],
-  Index: [[-.09, 0, -.135], [.11, 0, .015], [.07, 0, 0]],
-  Middle: [[-.07, 0, -.025], [.14, 0, 0], [.08, 0, 0]],
-  Ring: [[-.04, 0, .097], [.18, 0, 0], [.10, 0, 0]],
-  Pinky: [[-.025, 0, .26], [.22, 0, -.025], [.13, 0, 0]],
-}).flatMap(([digit, angles]) => angles.map(([x, y, z], i) =>
-  ['RightHand' + digit + (i + 1), new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z))]));
 const _emA = new THREE.Vector3(), _emB = new THREE.Vector3();
 const _emC = new THREE.Vector3(), _emD = new THREE.Vector3();
 const phoneGeo = new THREE.BoxGeometry(.068,.119,.012);
@@ -266,12 +257,11 @@ export class Avatar {
     wristGoal.copy(point).addScaledVector(direction,-length);
     this.reachControl(side, wristGoal, weight);
     orientHand(hand,mid,b[side+'HandIndex1'],b[side+'HandPinky1'],direction,span,weight);
-    for (const digit of ['Index','Middle','Ring','Pinky']) {
-      for (let i=1; i<=3; i++) b[side+'Hand'+digit+i]?.rotateX(weight * (i === 2 ? .86 : .48));
-    }
+    poseHand(b, side, 'wheel', weight);
   }
 
-  handTo(side, point, influence = 1) {
+  handTo(side, point, influence = 1, grip = 'handle') {
+    if (grip) poseHand(this.bones, side, grip, THREE.MathUtils.smoothstep(influence, .35, .95));
     pole.set(side === 'Left' ? .45 : -.45, -.92, -.18).applyAxisAngle(Y, this.root.rotation.y);
     reach(this.bones[`${side}Arm`], this.bones[`${side}ForeArm`], this.bones[`${side}Hand`], point, pole, influence);
   }
@@ -317,20 +307,10 @@ export class Avatar {
     frame.localToWorld(wristGoal);
     pole.set(side === 'Left' ? .45 : -.45, -.92, -.18).transformDirection(frame.matrixWorld);
     reach(this.bones[side+'Arm'], this.bones[side+'ForeArm'], hand, wristGoal, pole, influence);
-    middle.getWorldPosition(palm).sub(hand.getWorldPosition(current)).normalize();
     fingers.set(0, -.13, 1).transformDirection(frame.matrixWorld);
-    hand.getWorldQuaternion(pq);
-    q.setFromUnitVectors(palm, fingers).multiply(pq);
-    hand.parent.getWorldQuaternion(pq);
-    hand.quaternion.slerp(pq.invert().multiply(q), influence);
-    hand.updateMatrixWorld(true);
-    fingers.set(1, 0, 0).transformDirection(frame.matrixWorld);
-    for (const finger of ['Index','Middle','Ring','Pinky']) {
-      const key = side + 'Hand' + finger;
-      rotWorld(this.bones[key + '1'], fingers, .53 * influence);
-      rotWorld(this.bones[key + '2'], fingers, .87 * influence);
-      rotWorld(this.bones[key + '3'], fingers, .67 * influence);
-    }
+    palm.set(side === 'Left' ? 1 : -1, 0, 0).transformDirection(frame.matrixWorld);
+    orientHand(hand, middle, this.bones[side+'HandIndex1'], this.bones[side+'HandPinky1'], fingers, palm, influence);
+    poseHand(this.bones, side, 'bar', influence);
   }
 
   contactHand(side, handle, outside, influence = 1) {
@@ -368,6 +348,7 @@ export class Avatar {
       hand.updateMatrixWorld(true);
       digit.getWorldPosition(palm).sub(current).normalize().multiplyScalar(palmLength).add(current);
     } else palm.copy(current).addScaledVector(fingers,palmLength);
+    poseHand(this.bones, side, 'handle', THREE.MathUtils.smoothstep(influence, .45, 1));
     this.doorContact = { side, target:(this.doorContact?.target || new THREE.Vector3()).copy(wristGoal),
       actual:(this.doorContact?.actual || new THREE.Vector3()).copy(current),
       palm:(this.doorContact?.palm || new THREE.Vector3()).copy(palm), error:current.distanceTo(wristGoal), weight:influence };
@@ -514,7 +495,7 @@ export class Avatar {
     } else if (kind === 'wave' && b.RightArm && chest) {
       // Friendly open-palm wave at shoulder-head height
       b.RightArm.getWorldPosition(_emA);
-      for (const [name, pose] of waveJoints) b[name]?.quaternion.slerp(pose, w);
+      poseHand(b, 'Right', 'open', w);
       const sw = Math.sin(t * 7.2) * .065;
       _emB.copy(_emA).addScaledVector(lat, (-0.22 + sw) * s).addScaledVector(fwd, 0.20 * s);
       _emB.y += 0.31 * s;
@@ -667,9 +648,10 @@ export class Avatar {
     if (!selfie && !serving) return;
     if (!this.heldProp) {
       this.heldProp = new THREE.Mesh(phoneGeo,phoneMat);
-      this.heldProp.position.set(.035,.061,.017);
       hand.add(this.heldProp);
     }
+    poseHand(this.bones, 'Right', selfie ? 'phone' : 'cup');
+    this.heldProp.position.set(0, .061, selfie ? .027 : .048);
     this.heldProp.geometry = selfie ? phoneGeo : cupGeo;
     this.heldProp.material = selfie ? phoneMat : cupMat;
     const arm = this.bones.RightArm, hinge = this.bones.RightForeArm;
@@ -689,6 +671,7 @@ export class Avatar {
     const hand = b[side + 'Hand'], middle = b[side + 'HandMiddle1'];
     const index = b[side + 'HandIndex1'], pinky = b[side + 'HandPinky1'];
     if (!middle || !index || !pinky) return;
+    poseHand(b, side, 'phone');
     const phone = this.callPhone ||= new THREE.Mesh(phoneGeo, phoneMat);
     if (phone.parent !== hand) hand.add(phone);
     hand.worldToLocal(middle.getWorldPosition(phone.position));
@@ -697,7 +680,7 @@ export class Avatar {
     phoneSide.sub(hand.worldToLocal(pinky.getWorldPosition(phoneNormal)));
     phoneSide.addScaledVector(phoneAxis, -phoneAxis.dot(phoneSide)).normalize();
     phoneNormal.crossVectors(phoneSide, phoneAxis).normalize();
-    phone.position.multiplyScalar(.7).addScaledVector(phoneNormal, side === 'Left' ? -.014 : .014);
+    phone.position.multiplyScalar(.7).addScaledVector(phoneNormal, side === 'Left' ? -.027 : .027);
     phone.quaternion.setFromRotationMatrix(phoneFrame.makeBasis(phoneSide, phoneAxis, phoneNormal));
     phone.visible = true;
   }
@@ -1040,6 +1023,16 @@ export class Avatar {
     }
     // a runner's torso stays near upright (the sprint clips hunched it ~33° forward at full speed)
     if (speed > 2.2 && !this.pt && this.fw < 0.15 && !motion.down) uprightSpine(this.bones, this.root.rotation.y, speed, motion.balance?.lean || 0, THREE.MathUtils.smoothstep(speed, 2.2, 3.2));
+    if (!this.tpl.story && this.bones.RightHandIndex1) {
+      // Preserve authored object actions and fresh IK targets. Relax unoccupied
+      // fingers into a light cascade, tightening the grip while running or guarding.
+      const idleHands = speed > .095 || act === 'idle' || act === 'talk' || act === 'wave';
+      const tension = Math.max(this.fw, this.pt ? 1 : 0, .35 * THREE.MathUtils.smoothstep(speed, 1.6, 5));
+      for (const side of ['Left', 'Right']) {
+        if (idleHands) poseHand(this.bones, side, act === 'wave' && side === 'Right' ? 'open' : 'rest', .74);
+        if (tension) poseHand(this.bones, side, 'fist', tension);
+      }
+    }
     this.streetAction(speed < .25 && !fighting && !this.pt && !landing && flinch < .02 ? act : null, this.mixer.time);
     if (this.tpl.checkpoint || this.tpl.portrait) {
       const phase = motion.facePhase ?? this.seed;
@@ -1174,6 +1167,9 @@ function seatedRig(template, style) {
 export function bakePose(tpl, pose = 'ride', fit) {
   const root = SkeletonUtils.clone(tpl.root);
   const B = poseRider(root, pose === 'commuter' ? 'ride' : pose);
+  const joints = getBones(root);
+  for (const side of ['Left','Right']) poseHand(joints, side, pose === 'ride' || pose === 'commuter' ? 'bar' : 'rest');
+  root.updateMatrixWorld(true);
   const hips = (B('Hips') || root).getWorldPosition(new THREE.Vector3());
   if (pose === 'commuter') {
     const { bar, ankle } = fit;
@@ -1186,6 +1182,7 @@ export function bakePose(tpl, pose = 'ride', fit) {
       reach(B(side+'UpLeg'), B(side+'Leg'), B(side+'Foot'), local(sign*ankle[0],ankle[1],ankle[2]), new THREE.Vector3(sign*.28,.18,1));
     }
   }
+  root.updateMatrixWorld(true);
   const out = [];
   if (pose === 'commuter') {
     const at = B('Head').getWorldPosition(new THREE.Vector3()).sub(hips);

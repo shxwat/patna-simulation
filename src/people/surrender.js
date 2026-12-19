@@ -1,3 +1,4 @@
+import { poseHand } from './hand-pose.js';
 import * as THREE from 'three';
 import { aimJoint, reach } from './rig.js';
 
@@ -51,12 +52,13 @@ export function surrender(walker, dt, remaining, pulled = false) {
     const sign = (point.x-x)*c - (point.z-z)*s > 0 ? 1 : -1;
     if (brace) {
       target.set(x+sign*.25*c+.64*s,y+.085,z-sign*.25*s+.64*c);
-      av.handTo(side,target,brace);
+      av.handTo(side,target,brace,null);
     }
     const lift = .39 + .009*Math.sin(elapsed*3+sign);
     target.set(point.x+sign*.22*c+.12*s,point.y+lift,point.z-sign*.22*s+.12*c);
     pole.set(sign*c-.25*s,-.8,-sign*s-.25*c);
     reach(arm,b[side+'ForeArm'],hand,target,pole,hands);
+    poseHand(b, side, 'open', Math.max(brace, hands));
     pointBone(hand,b[side+'HandMiddle1'],.1*s,1,.1*c,hands);
   }
 }

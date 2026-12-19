@@ -25,7 +25,7 @@ function weatherArms(a, p) {
         .set(x * c + 0.06 * sn, 0.14, -x * sn + 0.06 * c)
         .multiplyScalar(s)
         .add(wpA);
-      a.handTo(side, wpB, Math.min(1, cover));
+      a.handTo(side, wpB, Math.min(1, cover), 'open');
     }
   } else if (umb > 0.02) {
     // local: right of the body (-x), in front (+z), a little above the shoulder
