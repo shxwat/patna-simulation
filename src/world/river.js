@@ -20,7 +20,12 @@ const FLOW = new THREE.Vector2(0.06, 1).normalize();   // downstream, the Ganga 
 let ripples = null;
 export function rippleTexture(fallback) {
   if (!ripples) {
-    ripples = new THREE.TextureLoader().load(ROOT + 'assets/tex/water/ganga_ripples_nor.jpg');
+    // WebGL2 texture storage is immutable. The placeholder may already be
+    // on the GPU at a different size when the river normal finishes loading.
+    ripples = new THREE.TextureLoader().load(ROOT + 'assets/tex/water/ganga_ripples_nor.jpg', texture => {
+      texture.dispose();
+      texture.needsUpdate = true;
+    });
     ripples.wrapS = ripples.wrapT = THREE.RepeatWrapping;
     ripples.anisotropy = 4;
     ripples.colorSpace = THREE.NoColorSpace;
