@@ -1,3 +1,4 @@
+import { seedCompletedIntro } from './completed-intro.mjs';
 // Street-level views along Boring Road for before/after art comparisons.
 //   node tools/boring-road-shots.mjs <outDir> [hour=11] [--chrome=<path>]
 //   VIEWS='[{"id":"x","x":0,"z":0,"look":[10,0]}]' overrides the default views
@@ -30,6 +31,7 @@ const VIEWS = process.env.VIEWS ? JSON.parse(process.env.VIEWS) : [
 const browser = await chromium.launch({ executablePath: chrome, headless: true,
   args: [...(process.platform === 'darwin' ? ['--use-angle=metal'] : []), '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--mute-audio'] });
 const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+await seedCompletedIntro(context);
 try {
   const { page, errors } = await openPage(context, `?debug&live=0&q=balanced&intro=0&mode=custom&hour=${hour}&loc=boring-road`);
   await page.locator('#playCity').waitFor({ state: 'visible', timeout: 240000 });

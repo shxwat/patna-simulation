@@ -30,7 +30,7 @@ try {
     if (msg.type() === 'error') console.warn(msg.text());
   });
   await page.goto(process.env.GAME_URL || 'http://localhost:5347/');
-  await page.locator('#playCity, #loading[data-failed]').first().waitFor();
+  await page.locator('#modes, #loading[data-failed]').first().waitFor();
   assert.equal(await page.locator('#loading[data-failed]').count(), 0, await page.locator('body').innerText());
   assert.equal(await page.locator('#playStory').isVisible(), !stale);
   console.log(modules, await page.locator('#modes').innerText());
@@ -39,7 +39,7 @@ try {
   await page.locator('#loading').waitFor({ state: 'detached' });
   await page.waitForTimeout(2000);
   assert.equal(await page.locator('#hud').isVisible(), true);
-  console.log(await page.locator('#storyBadge').innerText(), errors);
+  assert.equal(await page.locator('#storyBadge').count(), 0);
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

@@ -44,9 +44,9 @@ try {
   page.on('response', (r) => {
     if (r.status() >= 400) console.log(r.status(), r.url());
   });
-  await page.locator('#playStory').waitFor({ state: 'visible', timeout: 120000 });
+  await page.locator(resume ? '#playCity' : '#playStory').waitFor({ state: 'visible', timeout: 120000 });
   const chosen = Date.now();
-  await page.locator('#playStory').click({ timeout: 120000 });
+  await page.locator(resume ? '#playCity' : '#playStory').click({ timeout: 120000 });
   await page.waitForFunction(() => window.__game?.story?.current && !document.querySelector('#loading'), null, {
     timeout: 60000,
   });

@@ -1,8 +1,10 @@
+import { seedCompletedIntro } from './completed-intro.mjs';
 // Verify the normal opening, repeat visit, accessibility and spawn flow.
 import assert from 'node:assert/strict';
 import { launch, openPage } from './headless.mjs';
 
 const { browser, context } = await launch({ width: 960, height: 540 });
+await seedCompletedIntro(context);
 try {
   const variants = [
     { expected: 'light', reduce: 'no-preference', city: 'marine-drive', key: 'Escape' },

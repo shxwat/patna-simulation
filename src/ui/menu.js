@@ -24,9 +24,10 @@ export function createMenu({ settings, save, apply, quality, automaticQuality = 
       <div class="cols">
         <nav>
           <button data-act="resume" class="main">Resume</button>
+          <button data-act="progress">Progress &amp; Garage</button>
           <button data-act="reset">Reset to road</button>
           <button data-act="controls">Controls</button>
-          <button data-act="restart">Restart game</button>
+          <button data-act="restart">Main menu</button>
         </nav>
         <section class="pane" data-pane="settings">
           <h3>Graphics</h3>
@@ -67,10 +68,22 @@ export function createMenu({ settings, save, apply, quality, automaticQuality = 
     root.querySelector('[data-key="ao"]').disabled = quality === 'low';
   }
   function show(pane) { for (const p of panes) p.classList.toggle('hidden', p.dataset.pane !== pane); }
-  function toggle(next = !open) {
+  function toggle(next = !open, title = false) {
     if (next === open) return open;
     open = next; root.classList.toggle('hidden', !open);
-    if (open) { sync(); show('settings'); if (document.pointerLockElement) document.exitPointerLock?.(); root.querySelector('[data-act="resume"]').focus({ preventScroll: true }); }
+    if (open) {
+      const heading = title ? 'Settings' : 'Paused';
+      root.querySelector('h2').textContent = heading;
+      root.querySelector('.sheet').setAttribute('aria-label', heading);
+      root.querySelector('[data-act="resume"]').textContent = title ? 'Back' : 'Resume';
+      for (const act of ['reset', 'restart', 'progress']) {
+        root.querySelector('[data-act="' + act + '"]').hidden = title || (act === 'progress' && !actions.canProgress?.());
+      }
+      sync();
+      show('settings');
+      if (document.pointerLockElement) document.exitPointerLock?.();
+      root.querySelector('[data-act="resume"]').focus({ preventScroll: true });
+    }
     onToggle?.(open);
     return open;
   }
@@ -92,6 +105,7 @@ export function createMenu({ settings, save, apply, quality, automaticQuality = 
     if (preset) { chosePreset = true; settings.quality = preset.dataset.value; save(); sync(); return; }
     const act = event.target.closest('[data-act]')?.dataset.act;
     if (act === 'resume') toggle(false);
+    else if (act === 'progress') { toggle(false); actions.progress(); }
     else if (act === 'reset') { actions.reset(); toggle(false); }
     else if (act === 'restart') actions.restart();
     else if (act === 'reload') actions.reload(chosePreset);

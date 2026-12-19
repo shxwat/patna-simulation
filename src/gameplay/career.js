@@ -283,15 +283,16 @@ export function restore(raw) {
     if (!Number.isSafeInteger(r.hits) || r.hits < 0) r.hits = 0;
     r.alerted = !!r.alerted;
   }
-  const pose = s.run?.pose;
-  if (
-    pose &&
-    (![pose.x, pose.y, pose.z, pose.yaw].every(Number.isFinite) ||
+  for (const [owner, key] of [[s.run, 'pose'], [s, 'freePose']]) {
+    const pose = owner?.[key];
+    if (pose == null) continue;
+    if (
+      ![pose.x, pose.y, pose.z, pose.yaw].every(Number.isFinite) ||
       Math.abs(pose.x) > 30000 ||
       Math.abs(pose.z) > 30000 ||
-      Math.abs(pose.y) > 200)
-  )
-    delete s.run.pose;
+      Math.abs(pose.y) > 200
+    ) delete owner[key];
+  }
   return s;
 }
 export function mission(s) {

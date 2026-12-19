@@ -1,10 +1,10 @@
 # Patna Simulation opening
 
-Normal startup uses a still of JP Ganga Path near Kurji. Free Roam and Story Mode go straight into play. Returning players can continue a saved mission. The old loading film and opening sequence are only available for development with `?debug&intro=1` or `?debug&intro=full`.
+Normal startup uses a still of JP Ganga Path near Kurji. New Game starts Naya Shehar. Continue resumes a saved scene or the last safe on-foot position after the chapter. Settings opens without starting play. The old loading film and opening sequence are only available for development with `?debug&intro=1` or `?debug&intro=full`.
 
 Run `node tools/loading-shot.mjs` with FFmpeg installed to recapture the still and both video sizes. Run `node tools/loading-check.mjs /tmp/patna-loading` for responsive layout, progress, playback, fallback and error checks. The captures use a test progress value. Run `node tools/intro-ux-check.mjs` for the live transition into gameplay.
 
-The opening uses the populated game world, its live Three.js camera, and the normal street streamer. The title grid is drawn from the same OSM centrelines. The entrance is gesture-gated for Web Audio. Escape skips from the gate or during playback. The live frame remains behind the single Play button and car chooser. Direct links using `?autostart`, and gameplay capture tools, bypass the opening.
+The opening uses the populated game world, its live Three.js camera, and the normal street streamer. The title grid is drawn from the same OSM centrelines. The entrance is gesture-gated for Web Audio. Escape skips from the gate or during playback. The optional film is available from Watch Cinematic. Direct links using `?autostart`, and gameplay capture tools, bypass the opening.
 
 | Time | Location | Camera and sound |
 | --- | --- | --- |

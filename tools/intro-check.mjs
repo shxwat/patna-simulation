@@ -1,3 +1,4 @@
+import { seedCompletedIntro } from './completed-intro.mjs';
 // Measure the actual opening loop on its rendered clock. Pass --capture=DIR
 // to record one representative frame per shot in a separate, untimed pass.
 import assert from 'node:assert/strict';
@@ -9,6 +10,7 @@ const args = process.argv.slice(2);
 const presets = args.filter(arg => !arg.startsWith('--'));
 const output = args.find(arg => arg.startsWith('--capture='))?.slice('--capture='.length);
 const { browser, context } = await launch();
+await seedCompletedIntro(context);
 let failures = 0;
 try {
   for (const preset of presets.length ? presets : ['balanced', 'ultra']) {

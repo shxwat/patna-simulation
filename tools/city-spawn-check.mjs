@@ -1,7 +1,9 @@
+import { seedCompletedIntro } from './completed-intro.mjs';
 // Exercise the single city start screen at both bookmarked spawns; optionally delay street tiles.
 import {launch,openPage} from './headless.mjs';
 const slow=process.argv.includes('--slow');
 const {browser,context}=await launch();
+await seedCompletedIntro(context);
 try{
   for(const id of ['marine-drive','patna-junction']){
     const {page,errors}=await openPage(context,'?debug&q=low&mode=custom&hour=15&weather=monsoon&intro=0'+(id==='marine-drive'?'':'&loc='+id));

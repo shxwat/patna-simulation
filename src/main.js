@@ -586,6 +586,8 @@ function applySettings(s) {
 }
 const menu = createMenu({ settings, save: saveSettings, apply: applySettings, quality: qualityName, automaticQuality, laptop,
   actions: {
+    canProgress: () => !!career && !story?.active && !interactions.active && !wasted && !police?.detained,
+    progress: () => career.toggle(),
     reset: () => resetCar(), restart: () => location.reload(),
     // the saved choice applies after the reload; without storage (private mode, blocked cookies) the URL carries it
     reload: (chosePreset) => {
@@ -600,7 +602,18 @@ const menu = createMenu({ settings, save: saveSettings, apply: applySettings, qu
       location.href = next.href;
     },
   },
-  onToggle: (open) => { sound.pause(open); clearInput(); touch.show(started && !open && !fullmap.open); if (!open && !touch.state.active) lockPointer(); } });
+  onToggle: (open) => {
+    sound.pause(open);
+    clearInput();
+    touch.show(started && !open && !fullmap.open);
+    if (!started) {
+      startEl.inert = open;
+      if (!open) document.getElementById('titleSettings')?.focus();
+    } else if (!open && !touch.state.active) {
+      // A pause action can open the garage in the same click. Leave its cursor free.
+      queueMicrotask(() => { if (!career?.open && !menu.open) lockPointer(); });
+    }
+  } });
 const touch = createTouch({
   enabled: mobile,
   press: (code) => { if (code === 'Pause') menu.toggle(); else if (started) pressAction(code); },
@@ -624,8 +637,8 @@ function pressAction(code) {
 addEventListener('keydown', (e) => {
   // a story cutscene takes the keyboard (Esc skips the scene); during its playable parts it only listens
   if (story?.active && !menu.open && !career?.open && story.key(e)) return;
-  if (career && (career.open || e.code==='KeyJ')) {
-    if (!e.repeat && (e.code==='KeyJ'||e.code==='Escape')) { e.preventDefault(); career.toggle(); }
+  if (career?.open) {
+    if (!e.repeat && e.code==='Escape') { e.preventDefault(); career.toggle(); }
     return;
   }
   if (menu.open) { if (e.code === 'Escape') { e.preventDefault(); menu.toggle(false); } return; }
@@ -1113,7 +1126,7 @@ function workshop(dt, request) {
       message = 'Servicing · ' + Math.ceil(serviceTime) + 's';
       if (serviceTime <= 0) {
         serviceTarget = null;
-        if (need && career && !career.workshop()) hud.toast('Repair needs ₹500 · J for roadside assistance');
+        if (need && career && !career.workshop()) hud.toast('Repair needs ₹500 · Pause → Progress & Garage');
         else {
           if (need) repairCurrent();
           hp = 100;
@@ -2088,27 +2101,32 @@ async function runOpening() {
   startEl.classList.remove('hidden');
   const modes = document.getElementById('modes');
   const storyButton = document.getElementById('playStory');
-  // A stale career module must never block the entire title screen.
+  const resumeButton = document.getElementById('playCity');
   const entry = career?.entry;
-  if (entry && typeof career.enterStory === 'function') {
-    storyButton.querySelector('strong').textContent = entry.title;
-    storyButton.querySelector('small').textContent = entry.detail;
-  } else {
-    storyButton.hidden = true;
-    console.warn('[startup] Incompatible story module. Free Roam is still available.');
-  }
+  const compatible = typeof entry?.canContinue === 'boolean' && typeof career.enterStory === 'function';
+  storyButton.hidden = !compatible;
+  resumeButton.hidden = compatible && !entry.canContinue;
+  resumeButton.querySelector('small').textContent = compatible ? entry.detail : '';
+  if (!compatible) resumeButton.querySelector('strong').textContent = 'Enter Patna';
   modes.hidden = false;
   await new Promise(resolve => {
     function choose(event) {
       const button = event.target.closest('button');
-      if (!button) return;
+      if (!button || button.hidden || menu.open) return;
+      if (button.id === 'titleSettings') return menu.toggle(true, true);
+      if (button !== storyButton && button !== resumeButton) return;
+      if (button === storyButton) {
+        if (entry.hasProgress && !window.confirm('Start a new game? This will replace your saved progress.')) return;
+        career.resetProgress();
+      }
       modes.removeEventListener('click', choose);
-      storySelected = button === storyButton;
+      storySelected = compatible && (button === storyButton || !!career.state.run);
+      if (compatible && !storySelected) career.continueWorld();
       if (settings.sound) { if (!sound.on) sound.toggle(); else sound.wake(); }
       resolve();
     }
     modes.addEventListener('click', choose);
-    document.getElementById('playCity').focus({ preventScroll: true });
+    (resumeButton.hidden ? storyButton : resumeButton).focus({ preventScroll: true });
   }).then(async () => {
     cinema?.end();
     cinematicActive = false;
@@ -2236,6 +2254,12 @@ if (unified) career=createCareer({
   world, scene, traffic, fullmap, hud, police, env:envCore, original:startingCar,
   cinema:!reducedMotion, sync:()=>envPanel.syncSliders(),
   get car(){return car;}, get driving(){return mode==='car';},
+  safeFootPose() {
+    if (mode !== 'foot' || !walker.ground || wasted || interactions.active || police?.level || police?.detained || story?.active) return null;
+    const { x, y, z, yaw } = walker;
+    return { x, y, z, yaw };
+  },
+  resumeFoot(pose) { storyHandles.toFoot({ ...pose, y: world.walkAt(pose.x, pose.z, pose.y) }); },
   get nearCar(){return Math.abs(walker.y-car.y)<3 && Math.hypot(walker.x-car.x,walker.z-car.z)<7;},
   repair:repairCurrent,assist:assistEngine,burning:()=>engineState(car,t)==='fire',
   get down(){return wasted>0;}, get busy(){return interactions.active;},

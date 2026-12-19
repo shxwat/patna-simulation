@@ -1,3 +1,4 @@
+import { seedCompletedIntro } from './completed-intro.mjs';
 // Loopback HTTP fixture. Playwright route interception disables Chromium's HTTP cache.
 import { chromium } from 'playwright-core';
 import { createServer } from 'node:http';
@@ -62,6 +63,7 @@ try {
       page.on('pageerror',e=>errors.push(e.message));
       page.on('console',m=>{if (/skipped incomplete|bundled base cast|Audio recording unavailable/.test(m.text()) || (!fallback && m.text().includes("pack unavailable"))) errors.push(m.text());});
       await page.addInitScript(()=>{let n=77;Math.random=()=>((n=(Math.imul(n,1664525)+1013904223)>>>0)/4294967296);});
+      if (normal) await seedCompletedIntro(page);
       await page.goto('http://127.0.0.1:'+server.address().port+'/'+(normal ? '' : capture ? query + '&capture&intro=0' : query));
       if (capture) {
         await page.waitForFunction(()=>window.__step,null,{timeout:180000});

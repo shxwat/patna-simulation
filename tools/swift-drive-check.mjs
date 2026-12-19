@@ -1,8 +1,10 @@
+import { seedCompletedIntro } from './completed-intro.mjs';
 // Normal entry and audio playback with one failed cold-start request.
 import assert from 'node:assert/strict';
 import { launch, openPage } from './headless.mjs';
 
 const { browser, context } = await launch({ width: 960, height: 540 });
+await seedCompletedIntro(context);
 try {
   const { page, errors } = await openPage(context,
     '?debug&q=balanced&live=0&loc=marine-drive&car=Swift&start=drive', { secure: true });

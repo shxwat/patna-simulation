@@ -17,11 +17,11 @@
 
 - **Marine Drive** follows 21 km of J.P. Ganga Path. Drive past the riverside stalls and ghats, then turn into the city. Open the map with **M** to plan your route.
 - **Patna Junction** shares the same world. Park near the forecourt, explore the platforms on foot or watch trains arrive as the light changes.
-- **Apna Shehar, Apna Raaj** starts with a used bike and ₹5,000. Press **J** while stopped to begin the story. Complete ten chapters or pick up one of six repeatable jobs, including three Bihar Police assignments. Progress stays in the current browser.
+- **Naya Shehar** takes you from the train to Patna Junction and on to Mamaji’s place. After chai, explore the city on foot or by vehicle. Progress stays in the current browser.
 
 ## Playing
 
-You start on foot on Marine Drive. Walk up to the parked Fortuner and press **F** or tap **Get in**. Each vehicle has a fictional PS registration that stays with it when you take the wheel.
+After the chapter, you can explore on foot. Walk up to a vehicle and press **F** or tap **Get in**. Each vehicle has a fictional PS registration that stays with it when you take the wheel.
 
 | Action | Keyboard and mouse | Touch |
 | --- | --- | --- |
@@ -29,11 +29,11 @@ You start on foot on Marine Drive. Walk up to the parked Fortuner and press **F*
 | Walk | **W A S D**, **Shift** to sprint, **Space** to jump | Left stick and Jump |
 | Enter or leave a vehicle | **F** beside a vehicle or while seated | Get in / Get out |
 | Look around and change view | Mouse, **C** to cycle, **V** for first person | Drag to look, tap Cam |
-| Map and story | **M** and **J** | Map and Story |
+| Map and progress | **M** and **Esc** → Progress & Garage | Map and Pause → Progress & Garage |
 | Horn and handbrake | **H** and **Space** | Horn and Handbrake |
 | Pause and graphics settings | **Esc** | Pause |
 
-See [gamepad controls and mission rules](REFERENCE.md#playing) for the full control layout, save behaviour and scoring.
+See [gamepad controls and save details](REFERENCE.md#playing) for the full control layout, save behaviour and scoring.
 
 ## Run it locally
 
@@ -43,7 +43,7 @@ With [permission to work locally](CONTRIBUTING.md), start a static server from t
 python3 -m http.server 5330 --bind 127.0.0.1
 ```
 
-Open [localhost:5330](http://localhost:5330/) and select **Free Roam** to explore or **Story Mode** to start the first mission. **Continue Story** resumes your saved progress. The browser loads ES modules and workers over HTTP. Opening the HTML file directly skips that server and can prevent the game from starting.
+Open [localhost:5330](http://localhost:5330/) and select **New Game**. **Continue** resumes your saved scene or the last safe on-foot position after the chapter. The browser loads ES modules and workers over HTTP. Opening the HTML file directly skips that server and can prevent the game from starting.
 
 Running the game requires no npm install or build step. The [development tools](REFERENCE.md#testing-and-benchmarks) use Node.js and Chromium for automated checks.
 

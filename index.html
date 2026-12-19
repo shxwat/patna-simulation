@@ -101,7 +101,7 @@
 })();
 </script>
 <script nomodule>document.addEventListener('DOMContentLoaded', function () { window.__gpFatal && window.__gpFatal(null, 'old'); });</script>
-<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","./src/ui/career.js":"./src/ui/career.js?v=story-2","./src/ui/loading.js":"./src/ui/loading.js?v=story-2"}}</script>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","./src/ui/menu.js":"./src/ui/menu.js?v=story-3","./src/ui/career.js":"./src/ui/career.js?v=story-3","./src/ui/loading.js":"./src/ui/loading.js?v=story-3"}}</script>
 <style>
 :root{ --disp:"Arial Black",Impact,"Helvetica Neue",sans-serif; --body:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; --acc:#ffb04a; }
 *{box-sizing:border-box}
@@ -350,7 +350,7 @@ body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:spawnRevea
 #start:has(#modes:not([hidden])) h1{font-style:italic;font-size:clamp(42px,min(15vw,14vh),132px)}
 #start:has(#modes:not([hidden])) h1 span{font:800 .22em/2 var(--body);letter-spacing:.38em;padding-left:.3em}
 #modes:not([hidden]){display:grid;width:min(380px,100%);gap:6px}
-#modes button[hidden]{display:none}
+#pause button[hidden],#modes button[hidden]{display:none}
 #modes button{position:relative;display:grid;gap:3px;text-align:left;background:#08111adc;color:#fff;
   font:600 clamp(17px,3vh,23px)/1.15 var(--body);padding:13px 44px 13px 18px;cursor:pointer;
   border:0;border-left:3px solid #ffffff55;border-radius:0}
@@ -435,8 +435,9 @@ body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:spawnRevea
   <h1>Patna <span>Simulation</span></h1>
   <div class="menu">
     <div id="modes" hidden>
-      <button id="playCity" type="button"><strong>Free Roam</strong><small>Explore Patna</small></button>
-      <button id="playStory" type="button"><strong>Story Mode</strong><small></small></button>
+      <button id="playCity" type="button"><strong>Continue</strong><small></small></button>
+      <button id="playStory" type="button"><strong>New Game</strong><small>Act 1 · Naya Shehar</small></button>
+      <button id="titleSettings" type="button"><strong>Settings</strong></button>
     </div>
     <h2 id="locationLabel" hidden>Choose your starting point</h2>
     <div id="places" role="group" aria-labelledby="locationLabel" hidden></div>
@@ -468,6 +469,6 @@ body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:spawnRevea
 </div>
 <noscript><div style="position:fixed;inset:0;z-index:70;display:grid;place-items:center;background:#05070b;color:#cfd6df;font:15px system-ui;padding:24px;text-align:center">Patna Simulation needs JavaScript and WebGL 2 to run.</div></noscript>
 <script type="module" src="./src/ui/riverlight.js"></script>
-<script type="module" src="./src/main.js?v=story-2"></script>
+<script type="module" src="./src/main.js?v=story-3"></script>
 </body>
 </html>

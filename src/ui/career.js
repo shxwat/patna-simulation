@@ -23,6 +23,11 @@ const row = (title, desc, cta) =>
   `<article><div><strong>${title}</strong><small>${desc}</small></div>${cta}</article>`;
 // Temporary stage lineup. Set to false to restore the campaign, jobs and roadside offers.
 const arrivalOnly = true;
+const checkpoints = {
+  train: 'On the train', notification: 'A message', smile: 'A familiar face', flashback: 'Flashback',
+  arrival: 'Patna Junction', walkToAuto: 'Auto stand', autoRide: 'Across Patna',
+  mamaArrival: 'Mamaji’s house', bulletRide: 'Ride to Digha', chaiEnding: 'Chai',
+};
 const tabs = ['Story', 'Jobs', 'Garage', 'Property'];
 const timeText = n => clock(n) + '.' + Math.floor(n * 10 % 10);
 const bearings = ['↑', '↖', '←', '↙', '↓', '↘', '→', '↗'];
@@ -41,17 +46,21 @@ export function createCareer(game) {
     saved = false;
   }
   // Keep the original run in its usual save slot so older builds can still resume it.
-  const pausedRun = arrivalOnly && s.run && s.run.id !== 'arrival' ? s.run : null;
+  let pausedRun = arrivalOnly && s.run && s.run.id !== 'arrival' ? s.run : null;
   if (pausedRun) {
     s.run = restore(JSON.stringify({ ...s, run: s.arrivalCheckpoint })).run;
     if (s.run?.id !== 'arrival') s.run = null;
     delete s.arrivalCheckpoint;
   }
-  const arrivalComplete = () => !!s.records.arrival?.wins;
+  const arrivalComplete = () => s.chapter > 0 || !!s.records.arrival?.wins;
   function playArrival() {
     return startCineChapter(story[0], arrivalComplete() && !s.run, s.run?.scene);
   }
   function save() {
+    if (arrivalComplete() && !s.run && !storyPlaying) {
+      const pose = game.safeFootPose?.();
+      if (pose) s.freePose = pose;
+    }
     if (s.run && vehicle && vehicle === game.car) {
       const { x, y, z, yaw } = vehicle;
       s.run.pose = { x, y, z, yaw };
@@ -65,7 +74,7 @@ export function createCareer(game) {
   }
   const badge = document.createElement('button');
   badge.id = 'storyBadge';
-  document.getElementById('hud').append(badge);
+  if (!arrivalOnly) document.getElementById('hud').append(badge);
   const panel = document.createElement('section');
   panel.id = 'career';
   panel.hidden = true;
@@ -161,7 +170,7 @@ export function createCareer(game) {
       <div class="pages">${!saved ? '<p>Save unavailable · progress may be lost</p>' : ''}${notice ? '<p>' + notice + '</p>' : ''}
       ${active && !m && tab<2 ? result : ''}
       ${m ? row(m.title, points[m.stops[s.run.i].point].name + ' · ' + status(), button('quit', 'Abandon')) : ''}
-      ${score}${body}${active && !m ? button('leave', 'Return to free roam') : ''}</div></div>`;
+      ${score}${body}${!arrivalOnly && active && !m ? button('leave', 'Return to free roam') : ''}</div></div>`;
   }
   function toggle() {
     if (panel.hidden && !game.allowed()) return;
@@ -280,15 +289,15 @@ export function createCareer(game) {
         } else {
           // A stopped chapter is resumable from its latest onScene save.
           save();
-          hud.toast('Story paused · J to continue', 4);
+          hud.toast('Story paused · Pause → Progress', 4);
         }
       },
     }).catch((err) => {
       storyPlaying = false;
       // Loading can reject before the director has entered a single scene.
-      // Keep any previous checkpoint and make a retry available from J.
+      // Keep any previous checkpoint and make a retry available from the pause menu.
       save();
-      hud.toast('Story could not load · J to retry', 5);
+      hud.toast('Story could not load · Pause → Progress to retry', 5);
       console.error('[career story]', err);
     });
   }
@@ -377,7 +386,7 @@ export function createCareer(game) {
     );
     if (!nearby.length) return;
     offer = encounter(nearby[Math.floor(Math.random() * nearby.length)]);
-    hud.toast(points[offer.stops[0].point].name + ' · Lift chahiye! J → Jobs', 6);
+    hud.toast(points[offer.stops[0].point].name + ' · Lift chahiye! Pause → Progress → Jobs', 6);
   }
   function update(dt) {
     const car = game.car;
@@ -466,7 +475,8 @@ export function createCareer(game) {
         timed && r.left <= 30 ? 'urgent' : m.service === 'police' ? 'duty' : 'running');
       display = ready && !gate ? .07 : .15;
     } else {
-      if (!arrivalOnly && (delay -= dt) < 0) {
+      if (arrivalOnly) return;
+      if ((delay -= dt) < 0) {
         delay = 45 + Math.random() * 60;
         incident(car);
       }
@@ -480,7 +490,7 @@ export function createCareer(game) {
       badge.innerHTML = '<b></b><span></span><small></small><i></i>';
       [hudTitle, hudHint, hudMeta, meter] = badge.children;
     }
-    setText(hudTitle, 'J　' + title);
+    setText(hudTitle, title);
     setText(hudHint, !s.fuel || !s.health ? 'Garage · service needed' : hint);
     setText(hudMeta, meta);
     if (badge.dataset.state !== state) badge.dataset.state = state;
@@ -491,7 +501,7 @@ export function createCareer(game) {
     if (!active) {
       hudTitle = null;
       badge.removeAttribute('data-state');
-      badge.textContent = 'J　Story';
+      badge.textContent = 'Story';
     }
   }
   refresh();
@@ -501,15 +511,19 @@ export function createCareer(game) {
   return {
     toggle,
     get entry() {
-      if (arrivalOnly) return {
-        title: s.run ? 'Continue Story' : arrivalComplete() ? 'Replay Story' : 'Story Mode',
-        detail: 'Act 1 · Naya Shehar',
-      };
-      const item = mission(s) || story[s.chapter];
       return {
-        title: s.run || s.chapter ? 'Continue Story' : 'Story Mode',
-        detail: item ? item.title : 'All chapters complete · Jobs & garage',
+        canContinue: !!s.run || arrivalComplete(),
+        hasProgress: !!pausedRun || !!s.run || arrivalComplete(),
+        detail: s.run ? 'Naya Shehar · ' + (Object.hasOwn(checkpoints, s.run.scene) ? checkpoints[s.run.scene] : 'Act 1') : 'Patna · Act 1 complete',
       };
+    },
+    resetProgress() {
+      pausedRun = null;
+      s = fresh();
+    },
+    continueWorld() {
+      active = true;
+      if (s.freePose) game.resumeFoot(s.freePose);
     },
     enterStory() {
       if (arrivalOnly) return playArrival();

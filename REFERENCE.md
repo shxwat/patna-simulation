@@ -62,21 +62,20 @@ Select **Play** to start on foot behind the Fortuner on Marine Drive. Walk up to
 | Get in or out | **F** | X | In · Out |
 | Camera | mouse, **C** cycles views, **V** first person | | drag to look, Cam |
 | Map, horn | **M**, **H** | | Map, Horn |
-| Story, jobs and garage | **J** | | Story |
+| Progress and garage | **Esc** → Progress & Garage | Start → Progress & Garage | Pause → Progress & Garage |
 | Pause and settings | **Esc** | Start | II |
 
-### Apna Shehar, Apna Raaj
+### Naya Shehar
 
-Stop the vehicle and press **J** or tap **Story**, then select **Enter story**. You get a used bike and ₹5,000. Start *Patna Mein Swagat*, ride to Patna Junction, stop in the gold ring and deliver the Fortuner to Marine Drive. **M** shows the destination. The arrow indicates its bearing. Choose your own route.
+**New Game** opens on the train. Follow the prompts at Patna Junction and use the map on the ride to Digha. After chai you can explore Patna without switching modes.
 
-- Stop briefly for pickups and drops. Cross race gates at speed. The countdown begins at the first stop. On escort duty, slow down when the convoy falls behind.
-- Complete ten chapters or try six repeatable jobs, including three Bihar Police assignments. In the garage you can buy rides, upgrade acceleration, refuel and repair. The Boring Road flat adds ₹250 per completed run.
-- Progress, vehicle position during a mission and the remaining time are saved in this browser under `patna.career.v1`. Select **Continue** after reloading. Abandon a run to start it over. **Return to free roam** keeps your career save.
-- Run `node tools/career-check.mjs` and `node tools/career-check.mjs --mobile` for Chromium integration tests. They drive the final approach to the race start and the complete Gandhi Maidan escort loop. Other stops use direct vehicle positioning. Run `node tools/career-junction-check.mjs` for the first pickup using keyboard controls in the normal game loop.
+**Continue** resumes the current scene. After the chapter it returns you to your last safe position on foot, including when you quit while driving. Older completed saves without a position use the default spawn. Progress is stored in this browser under `patna.career.v1`. Starting over asks for confirmation. Use **Pause → Progress & Garage** to replay the chapter or access your garage.
+
+Run `node tools/start-flow-check.mjs` for title and checkpoint checks and `npm run test:story` for the chapter playthrough.
 
 ### Patrols and mission records
 
-Open **J → Jobs** for police work. In **Night Watch**, report at Dak Bungalow, stop for three uninterrupted seconds at Exhibition Road and take the passenger to Gandhi Maidan. In **Riverfront Convoy**, escort the black Fortuner from Digha to Marine Drive. The HUD shows the gap. Wait for the convoy if it falls 30 m behind. At 75 m the mission fails. Keep to the posted speed through the check posts. A police alert interrupts service work.
+The older timed jobs and service assignments are currently disabled. Their records are retained for existing saves.
 
 A single minor traffic offence can end in a warning in free roam or a ticket of up to ₹250 in career. Detention costs up to ₹200 per peak star in career. These are fictional gameplay amounts. The balance cannot go below zero.
 

@@ -1,4 +1,4 @@
-// Keep the film out of the boot downloads and the Free Roam / Story choice.
+// Keep the film out of the boot downloads and the saved game flow.
 const dialog = document.getElementById('filmPlayer');
 const film = dialog.querySelector('video');
 const fallback = dialog.querySelector('p');
