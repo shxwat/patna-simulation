@@ -54,7 +54,7 @@ export const DYN_VARIANT = {
   // Battery pack under the seat: about 0.60 m with a driver (estimate).
   Erick: { mass: 380, h: .60, mu: .86, kRoll: .61, kPitch: .42 },
 };
-export const dynamicsFor = (type, variant) => ({ ...(DYN_TYPE[type] || DYN_TYPE.sedan), ...DYN_VARIANT[variant] });
+export const dynamicsFor = (type, variant) => ({ ...(DYN_TYPE[type] || DYN_TYPE.sedan), ...(type === 'bike' ? { mass: 220 } : DYN_VARIANT[variant]) });
 
 // Tyre side-force curves (Pacejka-shaped, normalised to 1 at the peak): the force rises with slip angle,
 // peaks near 7-8 deg and falls away when sliding. The fronts fall off further (an overdriven front

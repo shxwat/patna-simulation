@@ -84,6 +84,7 @@ export class PhysicsEvents {
   }
   take(type, a, b) {
     const e = this.ring[this.serial % this.ring.length];
+    e.episode = null;
     e.id = ++this.serial;
     e.type = type;
     e.t = this.t;
@@ -128,6 +129,11 @@ export class PhysicsEvents {
     e.gap = gap;
     return this.send(e);
   }
+  // Read before solving panel displacement; contact() records the same peak.
+  previousWork(a, b, closing) {
+    const hit = this.pair(this.pairs, a, b);
+    return hit && closing < hit.peak * 1.6 ? Infinity : hit?.panelWork || 0;
+  }
   // Called by the contact solver once per resolved contact. `impulse` is the
   // solved normal impulse in N·s and `meff` the effective mass at the contact
   // point along the normal. One crash spans several ticks: the pair reports an
@@ -161,7 +167,10 @@ export class PhysicsEvents {
       if (!this.pairs.has(a)) this.pairs.set(a, new Map());
       this.pairs.get(a).set(key, { peak: closing, last: this.t });
     }
+    const episode = hit || this.pairs.get(a).get(key);
+    episode.panelWork = Math.max(episode.panelWork || 0, .5 * impulse * closing * (1 - restitution));
     const e = this.take('impact', a, b);
+    e.episode = episode;
     if (against) e.against = against;
     e.point.x = point.x;
     e.point.y = point.y;

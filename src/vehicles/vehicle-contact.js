@@ -1,7 +1,8 @@
 // Oriented body contacts. The traffic controller owns lane cars until a
 // substantial impulse puts one into its existing free-moving wreck state.
 import { Vector3, Quaternion } from 'three';
-import { queueDent, crushDepth } from './damage.js';
+import { queueDent } from './damage.js';
+import { panelDepth } from '../physics/impact-response.js';
 import { hitPole } from '../world/streetlight-impact.js';
 import { dynamicsFor } from './vehicle-dynamics.js';
 import { promoteCrash, pushAt, spinOf } from './rigid-body.js';
@@ -178,11 +179,22 @@ const smooth = (x, a, b) => {
 // less once panels fold.
 export const wallBounce = (hit) => (0.3 - 0.18 * smooth(hit, 3, 16)) * smooth(hit, 0.6, 2.2);
 
+// Use the same work-to-crush curve for the planar and rigid solvers.
+// Only displace the collision shell by the amount the panel actually gave.
+export function foldPanel(v, point, n, speed, mass, opposingMass, work, previous, sign = 1, kind = 'blunt') {
+  if (v.type === 'bike' || work <= previous || !Number.isFinite(mass)) return 0;
+  const delta = panelDepth(work, mass, opposingMass) - panelDepth(previous, mass, opposingMass);
+  if (delta < .001) return 0;
+  const amount = kind === 'pole' ? Math.min(.48, delta * 1.25) : delta;
+  const moved = queueDent(v, point, n, speed, sign, kind, amount);
+  return kind === 'pole' ? amount : moved;
+}
+
 // A wall, barrier or footing at `point`, against a rigid car or a sliding
 // wreck. `n` points out of the surface toward the body. Returns the closing
 // speed at the point, 0 if it was separating.
 // `part` scales the stop for a mount that gives way.
-export function resolveStatic(c, point, n, events, against = 'static', part = 1) {
+export function resolveStatic(c, point, n, events, against = 'static', part = 1, response = null) {
   const m = massOf(c),
     body = c.rigid;
   pt.set(point.x, point.y, point.z);
@@ -197,7 +209,10 @@ export function resolveStatic(c, point, n, events, against = 'static', part = 1)
     meff = 1 / inverseMass(c, ra, normal, m);
   const j = stop(c, closing, e, part, 0.3, m);
   if (body) record(c, null, closing, 1, events?.t);
-  events?.contact(c, null, pt, normal, closing, j, m, Infinity, slip, crushDepth(closing), 0, e, against, meff, before - kinetic(c, m));
+  const previous = events?.previousWork?.(c, against, closing) || 0;
+  const crush = foldPanel(c, pt, normal, closing, m, Infinity, .5 * j * closing * (1 - e), previous, 1, against === 'pole' ? 'pole' : 'blunt');
+  if (response) response.gave = crush;
+  events?.contact(c, null, pt, normal, closing, j, m, Infinity, slip, crush, 0, e, against, meff, before - kinetic(c, m));
   return closing;
 }
 
@@ -271,7 +286,8 @@ export function resolvePole(c, world, pole, events) {
       slip = Math.sqrt(Math.max(0, va.lengthSq() - closing * closing)),
       meff = 1 / inverseMass(c, ra, normal, m);
     const j = stop(c, closing, 0.04, part, 0.3, m);
-    const crush = queueDent(c, pt, normal, closing * 0.85, 1, 'pole') || crushDepth(closing * 0.85, 'pole');
+    const previous = events?.previousWork?.(c, 'pole', closing) || 0;
+    const crush = foldPanel(c, pt, normal, closing, m, Infinity, .48 * j * closing, previous, 1, 'pole');
     record(c, null, closing, 1, events?.t);
     events?.contact(c, null, pt, normal, closing, j, m, Infinity, slip, crush, 0, 0.04, 'pole', meff, before - kinetic(c, m));
   }
@@ -349,22 +365,18 @@ export function resolveVehicles(c, other, events) {
   const free = (v) => v.rigid || v.wreck;
   const movable = free(other);
   const share = movable ? mb / (ma + mb) : 1;
-  // Both bodies fold before they are pushed apart. The lighter car gives way
-  // further, but the heavier one is never left unmarked.
-  let crushA = 0,
-    crushB = 0,
-    gave = 0;
-  if (closing > 0) {
-    const face = (sign) => cross.copy(pt).addScaledVector(normal, (-sign * depth) / 2),
-      sa = closing * (mb === Infinity ? 1.3 : clamp((2 * mb) / (ma + mb), 0.88, 1.3)),
-      sb = closing * clamp((2 * ma) / (ma + mb), 0.88, 1.3);
-    crushA = queueDent(c, face(1), normal, sa);
-    crushB = queueDent(other, face(-1), normal, sb, -1);
-    // What the panels gave is what the bodies may still travel into each other.
-    gave = crushA + crushB;
-    crushA ||= c.type === 'bike' ? 0 : crushDepth(sa);
-    crushB ||= other.type === 'bike' || mb === Infinity ? 0 : crushDepth(sb);
-  }
+  const restitution = Math.min(0.08, closing * 0.04, 0.55 / closing);
+  const kb = mb < Infinity ? inverseMass(other, rb, normal, mb) : 0;
+  const k = inverseMass(c, ra, normal, ma) + kb;
+  if (!(k > 0)) return false;
+  const j = ((1 + restitution) * closing) / k;
+  // Match the event stream's contact lifetime, including reversed pair order.
+  // A harder peak only adds the extra permanent displacement.
+  const previous = events?.previousWork?.(c, other, closing) || 0;
+  const work = closing > 0 ? .5 * j * closing * (1 - restitution) : 0;
+  const crushA = foldPanel(c, cross.copy(pt).addScaledVector(normal, -depth / 2), normal, closing, ma, mb, work, previous);
+  const crushB = foldPanel(other, cross.copy(pt).addScaledVector(normal, depth / 2), normal, closing, mb, ma, work, previous, -1);
+  const gave = crushA + crushB;
   // A fast hit also travels on through the fold, up to about a frame's motion.
   const correction = Math.max(-closing / 50, depth - gave) + 0.001;
   c.x += normal.x * correction * share;
@@ -381,10 +393,6 @@ export function resolveVehicles(c, other, events) {
   va.sub(vb);
   const slip = Math.sqrt(Math.max(0, va.lengthSq() - closing * closing));
   const before = kinetic(c, ma) + (mb < Infinity ? kinetic(other, mb) : 0);
-  const restitution = Math.min(0.08, closing * 0.04, 0.55 / closing);
-  const kb = mb < Infinity ? inverseMass(other, rb, normal, mb) : 0;
-  const k = inverseMass(c, ra, normal, ma) + kb;
-  const j = ((1 + restitution) * closing) / k;
   impulse.copy(normal).multiplyScalar(j);
   apply(c, ra, 1 / ma);
   if (kb) apply(other, rb, -1 / mb);

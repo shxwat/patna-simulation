@@ -15,8 +15,8 @@ import { VehicleDoor, fitDoorLinings } from '../vehicles/door.js';
 import { SCORPIO_S11 } from '../vehicles/scorpio-s11.js';
 import { buildInterior, CarInterior } from '../vehicles/car-interior.js';
 import { detailTrafficBody, detailTrafficLamp, detailTrafficTyre } from '../vehicles/traffic-car-detail.js';
-import { repair, queueDent } from '../vehicles/damage.js';
-import { resolveVehicles, resolvePole, resolveStatic, reportKerb, shellWidth } from '../vehicles/vehicle-contact.js';
+import { repair } from '../vehicles/damage.js';
+import { foldPanel, massOf, resolveVehicles, resolvePole, resolveStatic, reportKerb, shellWidth } from '../vehicles/vehicle-contact.js';
 import { advanceRigid, poseRigid } from '../vehicles/rigid-body.js';
 import { PHYSICS_3D, PHYSICS_V2, dynamicsFor, stepDynamics, driverControls } from '../vehicles/vehicle-dynamics.js';
 
@@ -662,7 +662,7 @@ export class PlayerVehicle {
     // takes it all (the car bounces back a touch, harder hits crumple more and bounce less), while a lighter
     // auto or bike is shoved away and the car carries on with what momentum is left. An off-centre hit spins
     // the car, the body jolts on its springs, and a car struck hard enough is knocked off its line (traffic.js wreck).
-    const m1 = this.P.mass || 1, physics = traffic?.physics;
+    const m1 = massOf(this), physics = traffic?.physics;
     const point = this._point ||= { x: 0, y: 0, z: 0 }, wall = this._wall ||= { x: 0, y: 0, z: 0 };
     const apply = (push, off = 0, other) => {
       this.x += push.x; this.z += push.z;
@@ -675,10 +675,10 @@ export class PlayerVehicle {
         const at = THREE.MathUtils.clamp(off, -L/2 + rad, L/2 - rad);
         point.x = this.x + at*fx - nx*rad; point.y = bottom + Math.min(.55, height*.4); point.z = this.z + at*fz - nz*rad;
         wall.x = nx; wall.z = nz;
-        const hit = resolveStatic(this, point, wall, physics);
+        const hit = resolveStatic(this, point, wall, physics, 'static', 1, wall);
         if (hit > 3.5) {
           // Crush the panel that reached the wall, then let the car settle into its own dent.
-          const gave = Math.min(queueDent(this, point, wall, hit), d + hit / 50);
+          const gave = Math.min(wall.gave, d + hit / 50);
           this.x -= nx*gave; this.z -= nz*gave;
         }
         return;
@@ -690,7 +690,7 @@ export class PlayerVehicle {
       // no bounce at a push: leaning on a wall or a stopped car at walking pace rests against it instead of
       // rebounding every tick (which buzzed the car in place and kept the speedometer reading)
       const hit = -vn, e = THREE.MathUtils.lerp(0.3, 0.12, THREE.MathUtils.smoothstep(hit, 3, 16)) * THREE.MathUtils.smoothstep(hit, 0.6, 2.2);
-      const m2 = other && !other.checkpointJeep ? (TYPES[other.type]?.mass || 1) * (other.parked ? 1.6 : 1) : Infinity;
+      const m2 = other && !other.checkpointJeep ? massOf(other) : Infinity;
       const share = m2 === Infinity ? 1 : m2 / (m1 + m2);   // the part of the impulse this car takes
       const dv = (1 + e) * hit * share;
       // scraping along a wall or a car keeps most of the sliding speed; a hard hit scrubs some of it
@@ -704,7 +704,15 @@ export class PlayerVehicle {
         this.impact = hit; this.impactVehicle = other ?? null; this.impactN = { x: nx, z: nz };
         this.impactContact = { x:this.x + off*fx - nx*rad, y:bottom + Math.min(.55, height*.4), z:this.z + off*fz - nz*rad };
       }
-      physics?.contact(this, other ?? null, this.impactContact || this, { x: nx, y: 0, z: nz }, hit, m1 * dv, m1, m2, 0, 0, 0, e, other ? 'vehicle' : 'static');
+      point.x = this.x + off*fx - nx*rad;
+      point.y = bottom + Math.min(.55, height*.4);
+      point.z = this.z + off*fz - nz*rad;
+      wall.x = nx; wall.z = nz;
+      const work = .5 * m1 * dv * hit * (1 - e);
+      const previous = physics?.previousWork?.(this, other || 'static', hit) || 0;
+      const aFold = foldPanel(this, point, wall, hit, m1, m2, work, previous);
+      const bFold = other ? foldPanel(other, point, wall, hit, m2, m1, work, previous, -1) : 0;
+      physics?.contact(this, other ?? null, point, wall, hit, m1 * dv, m1, m2, 0, aFold, bFold, e, other ? 'vehicle' : 'static');
       this.spin += off * (nx * fz - nz * fx) * hit * 0.11 * share;
       // the body pitches and rolls with the blow (nose dips on a frontal hit, the cabin rocks on a side hit)
       const jolt = Math.min(hit, 14) * share;

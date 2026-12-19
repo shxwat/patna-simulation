@@ -28,8 +28,7 @@ export const crushDepth = (strength, kind = 'blunt') =>
 
 // Records one impact: a world point, the direction the panel is pushed and
 // the closing speed. Returns how far the struck face moved in, in metres.
-export function queueDent(c, point, normal, strength, sign = 1, kind = 'blunt') {
-  const depth = crushDepth(strength, kind);
+export function queueDent(c, point, normal, strength, sign = 1, kind = 'blunt', depth = crushDepth(strength, kind)) {
   if (!depth || c.type === 'bike') return 0;
   const hits = (c.panelHits ||= []);
   if (hits.length >= MAX_HITS) return 0;
@@ -252,19 +251,26 @@ function crumple(point, hit, out) {
   // A pole reaches the full height of the panel. Other contacts fade upward.
   const tall = hit.kind === 'pole' && level ? 0.3 : 0.86;
   const side = Math.hypot(rx - along * hit.nx, (ry - along * hit.ny) * (level ? tall : 1), rz - along * hit.nz);
-  if (side > shape.flat + shape.fade) return 0;
-  let w = side > shape.flat ? 1 - (side - shape.flat) / shape.fade : 1;
+  // A parking tap should stay on the bumper, not buckle the entire bonnet.
+  const radius = hit.kind === 'blunt' ? Math.min(1, .34 + hit.depth * 2.6) : 1;
+  const radial = side / radius;
+  if (radial > shape.flat + shape.fade) return 0;
+  let w = radial > shape.flat ? 1 - (radial - shape.flat) / shape.fade : 1;
   w *= w * (3 - 2 * w);
   const u = level ? (Math.abs(hit.nz) > 0.7 ? point.x : point.z) : point.x;
   const v = level ? point.y : point.z;
   const crease = fold(u, v, hit.seed ?? 0);
   const t = Math.max(0, along) / zone;
-  const push = hit.depth * w * (1 - t) * (0.62 + 0.66 * crease);
+  // The bumper beam and its mounts travel together near the contact plane.
+  // Fade into the frame behind it, with less rippling on shallow dents.
+  const compression = hit.kind === 'blunt' ? 1 - t * t : 1 - t;
+  const ripple = hit.kind === 'blunt' ? Math.min(.26, hit.depth * 1.2) : .66;
+  const push = hit.depth * w * compression * (1 + ripple * (crease - .55));
   out.set(hit.nx, hit.ny, hit.nz).multiplyScalar(push);
   if (level) {
     // The panel above bumper height folds up in the middle of the zone.
     const top = Math.min(1, Math.max(0, (point.y - 0.68) / 0.22));
-    out.y += hit.depth * w * top * Math.sin(Math.PI * Math.min(1, t * 1.25)) * (0.12 + 0.52 * crease);
+    out.y += hit.depth * w * top * Math.sin(Math.PI * Math.min(1, t * 1.25)) * (0.10 + 0.31 * crease);
   }
   return push;
 }

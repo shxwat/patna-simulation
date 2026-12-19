@@ -1,7 +1,6 @@
 import { Matrix4, Vector3, Mesh, MeshStandardMaterial } from 'three';
 import { circleOBB } from '../core/collision.js';
 import { dynamicsFor } from '../vehicles/vehicle-dynamics.js';
-import { queueDent } from '../vehicles/damage.js';
 import { resolveStatic } from '../vehicles/vehicle-contact.js';
 
 // The pole mesh pivots about its own footing. Keep every other instance
@@ -123,7 +122,6 @@ export function poleAt(world, x, z, v, events) {
       at.x = o.x + n.x * 0.15;
       at.y = v.y + 0.55;
       at.z = o.z + n.z * 0.15;
-      queueDent(v, at, n, hit * 0.85, 1, 'pole');
       resolveStatic(v, at, n, events, 'pole', part);
       if (!o.broken) return true;
     }

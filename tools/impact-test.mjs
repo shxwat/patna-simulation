@@ -44,6 +44,10 @@ try {
     const P = (await import('./src/gameplay/player.js')).PlayerVehicle;
     __press('KeyR');
     tick();
+    // The preceding five rollovers persist through R. Measure two clean cars.
+    const { repair } = await import('./src/vehicles/damage.js');
+    repair(c);
+    c.condition = null;
     const other = new P(g.scene, 'hatch', 'Swift', { detailed: true });
     g.parked.push(other);
     Object.assign(c, { x: 7, y: 0, z: -870, yaw: 0, rigid: null, vx: 0, vz: 17 });
@@ -77,7 +81,6 @@ try {
     tick();
     const recoveredPlate = plate.position.z;
     // Recovery keeps the damage. Only the workshop restores the bent mount.
-    const { repair } = await import('./src/vehicles/damage.js');
     repair(c);
     const resetPlate = plate.position.z;
     const { circleOBB } = await import('./src/core/collision.js');
@@ -123,7 +126,9 @@ try {
     assert.ok(hit <= 8.25 || min < 0, 'Trip outcome at ' + speed + ' m/s');
   }
   const [suv, hatch, plateTravel, hop] = results.out.at(-1);
-  assert.ok(suv > 0.1 && hatch > suv && plateTravel > 0.15 && plateTravel <= suv + 0.01 && hop < 0.15);
+  // Mount follows the shallowest fold, not the maximum vertex displacement.
+  assert.ok(suv > .1 && suv < .32 && hatch > suv && hatch <= .56 && hop < .15);
+  assert.ok(plateTravel > suv * .45 && plateTravel <= suv + .01);
   assert.equal(results.recoveredPlate, results.damagedPlate);
   assert.equal(results.resetPlate, results.z);
   assert.ok(results.pole[0] && results.pole[1] > 1.4 && results.pole[2] === 0 && results.pole[3]);

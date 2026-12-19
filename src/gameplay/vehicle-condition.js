@@ -7,17 +7,34 @@ export function recordImpact(car, hit) {
   if ((!first && hit.b !== car) || !(dv > 3 && hit.energy > 0 && hit.closing > 3)) return 0;
   const front = (hit.point.x - car.x) * Math.sin(car.yaw) + (hit.point.z - car.z) * Math.cos(car.yaw);
   const severity = Math.min(hit.closing, dv);
-  const loss = Math.min(100, (severity - 3) ** 1.42 * (front > car.dims.L * 0.18 ? 0.75 : 0.45));
-  const injury = Math.max(0, severity - (car.type === 'bike' ? 5 : 10)) ** 1.45;
+  const lateral = hit.normal ? Math.abs(hit.normal.x * Math.cos(car.yaw) - hit.normal.z * Math.sin(car.yaw)) : 0;
+  const side = lateral > 0.68 && Math.abs(front) < car.dims.L * 0.32;
+  const exposed = car.type === 'bike' || car.type === 'auto';
+  // A rear tap should not take out a front engine. Severe impacts still
+  // damage the running gear even away from the engine compartment.
+  const engineEnd = car.type === 'auto' ? -front : front;
+  const factor = engineEnd > car.dims.L * 0.18 ? 0.75 : side ? 0.32 : 0.19;
+  const loss = Math.min(100, (severity - 3) ** 1.42 * factor);
+  const threshold = exposed ? 4 : side ? 5.5 : 7;
+  const injury = Math.max(0, severity - threshold) ** 1.45 * (exposed ? 1.25 : side ? 1 : 0.78);
   const c = (car.condition ??= { health: 100, burnUntil: 0 });
-  if (c.last == null || hit.t - c.last >= 0.25) {
-    c.peak = c.injury = 0;
-    c.last = hit.t;
+  // A pile-up has multiple independent impacts in the same tick. Track
+  // peaks per participant and episode without retaining vehicles in saves.
+  const peaks = hit.episode ? (hit.episode.peaks ??= new WeakMap()) : null;
+  let peak = peaks?.get(c);
+  if (!peak) {
+    if (peaks) {
+      peak = { loss: 0, injury: 0 };
+      peaks.set(c, peak);
+    } else {
+      if (!c.recent || hit.t - c.recent.t >= 0.25) c.recent = { t: hit.t, loss: 0, injury: 0 };
+      peak = c.recent;
+    }
   }
-  const extra = Math.max(0, injury - c.injury);
-  c.health = Math.max(0, c.health - Math.max(0, loss - c.peak));
-  c.peak = Math.max(loss, c.peak);
-  c.injury = Math.max(injury, c.injury);
+  const extra = Math.max(0, injury - peak.injury);
+  c.health = Math.max(0, c.health - Math.max(0, loss - peak.loss));
+  peak.loss = Math.max(loss, peak.loss);
+  peak.injury = Math.max(injury, peak.injury);
   if (c.health <= 8 && !c.burnUntil) {
     c.health = 0;
     c.burnUntil = hit.t + 14;
