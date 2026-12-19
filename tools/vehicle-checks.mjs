@@ -27,6 +27,14 @@ try {
     };
     for (const tpl of [A.hero, ...A.people]) {
       const a = new Avatar(tpl);
+      if (a.gaze?.isVector3) {
+        a.seatedGaze(1.25, -.8);
+        const pose = a.gaze.clone();
+        a.seatedGaze(1.25, -.8);
+        assert(a.gaze.equals(pose), tpl.name + ' gaze drift on repeat draw');
+        a.seatedGaze(1.25, .8);
+        assert(pose.x < 0 && a.gaze.x > 0, tpl.name + ' gaze direction');
+      }
       let peak = 0;
       for (let i = 0; i < 360; i++) {
         a.seatedGaze(i / 60, 0);

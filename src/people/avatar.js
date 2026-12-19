@@ -381,9 +381,16 @@ export class Avatar {
   // clock so a render-only pass never advances a blink twice.
   seatedGaze(clock, look) {
     if (!this.gaze?.isVector3) return;
+    // Hold each fixation, then shift over about 65 ms. Derive the targets
+    // from simulation time so repeated draws cannot advance the eyes.
     const t = clock + this.seed;
-    this.gaze.set(THREE.MathUtils.clamp(look*.18,-.085,.085) + .009*Math.sin(t*2.2),
-      .006*Math.sin(t*1.7),officerBlink(t));
+    const period = .55 + .13*this.seed;
+    const n = Math.floor(t/period);
+    const shift = THREE.MathUtils.smoothstep(t-n*period,0,.065);
+    const x = THREE.MathUtils.lerp(Math.sin(n*2.37+this.seed), Math.sin((n+1)*2.37+this.seed), shift);
+    const y = THREE.MathUtils.lerp(Math.cos(n*1.83+this.seed), Math.cos((n+1)*1.83+this.seed), shift);
+    const blink = officerBlink(t*(.92+.025*this.seed));
+    this.gaze.set(THREE.MathUtils.clamp(look*.18,-.085,.085)+.012*x, .006*y, blink);
   }
   seatPose(style, weight, hip, pitch = 0, roll = 0, look = 0, placement = weight) {
     const pose = seatedRig(this.tpl, style);

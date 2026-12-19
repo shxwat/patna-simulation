@@ -460,7 +460,7 @@ export class VehicleInteractions {
       ? (v.bikeFit?.pitch ?? .14) + v.tuck * (1 - smoothstep(Math.abs(steering), .28, .62))
       : (v.fit?.pitch || 0) + clamp(-(v.accelLong || 0) * .008, -.035, .075);
     av.seatPose(bike ? 'bike' : 'car', 1, hip, pitch + breath, bike ? 0 : -v.body.rotation.z * .28, this.seatLook);
-    av.seatedGaze(this.driverClock, steering);
+    av.seatedGaze(this.driverClock, v.vf < -.4 ? this.seatLook : steering);
     if (v.bars || v.handlebar) {
       // Rotate the shoulder line into a tight turn so the outside arm
       // can still reach the grip at full steering lock.
@@ -488,7 +488,8 @@ export class VehicleInteractions {
         const fit = v.fit, bars = !!v.handlebar;
         const frame = wheel || v.handlebar || v.body;
         // Slide palms around the rim instead of crossing wrists at full lock.
-        const turn = bars ? 0 : clamp(-v.steerAngle * 14, -.72, .72);
+        const limit = wheel ? .72 : .38;
+        const turn = bars ? 0 : clamp(-v.steerAngle * 14, -limit, limit);
         const angle = turn - (wheel?.rotation.z || 0);
         const radius = wheel ? wheel.userData.rimRadius - .016 : fit.span;
         grip.set(side * radius * Math.cos(angle), side * radius * Math.sin(angle), 0);
