@@ -695,7 +695,7 @@ async function loadPeople() {
       .catch(() => loadMotion()).catch(() => ({})),
     delivery.avatars ? loadModels(new URL('assets/models/crowd/', ROOT), [...AVATARS, HERO.name], loader, delivery.avatars, true) :
     Promise.all([...AVATARS, HERO.name].map(name => {
-      const url=ROOT+`assets/models/crowd/${name}.glb`;
+      const url=ROOT+`assets/models/crowd/${name}.glb` + (name === HERO.name ? "?v=atlas2" : "");
       return loader.loadAsync(url).catch(() => loader.loadAsync(url));
     })),
     cast,
