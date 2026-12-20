@@ -4,11 +4,15 @@ New Game starts on the train. Continue resumes at the beginning of the saved sce
 
 | Chapter | Saved scenes | Player actions |
 | --- | --- | --- |
-| Naya Shehar | train through convoy | Walk to the auto, ride with Mamaji, walk to chai |
+| Naya Shehar | train through convoy | Walk to the auto, stop for tea in Digha, ride with Mamaji, walk to chai |
 | Apni Kamai | twoWeeks through eveningShift | Pick up and deliver two orders on the riverfront |
 | Raat Ka Haadsa | lastOrder through thana | Ride from Digha onto Marine Drive after the last order |
 
-The final call closes the act. After the station scene, control returns on foot near Mamaji’s house. The police station interior exists only during this scene. The attackers currently use the available Swift model as a stand-in for the Honda in the dialogue. Mamaji lends Raghu his Bullet. The MLA’s constituency and the girl’s identity remain unspecified.
+The final call closes the act. After the station scene, control returns on foot near Mamaji’s house. The police station interior exists only during this scene. The attackers use a scene-specific unbadged sedan with a reshaped Baleno shell and a consistent PS plate across both encounters. It represents the Honda in the script. Mamaji lends Raghu his Bullet. The MLA’s constituency and the girl’s identity remain unspecified.
+
+## Dialogue and action
+
+The dialogue takes are synthesized Hindi performances. The current and next lines load on demand when sound is active. Each take is matched by speaker and subtitle text. Unmatched or unavailable lines play with subtitles alone. The live voice envelope drives mouth opening and the text drives lip rounding. Enter or a tap stops the current take. The attack uses the existing jab, cross, recoil and fall clips, followed by separate helmet and phone motion. The cheek injury belongs to the morning and station scenes only.
 
 ## Saves and replay
 
@@ -20,6 +24,7 @@ The three days of delivery earnings are applied when advancing to the next scene
 
 Run from the repository root with the browser dependencies installed.
 
+- `node tools/story-voice-check.mjs` decodes all 71 takes and checks cancellation during loading and playback.
 - `node tools/story-save-check.mjs` checks legacy migration, reloads and replay.
 - `node tools/story-stage-check.mjs` steps a local browser with skipped cinematics and positions the player at objective pins. It checks control transfers, payouts and garage access. Append a directory such as `/tmp/act1-review` to render the continuation and sample screenshots while stepping through it.
 - `node tools/story-playthrough.mjs /tmp/patna-live --seeded` uses keyboard input and saves screenshots throughout. Use `--after-chai` to load a previous completed intro or `--night` to load the last delivery. Add `--advance-lines` to press Enter during dialogue.

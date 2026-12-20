@@ -39,6 +39,7 @@ const CLIPS = {
   idle: 'idle', walk: 'walk2', stroll: 'walk', run: 'run', sprint: 'sprint', carry: 'carry', consume: 'eat',
   interact: 'interact', crouch: 'crouch', rail: 'rail', phone: 'phone', phoneTalk: 'phoneI', talk: 'talk',
   talkIdle: 'talkI', sitIdle: 'sitI', sitTalk: 'sitT', sitCar: 'sitC', sitGround: 'sitG', yes: 'yes',
+  jab: 'jab', cross: 'cross', recoil: 'recoil', fall: 'fall',
   foldArms: 'fold', ride: 'ride', wave: 'idle',
 };
 // what to play when a body lacks a clip (the women have no sprint; a failed pack leaves idle/walk/run)

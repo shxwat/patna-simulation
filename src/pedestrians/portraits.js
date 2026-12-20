@@ -36,6 +36,7 @@ const landmarks = {
 
 export function portraitShader(shader, profile, expression, acting) {
   if (acting) shader.uniforms.acting = {value:acting};
+  if (acting?.bruise) shader.uniforms.bruise = acting.bruise;
   const {map, rig, tile, sculpted} = profile;
   Object.assign(shader.uniforms, {
     portraits:{value:map}, landmarks:{value:rig}, tile:{value:tile},
@@ -56,6 +57,7 @@ export function portraitShader(shader, profile, expression, acting) {
     uniform vec4 landmarks, tile;
     uniform vec3 expression;
     ${acting ? 'uniform vec4 acting;' : ''}
+    ${acting?.bruise ? 'uniform float bruise;' : ''}
     uniform bool sculpted, spectacles;
   ` + shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
     vec3 mm = facePoint * 1000. - vec3(0.,landmarks.x,landmarks.z);
@@ -97,6 +99,12 @@ export function portraitShader(shader, profile, expression, acting) {
     paint = mix(paint,vec3(.046,.009,.009),smoothstep(.03,.24,acting.x)
       * (1.-smoothstep(.68,1.15,length(mouth))));
     ` : ''}
+    ${acting?.bruise ? `
+    vec2 cheek = vec2((p.x-.86)*1.48,(p.y-.30)*4.65);
+    float mark = 1.-smoothstep(.21,1.18,length(cheek));
+    float cut = 1.-smoothstep(.02,.12,length(vec2(p.x+.69,(p.y-.98+.18*(p.x+.69))*6.)));
+    paint *= vec3(1.)-bruise*(mark*vec3(.29,.68,.38)+cut*vec3(.34,.84,.77));
+    ` : ''}
     diffuseColor.rgb = mix(diffuseColor.rgb,paint,weight);
   `);
 }
@@ -108,7 +116,7 @@ function bind(material, profile, expression = new THREE.Vector3(), acting) {
     original.call(material,shader);
     portraitShader(shader,profile,expression,acting);
   };
-  material.customProgramCacheKey = () => acting ? 'portrait-story' : profile.sculpted ? 'portrait-skin' : 'portrait-base';
+  material.customProgramCacheKey = () => acting?.bruise ? 'portrait-injury' : acting ? 'portrait-story' : profile.sculpted ? 'portrait-skin' : 'portrait-base';
 }
 
 // The fitted sleeves compress against the upper arm during a raised-hand
@@ -159,5 +167,6 @@ export function animatePortrait(avatar) {
   avatar.gaze = new THREE.Vector3();
   avatar.eyeMaterial = mesh.material = mesh.material.clone();
   avatar.acting = new THREE.Vector4(0,0,0,0);
+  if (avatar.tpl.story && avatar.tpl.name === 'raghu') avatar.acting.bruise = {value:0};
   bind(mesh.material,avatar.tpl.portrait,avatar.gaze,avatar.acting);
 }

@@ -10,7 +10,7 @@
 //   autoStand      : Patna Junction prepaid auto bay on forecourt             (-1837.3, -315.9)
 //   autoRoute      : Real streets Junction -> Fraser Rd -> Bailey Rd -> Boring Canal -> Ashok Rajpath -> Ganga Path -> Digha
 //   village        : Isolated flat far-bank flashback site                    (5120.0, -5450.0)
-//   mamaHouse      : Quiet Digha residential plot off local lane              (3358.4, -4693.4)
+//   mamaHouse      : Quiet Digha residential plot off local lane              (3383.0, -4692.6)
 //   bulletRoute    : Real streets Digha house -> Ganga Path -> Marine Drive   (~1.1 km)
 //   chaiStall      : Marine Drive Digha promenade (s ~ 750)                   (3595.1, -4794.1)
 
@@ -171,8 +171,9 @@ export function storyPlaces(world) {
   // Keep the cart and entire field walk clear of the streamed Mohalla lanes.
   const village = pt(5120, -5450, 0.35, gY);
 
-  // Quiet Digha residential plot off a real lane (verified free of OSM/infill buildings)
-  const hx = 3358.37, hz = -4693.36, hyaw = 1.0319;
+  // Keep the full courtyard and street within the open plot north of the
+  // flyover retaining wall. The road drop and ride guide stay on the mapped lane.
+  const hx = 3382.96, hz = -4692.63, hyaw = 1.0319;
   const hc = Math.cos(hyaw), hs = Math.sin(hyaw);
   const hLocal = (lx, lz, ly = 0) => {
     const wx = hx + lx * hc + lz * hs;
@@ -185,7 +186,7 @@ export function storyPlaces(world) {
     stairsBottom: hLocal(5.3, 5.45, 0.06),
     stairsTop: hLocal(5.3, 0.85, 3.36),
     bulletPark: { ...hLocal(-3.0, 5.0, 0.08), yaw: hyaw + 0.45 },
-    autoDrop: pt(3369.0, -4682.0, Math.atan2(3358.37 - 3369.0, -4693.36 - -4682.0), gY),
+    autoDrop: pt(3369.0, -4682.0, Math.atan2(hx - 3369.0, hz - -4682.0), gY),
   };
 
   // Marine Drive chai stall at Digha promenade (s = 750)

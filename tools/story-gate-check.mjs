@@ -14,13 +14,18 @@ try {
   await page.waitForFunction(() => window.__game?.story?.current?.id === 'mamaArrival', null, {
     timeout: 120000,
   });
-  const blocked = [];
-  for (const t of [10, 14, 16, 18, 21, 25, 28, 31, 38, 45]) {
+  const blocked = [],
+    held = [];
+  for (const t of [
+    1, 2, 3, 4, 5, 7, 9, 11, 12, 13, 14, 15, 16, 17, 18, 20, 21, 22, 23, 23.5, 24, 24.5, 25, 26, 27, 30, 35, 40,
+    45,
+  ]) {
     await page.waitForFunction((t) => __game.story.clock >= t, t, { timeout: 60000 });
-    const row = await page.evaluate(async () => {
+    const row = await page.evaluate(async (t) => {
       const { story, camera, scene } = __game;
       const T = await import('three');
       const a = story.actors.get('raghu');
+      if (t <= 25 && story.actors.get('mamaji')?.group.visible) throw Error('Mamaji visible before his entrance');
       const target = a.body.bone('Head').getWorldPosition(new T.Vector3());
       target.y += 0.08;
       // Leave room for the top of the head below the cinematic bars.
@@ -37,6 +42,7 @@ try {
       });
       const hit = ray.intersectObjects(meshes, false)[0];
       return {
+        held: a.props.has('chaiCup') ? 'tea' : a.props.has('cigarette') ? 'smoke' : null,
         crown: crown.y,
         screen: target.clone().project(camera).toArray(),
         t: story.clock,
@@ -44,7 +50,8 @@ try {
         actor: target.toArray(),
         hit: hit && [hit.object.name, hit.object.parent?.name, hit.distance, hit.point.toArray()],
       };
-    });
+    }, t);
+    if (row.held && held.at(-1) !== row.held) held.push(row.held);
     console.log(t, JSON.stringify(row));
     await page.screenshot({ path: out + '/' + t + '-gate.jpg' });
     if (
@@ -54,6 +61,7 @@ try {
     )
       blocked.push(row);
   }
+  assert.deepEqual(held, ['tea', 'smoke']);
   assert.deepEqual(blocked, []);
   assert.deepEqual(errors, []);
 } finally {

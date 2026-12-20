@@ -1,4 +1,5 @@
-// Story audio for chapter 1. Every cue, ambience and music bed is synthesized here (no recordings,
+import { voiceIds } from './voices.js';
+// Story audio for Act 1. Every cue, ambience and music bed is synthesized here (no recordings,
 // nothing downloaded) except optional voice-over takes at assets/audio/story/<id>.ogg. Sounds are rendered
 // into plain sample arrays on first use (or ahead of time with preload) and only become AudioBuffers once
 // the game's Sound has an AudioContext, so the story can run silently and pick up when sound is turned on.
@@ -844,13 +845,13 @@ export function createStoryAudio(sound) {
     else if (!need && poll) { clearInterval(poll); poll = 0; }
   }
 
-  // Register IDs here when the corresponding recorded .ogg takes ship.
-  const recordedVoices = new Set();
+  // Keep only a few compressed lines for retries.
   function fetchVoice(id) {
-    if (!recordedVoices.has(id)) return Promise.resolve(null);
+    if (!voiceIds.has(id)) return Promise.resolve(null);
     if (!voiceData.has(id)) {
       const url = new URL('../../assets/audio/story/' + encodeURIComponent(id) + '.ogg', import.meta.url);
       // a missing take is the normal case (subtitles only); remember the 404 so it is asked once
+      if (voiceData.size >= 6) voiceData.delete(voiceData.keys().next().value);
       voiceData.set(id, fetch(url).then((r) => r.ok && !/text\/html/.test(r.headers.get('content-type') || '') ? r.arrayBuffer() : null).catch(() => null));
     }
     return voiceData.get(id);
@@ -901,18 +902,31 @@ export function createStoryAudio(sound) {
       sync(2);
     },
     // plays assets/audio/story/<id>.ogg when it exists and resolves when it ends; otherwise resolves at once
-    async voice(id) {
-      if (!id || disposed) return;
-      const data = await fetchVoice(id);
-      if (!data || !bind() || !audible()) return;
+    async voice(id, signal, started) {
+      if (!id || disposed || signal?.aborted || !bind() || !audible()) return;
+      const context = ctx;
       let b = decoded.get(id);
-      if (!b) { try { b = await ctx.decodeAudioData(data.slice(0)); } catch { voiceData.set(id, Promise.resolve(null)); return; } decoded.set(id, b); }
+      if (!b) {
+        const data = await fetchVoice(id);
+        if (!data || signal?.aborted || disposed || context !== ctx) return;
+        try { b = await context.decodeAudioData(data.slice(0)); } catch { return; }
+        if (signal?.aborted || disposed || context !== ctx) return;
+        if (decoded.size >= 3) decoded.delete(decoded.keys().next().value);
+        decoded.set(id, b);
+      }
       if (!audible()) return;
       await new Promise((resolve) => {
-        const src = ctx.createBufferSource(); src.buffer = b; src.connect(vox);
+        const src = context.createBufferSource(); src.buffer = b; src.connect(vox);
+        const stop = () => src.stop();
+        signal?.addEventListener('abort', stop, { once: true });
         const v = { src, resolve };
-        src.onended = () => { voices.delete(v); src.disconnect(); duck(); resolve(); };
-        voices.add(v); duck(); src.start();
+        src.onended = () => {
+          signal?.removeEventListener('abort', stop);
+          voices.delete(v); src.disconnect(); duck(); resolve();
+        };
+        const at = context.currentTime;
+        voices.add(v); duck(); src.start(at);
+        started?.({ context, at, pcm: b.getChannelData(0), rate: b.sampleRate });
       });
     },
     prefetchVoice(id) { if (id) fetchVoice(id); },

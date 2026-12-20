@@ -6,6 +6,7 @@
 // falls back to crowd avatars, plain DOM subtitles and silence so a missing piece never stops a chapter.
 import * as THREE from 'three';
 import { Actor, StorySkip, StoryVehicle, resolvePoint, spawnActor } from './actors.js';
+import { voiceFor } from './voices.js';
 import { carryLuggage } from './luggage.js';
 import { GRADES, createDirector } from './cutscene.js';
 
@@ -375,7 +376,10 @@ export function createStory(game) {
   function makeCtx(def, own) {
     const bound = (p) => story.task((resolve) => Promise.resolve(p).then(resolve, (error) => { console.warn('[story]', error); resolve(); }));
     const ctx = {
-      cleanup(fn) { own.cleanup = fn; },
+      cleanup(fn) {
+        const earlier = own.cleanup;
+        own.cleanup = () => { try { fn(); } finally { earlier?.(); } };
+      },
       get set() { return set; }, get places() { return places; }, get ui() { return ui; }, get audio() { return audio; },
       get clock() { return clock; }, get instant() { return own.instant; }, get skipped() { return own.dead; },
       world, game, camera, story, actors, vehicles, scene: def, reducedMotion,
@@ -392,14 +396,25 @@ export function createStory(game) {
         const line = typeof who === 'object' ? { ...who } : { who, text, ...opts };
         if (own.instant) return Promise.resolve();
         const words = String(line.text ?? '');
+        const take = voiceFor(line.who, words);
         const duration = line.duration ?? THREE.MathUtils.clamp(1.4 + words.length * .06, 2.2, 7.5);
         const name = line.name ?? NAMES[line.who] ?? line.who ?? '';
-        const shown = ui.say({ who: name, id: line.who, text: words, kind: line.kind ?? 'say', duration, voice: line.voice });
-        const voiced = line.voice ? audio.voice(line.voice) : null;
+        const voiced = take && game.sound?.on && !game.sound.paused;
+        const hold = voiced ? Math.max(take.seconds + .38, duration * .75) : duration;
+        const shown = ui.say({ who: name, id: line.who, text: words, kind: line.kind ?? 'say', duration: hold, voice: voiced });
         const speaker = actors.get(line.who)?.body;
         const finish = line.kind !== 'think' && line.kind !== 'offscreen'
-          ? speaker?.speak?.(words, duration, line.kind) : null;
-        return bound(Promise.all([shown, voiced])).finally(() => finish?.());
+          ? speaker?.speak?.(words, voiced ? take.seconds : duration, line.kind) : null;
+        const stop = new AbortController();
+        // The subtitle owns progression, even when the network or audio decoder stalls.
+        if (voiced) {
+          const performance = speaker?.line;
+          audio.voice(take.id, stop.signal, (track) => {
+            if (performance) performance.track = track;
+          }).catch(() => {});
+          audio.prefetchVoice?.(take.next);
+        }
+        return bound(shown).finally(() => { stop.abort(); finish?.(); });
       },
       fade(to = 'black', seconds = .8) { return bound(ui.fade(to, own.instant ? 0 : seconds)); },
       grade(name) { setGrade(name); },

@@ -334,3 +334,7 @@ node tools/osm/map-footprints.mjs --map-only
 python3 tools/osm/frontage-mask.py
 python3 tools/osm/city-coverage.py "$EASTERN_PBF" docs/patna-tiles.csv > docs/patna-coverage.csv
 ```
+
+## Naya Shehar dialogue
+
+Act 1 includes 71 Hindi dialogue clips in `assets/audio/story/`. They were synthesized offline using [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apache 2.0) with the [ONNX release](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX) and Hindi voices hm_omega, hm_psi and hf_beta. The game streams Opus clips on demand. No model or inference service is required for playback.

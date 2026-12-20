@@ -51,7 +51,7 @@ export async function buildChaiStall(game, place = {}) {
   const boardTex = own.tex(canvasTex(256, 96, (g) => {
     g.fillStyle = '#1b4738'; g.fillRect(0, 0, 256, 96);
     g.strokeStyle = '#ffd27a'; g.lineWidth = 4; g.strokeRect(4, 4, 248, 88);
-    g.fillStyle = '#ffd27a'; g.font = `bold 28px ${DEVA}`; g.textAlign = 'center'; g.fillText('गंगा कुल्हड़ चाय', 128, 42);
+    g.fillStyle = '#ffd27a'; g.font = `bold 28px ${DEVA}`; g.textAlign = 'center'; g.fillText(place.roadside ? 'दीघा चाय भंडार' : 'गंगा कुल्हड़ चाय', 128, 42);
     g.fillStyle = '#fff'; g.font = `bold 15px ${LATIN}`; g.fillText('KULHAD CHAI  •  ₹10', 128, 72);
   }));
   B.add(own.std({ map: boardTex, roughness: 0.65 }), box(1.36, 0.46, 0.03, 0, 0.48, 0.41));
@@ -67,11 +67,13 @@ export async function buildChaiStall(game, place = {}) {
     B.add(plasticBlue, cyl(0.17, 0.17, 0.04, 10, sx, 0.43, sz));
     for (const dx of [-0.1, 0.1]) for (const dz of [-0.1, 0.1]) B.add(plasticBlue, cyl(0.02, 0.015, 0.42, 6, sx + dx, 0.21, sz + dz));
   };
-  addStool(-0.55, 1.35);
-  addStool(0.55, 1.35);
-  addStool(1.25, 0.95);
-  B.add(plasticBlue, metreUV(box(0.6, 0.04, 0.6, 0, 0.56, 1.45), 1));
-  for (const dx of [-0.24, 0.24]) for (const dz of [-0.24, 0.24]) B.add(plasticBlue, cyl(0.025, 0.02, 0.55, 6, dx, 0.27, 1.45 + dz));
+  if (!place.roadside) {
+    addStool(-0.55, 1.35);
+    addStool(0.55, 1.35);
+    addStool(1.25, 0.95);
+    B.add(plasticBlue, metreUV(box(0.6, 0.04, 0.6, 0, 0.56, 1.45), 1));
+    for (const dx of [-0.24, 0.24]) for (const dz of [-0.24, 0.24]) B.add(plasticBlue, cyl(0.025, 0.02, 0.55, 6, dx, 0.27, 1.45 + dz));
+  }
 
   B.build(group, own, { name: 'chai stall' });
 

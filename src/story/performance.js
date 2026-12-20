@@ -1,4 +1,4 @@
-// No recorded takes ship with Chapter 1. Pace mouth shapes from the subtitle,
+// Use the decoded voice envelope when present. Otherwise pace shapes from the subtitle,
 // leaving room for closures, breath and punctuation. Never animate inner thoughts.
 import { MathUtils } from 'three';
 const { damp, smoothstep } = MathUtils;
@@ -11,12 +11,23 @@ export function speak(body, words, duration, kind) {
 
 export function perform(body, dt) {
   const { line, bones: b, avatar, time, weights: w } = body;
-  const elapsed = line ? time - line.start : 0;
+  const track = line?.track;
+  const elapsed = track ? track.context.currentTime - track.at : line ? time - line.start : 0;
   const phase = line ? elapsed / line.duration : 1;
   const pos = line ? phase * line.words.length : 0;
   const c = line?.words[Math.floor(pos)] || ' ';
   const sound = /[a-z]/.test(c);
-  const open = !sound || /[bmp]/.test(c) ? 0 : /a/.test(c) ? 0.9 : /[eiou]/.test(c) ? 0.62 : 0.26;
+  let open = !sound || /[bmp]/.test(c) ? 0 : /a/.test(c) ? 0.9 : /[eiou]/.test(c) ? 0.62 : 0.26;
+  if (track) {
+    // Sample the next 32 ms without allocating an analyser or per-frame buffers.
+    const start = Math.max(0, Math.floor(elapsed * track.rate));
+    let energy = 0;
+    for (let i = 0; i < 32; ++i) {
+      const sample = track.pcm[start + Math.round(i * track.rate / 1000)] || 0;
+      energy += sample * sample;
+    }
+    open = Math.min(1, Math.sqrt(energy / 32) * 8) * (.6 + .4 * open);
+  }
   const beat = phase < 1 ? smoothstep(elapsed, 0, 0.35) * (1 - smoothstep(phase, 0.76, 1)) : 0;
   const emphasis = beat * (0.65 + 0.35 * Math.sin(elapsed * 5.2));
   const shock = w.shock;

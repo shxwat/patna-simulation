@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { encounterCar } from './encounter-car.js';
+import { roadsideAction } from './roadside-action.js';
 import { earnings } from './progress.js';
 import {
   scene,
@@ -53,7 +55,7 @@ async function lastOrder(ctx) {
     from: 'Zomato',
     text: 'Aaj ki kamai · ₹' + earnings.lastOrder.amount,
   });
-  r.play('phone');
+  r.play('idle');
   r.pose('warm', 0.8);
   ctx.cue('phoneChime');
   await ctx.parallel(
@@ -104,7 +106,7 @@ function roadside(ctx, armed) {
   const r = person(ctx, 'raghu', park);
   r.seat(bike, 'driver');
   r.attach('helmet');
-  const car = ctx.vehicle('Swift', river(ctx, at - (armed ? 18 : 29), 1.62), { paint: 0x54606d });
+  const car = encounterCar(ctx, river(ctx, at - (armed ? 18 : 29), 1.62));
   const men = group.map((id, i) => {
     const actor = person(ctx, id, car);
     if (car.seats[['driver', 'passenger', 'rearRight', 'rearLeft'][i]])
@@ -154,7 +156,7 @@ async function approach(ctx, cast, armed) {
       const at = offset(car, side * 1.94, i < 2 ? -0.15 : -1.25);
       a.unseat(at);
       a.show(true).place(at);
-      if (armed) equipment(ctx, a, i === 3);
+      if (armed && i >= 2) equipment(ctx, a, i === 3);
       await a.moveTo([offset(car, side * 2, -2.9), offset(park, ...targets[i])], {
         speed: armed ? 2.65 : 1.52,
         face: r,
@@ -213,43 +215,35 @@ async function assault(ctx) {
   face(r, men[0]);
   r.pose('shock', 0.85);
   await shot(ctx, offset(park, 1.74, -1, 1.4), men[3], 0.9);
-  await ctx.parallel(
-    men[0].moveTo(offset(park, -1.3, 0.65), { face: r }),
-    men[0].play('interact'),
-    shot(ctx, offset(park, -3.15, 0.4, 1.25), r, 0.65)
-  );
-  // Cut away on impact. Keep the camera down with the fallen belongings until the patrol arrives.
-  ctx.cue('impact');
-  await ctx.fade('black', 0.12);
-  drop(r, 'helmet');
-  r.play('crouch');
-  for (const [key, x, h] of [
-    ['helmet', -1.65, 0.106],
-    ['phone', -2.18, 0.012],
-  ]) {
-    const prop = ctx.prop(key),
-      p = offset(park, x, -0.33, h);
-    prop.position.set(p.x, p.y, p.z);
-    prop.rotation.x = 1.57;
-    ctx.stage.add(prop);
-    ctx.owned.track(prop);
-  }
-  ctx.cue('impact', { gain: 0.63 });
-  await into(ctx, offset(park, -2.65, -1.35, 0.19), offset(park, -1.72, -0.35, 0.1), 1.8, 45);
+  await roadsideAction(ctx, cast);
+  for (const d of car.pv.doors.values()) d.request(ctx, true);
   ctx.cue('patrolPass');
   const jeep = vehicle(ctx, 'Bolero', 'patrol', river(ctx, cast.at - 47, -1.8), 0xe3e6e6, true);
   await ctx.parallel(
     jeep.drive(path(ctx, cast.at - 40, cast.at - 4, -1.8), { speed: 15, accel: 6, follow: false }),
     shot(ctx, offset(park, 0.9, 3, 1.5), jeep, 2),
     ...men.map(async (a, i) => {
-      await a.moveTo(offset(car, i % 2 ? 1.74 : -1.74, i < 2 ? 0 : -1.1), { run: true });
-      a.hide();
+      const side = i % 2 ? 1 : -1;
+      await a.moveTo([offset(car, side * 1.8, -3), offset(car, side * 1.74, i < 2 ? 0 : -1.1)], { run: true });
+      for (const key of [...a.props.keys()]) drop(a, key);
+      a.seat(car, ['driver', 'passenger', 'rearRight', 'rearLeft'][i]);
     })
   );
+  for (const d of car.pv.doors.values()) d.request(ctx, false);
+  await ctx.wait(0.38);
   await ctx.parallel(
     car.drive(path(ctx, cast.at + 15, cast.at + 47, 1.62), { speed: 17, accel: 5, follow: false, stop: false }),
     shot(ctx, offset(park, 1.46, -3, 1.6), car, 3, 32)
   );
+}
+// This material belongs only to Raghu. Restore it even when skipping a scene.
+function afterInjury(ctx, actor) {
+  const expression = actor.body.avatar?.acting;
+  if (!expression?.bruise) return;
+  expression.bruise.value = 1;
+  ctx.cleanup(() => {
+    expression.bruise.value = 0;
+  });
 }
 async function morning(ctx) {
   const s = ctx.set.anchors;
@@ -262,26 +256,70 @@ async function morning(ctx) {
   for (const side of [-1, 1]) block(ctx, bench, 0x392c22, 0.11, 0.35, 0.45, side * 0.87, 0.175, 0);
   const r = person(ctx, 'raghu', s.hugSpot);
   r.seat(ctx.stage, { ...offset(s.hugSpot, 0, 0, 0.54), yaw: s.hugSpot.yaw + Math.PI });
+  afterInjury(ctx, r);
   r.pose('frown', 0.8).pose('lookDown', 0.7);
   const m = person(ctx, 'mamaji', s.mamaStart, 'carry');
-  m.attach('chaiCup').userData.setSteam?.(false);
+  const cup = m.attach('chaiCup');
+  cup.userData.setSteam(false);
+  // Same grip diameter as the kulhad, but a steel water tumbler.
+  const [steel, water] = cup.children;
+  steel.material.map?.dispose();
+  steel.material.map = null;
+  steel.material.color.setHex(0xd3d6db);
+  steel.material.metalness = 0.82;
+  steel.material.roughness = 0.26;
+  water.material.color.setHex(0x89a9c1);
+  // A steel thali with roti and a katori beside him.
+  function dish(x, z, y, top, bottom, h, color) {
+    const item = new THREE.Mesh(
+      ctx.owned.geo(new THREE.CylinderGeometry(top, bottom, h, 32)),
+      ctx.owned.std({ color, roughness: color === 0xc2c6ca ? 0.29 : 0.86 })
+    );
+    item.position.set(x, y, z);
+    bench.add(item);
+  }
+  dish(0.6, 0, 0.454, 0.184, 0.144, 0.036, 0xc2c6ca);
+  for (let i = 0; i < 3; i++) dish(0.55, 0.025, 0.476 + i * 0.006, 0.095, 0.096, 0.006, 0xd69752);
+  dish(0.69, -0.04, 0.508, 0.052, 0.041, 0.07, 0xc2c6ca);
+  dish(0.69, -0.04, 0.544, 0.048, 0.048, 0.003, 0xde9129);
   const courtyard = offset(s.hugSpot, 2.65, -0.58, 1.26);
   const pair = offset(s.hugSpot, 0, -0.54, 1.18);
   lamp(ctx, offset(s.hugSpot, 0.9, -0.6, 2.55), 6);
   await ctx.parallel(
     into(ctx, courtyard, pair, 3.1, 25),
     ctx.title({ kicker: 'AGLI SUBAH · 9:00 AM', text: 'Digha', duration: 2.7 }),
-    m.moveTo(offset(s.hugSpot, 0, -1.08), { face: r })
+    m.moveTo(offset(s.hugSpot, 0.16, -0.91), { face: r, then: 'idle' })
   );
   r.lookAt(m);
   await ctx.say('mamaji', 'Uth gaya? Le, pehle paani pee.');
-  m.play('interact');
-  await ctx.wait(0.88);
-  drop(m, 'chaiCup');
-  r.attach('chaiCup').userData.setSteam?.(false);
-  r.body.sip?.(0.25);
-  await ctx.wait(2);
-  drop(r, 'chaiCup');
+  const transfer = (cup.userData.transfer = {
+    at: new THREE.Vector3().copy(offset(s.hugSpot, 0.09, -0.47, 1.01)),
+    weight: 0,
+  });
+  const give = ctx.clock;
+  r.pose('lookDown', 0.12);
+  ctx.afterPose = () => {
+    transfer.weight = THREE.MathUtils.smoothstep(ctx.clock - give, 0, 0.65);
+  };
+  await ctx.wait(0.72);
+  m.detach('chaiCup');
+  cup.name = 'chaiCup';
+  r.attach(cup);
+  const take = ctx.clock;
+  ctx.afterPose = () => {
+    transfer.weight = 1 - THREE.MathUtils.smoothstep(ctx.clock - take, 0, 0.65);
+  };
+  r.body.sip?.(0.76);
+  await shot(ctx, offset(s.hugSpot, 1.17, -0.77, 1.18), offset(s.hugSpot, 0, -0.08, 1.14), 3.72, 41);
+  ctx.afterPose = null;
+  // Cut to Mamaji while the tumbler is put down. Keep it in subsequent angles.
+  await shot(ctx, offset(s.hugSpot, 1.12, 0.2, 1.4), m, 0.48, 40);
+  r.detach('chaiCup');
+  bench.add(cup);
+  cup.position.set(-0.45, 0.467, 0);
+  cup.rotation.set(0, 0, 0);
+  ctx.cleanup(() => cup.userData.dispose());
+  await m.moveTo(offset(s.hugSpot, 0, -1.28), { face: r, keepFacing: true, speed: 0.79 });
   r.unseat({ ...offset(s.hugSpot, 0, -0.35), yaw: s.hugSpot.yaw + Math.PI });
   await shot(ctx, offset(s.hugSpot, 1.66, -1.24, 1.5), offset(s.hugSpot, 0, 0, 1.4), 0.8, 38);
   await ctx.say('mamaji', 'Beta, hua kya tha kal raat? Ye chot kaise lagi?');
@@ -359,6 +397,7 @@ async function thana(ctx) {
   officer.seat(ctx.stage, at(0, -0.92, 0.56));
   const r = person(ctx, 'raghu', at(0.62, 3.69)),
     m = person(ctx, 'mamaji', at(-0.62, 3.44));
+  afterInjury(ctx, r);
   r.pose('frown', 0.74).pose('lookDown', 0.5);
   await ctx.parallel(
     into(ctx, at(2.85, 2.8, 1.72), at(0, 0.35, 1.32), 3.2, 29),

@@ -2,6 +2,7 @@
 // Plaster + exposed-brick facade, compound wall with an open iron gate, paver courtyard, flat roof
 // with parapet & water tank, and an outside staircase climbing to the first-floor balcony/door.
 // Exposes heightAt(x, z, y) so actors climb the outside steps cleanly, plus all contract anchors.
+import { buildChaiStall } from './chai-stall.js';
 import * as THREE from 'three';
 import {
   Owned, Batch, box, cyl, rod, metreUV, canvasTex, groundFn, Frame, footprintHeight, LATIN, DEVA,
@@ -47,7 +48,8 @@ export async function buildMamaHouse(game, place = {}) {
   const skirt = Math.max(0.4, cy - foot.lo + 0.35);
   B.add(conc, metreUV(box(14.8, skirt, 14.8, 0, -skirt / 2 + 0.05, 0.5), 0.5));
   B.add(pavers, metreUV(box(14.4, 0.06, 6.4, 0, 0.05, 4.6), 0.6));     // yard
-  B.add(pavers, metreUV(box(3.4, 0.06, 3.0, 0, 0.03, 9.0), 0.6));      // driveway apron to lane
+  // Level forecourt for the arrival, bags, auto and tea stall.
+  B.add(pavers, metreUV(box(14.4, 0.14, 4.3, 0, -0.03, 9.95), 0.6));
   B.add(conc, metreUV(box(9.8, 0.18, 8.2, -0.5, 0.08, -2.5), 0.5));    // house plinth
   B.add(conc, metreUV(box(6.0, 0.16, 1.5, -0.5, 0.08, 2.2), 0.5));     // front veranda
 
@@ -178,6 +180,7 @@ export async function buildMamaHouse(game, place = {}) {
   const mk = (lx, ly, lz, lyaw = 0) => ({ x: f.wx(lx, lz), y: cy + ly, z: f.wz(lx, lz), yaw: yaw + lyaw });
   const anchors = {
     autoDrop: mk(0.2, 0.04, 10.8, PI / 2),
+    tapri: mk(5.15, .04, 8.95, -PI/2),
     cigaretteSpot: mk(2.1, 0.05, 8.9, PI + 0.4),
     gate: mk(0.0, 0.08, 7.6, PI),
     gateInside: mk(0.0, 0.08, 6.1, 0),
@@ -196,12 +199,18 @@ export async function buildMamaHouse(game, place = {}) {
     camHug: mk(2.4, 1.48, 5.9, -0.7),
   };
 
+  let stall;
   game?.scene?.add(group);
   return {
     group, anchors, heightAt,
     frame: () => ({ x: cx, y: cy, z: cz, yaw }),
-    update() {},
+    async openTapri() {
+      stall ??= await buildChaiStall(game, { counter: anchors.tapri, roadside: true });
+      return stall.anchors;
+    },
+    update(dt, t) { stall?.update(dt, t); },
     dispose() {
+      stall?.dispose();
       group.removeFromParent();
       own.track(group);
       own.dispose();

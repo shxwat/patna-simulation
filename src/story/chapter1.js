@@ -28,7 +28,7 @@ export default {
     {
       id: 'train',
       set: 'trainCoach',
-      hour: 7.05,
+      hour: 7 + 5 / 60,
       weather: 'clear',
       grade: 'dawn',
       cast: ['raghu'],
@@ -92,7 +92,7 @@ export default {
     {
       id: 'notification',
       set: 'trainCoach',
-      hour: 7.12,
+      hour: 7 + 12 / 60,
       weather: 'clear',
       grade: 'dawn',
       cast: ['raghu'],
@@ -146,7 +146,7 @@ export default {
     {
       id: 'smile',
       set: 'trainCoach',
-      hour: 7.15,
+      hour: 7 + 13 / 60,
       weather: 'clear',
       grade: 'dawn',
       cast: ['raghu'],
@@ -617,7 +617,7 @@ export default {
     },
 
     // -------------------------------------------------------------------------
-    // Scene 8 — Mama ji's House (Digha): cigarette, stairs, shout, side reveal, feet-touch, hug
+    // Scene 8 — Mama ji's House (Digha): tapri, chai, cigarette, courtyard greeting, feet-touch, hug
     // -------------------------------------------------------------------------
     {
       id: 'mamaArrival',
@@ -625,26 +625,32 @@ export default {
       hour: 8.2,
       weather: 'clear',
       grade: 'day',
-      cast: ['raghu', 'mamaji'],
+      cast: ['raghu', 'mamaji', 'hawker'],
       skippable: true,
-      setup(ctx) {
+      async setup(ctx) {
         const p = ctx.places;
         const s = ctx.set?.anchors;
         ctx.prefetch([p.mamaHouse]);
         // Park Mama ji's black Bullet in the yard
         ctx.vehicle('Bullet', s?.bulletPark ?? p.mamaHouse.bulletPark, { paint: 0x161618 });
-        const auto = ctx.vehicle('Auto', s?.autoDrop ?? p.mamaHouse.autoDrop);
+        // Stop on the stall side of the diagonal concrete pier. The mapped
+        // drop-off remains the guide anchor for the later Bullet ride.
+        const drop = offsetFrom(s.gate, -2.75, -.04, -3.86);
+        const auto = ctx.vehicle('Auto', { x: drop[0], y: drop[1], z: drop[2], yaw: s.autoDrop.yaw });
         ctx.actor('autoDriver').seat(auto, 'driver', { clip: 'sitIdle' });
         const raghu = ctx.actor('raghu', offsetFrom(auto, 1.15, 0, 0));
         raghu.face(s?.gate ?? p.mamaHouse.gate).catch(handleSceneCancellation);
         mountLuggage(raghu);
         const mamaji = ctx.actor('mamaji', s?.mamaStart ?? p.mamaHouse);
         mamaji.hide();
+        const stall = await ctx.set.openTapri();
+        ctx.actor('hawker', stall.hawker).play('idle');
       },
       async run(ctx) {
         const s = ctx.set.anchors;
         const raghu = ctx.actor('raghu');
-        const mamaji = ctx.actor('mamaji');
+        // actor() also unhides the body. He answers from inside first.
+        const mamaji = ctx.actors.get('mamaji');
         const auto = ctx.vehicle('Auto');
 
         ctx.ambience('house', true, { gain: 0.65, fade: 0.8 });
@@ -652,7 +658,7 @@ export default {
 
         // Raghu pays fare & auto leaves
         await ctx.shot({
-          pose: [offsetFrom(s.gate, -.66, 1.36, .84)],
+          pose: [offsetFrom(s.gate, -4.35, 1.62, -.65)],
           look: raghu,
           aim: [0, 1.05, 0],
           lens: 24,
@@ -660,14 +666,14 @@ export default {
           blend: 0,
         });
         await raghu.play('interact', { loop: false, hold: 0.6, then: 'idle' });
-        const autoLeave = auto.drive([offsetFrom(s.autoDrop, 0, 0, 28)], { speed: 7, stop: false, follow: false }).catch(handleSceneCancellation);
+        const autoLeave = auto.drive([offsetFrom(auto, 0, 0, 28)], { speed: 7, stop: false, follow: false }).catch(handleSceneCancellation);
 
-        // Steps aside, lights a cigarette, takes a puff
+        // Set the bags down beside the gate before walking over to the tea cart.
         await ctx.parallel(
           raghu.moveTo(s.cigaretteSpot, { speed: 1.25, face: s.gate }),
           ctx.shot({
-            pose: [offsetFrom(s.gate, .64, 1.35, -2.48)],
-            look: [offsetFrom(s.cigaretteSpot, 0, .87, 0)],
+            pose: [offsetFrom(s.gate, -4.83, 1.58, -3.59)],
+            look: raghu, aim: [0, 1.2, 0],
             lens: 23,
             duration: 2.5,
             blend: .4,
@@ -694,6 +700,36 @@ export default {
           ctx.scene.bags.push(bag);
         }
         await ctx.wait(.5);
+        const vendor = ctx.actor('hawker');
+        const counter = s.tapri;
+        const stop = offsetFrom(counter, 0, 0, 1.02);
+        await ctx.parallel(
+          raghu.moveTo(stop, { speed: 1.12, clip: 'stroll', face: vendor }),
+          ctx.shot({
+            pose: [offsetFrom(counter, 2.6, 1.61, 2.4)],
+            look: [offsetFrom(counter, 0, 1.16, .68)],
+            lens: 31, duration: 2.2, blend: 0,
+          }),
+        );
+        await raghu.face(vendor);
+        vendor.lookAt(raghu);
+        ctx.cue('chaiPour', { gain: .78 });
+        await vendor.play('interact', { loop: false, hold: .45, then: 'idle' });
+        raghu.play('idle');
+        raghu.attach('chaiCup', 'RightHand');
+        raghu.body.sip?.(.36);
+        await ctx.shot({
+          pose: [offsetFrom(counter, 1.88, 1.59, -.1)],
+          look: raghu, aim: [0, 1.46, 0], lens: 43, duration: 3.65, blend: 0,
+        });
+        raghu.detach('chaiCup')?.userData.dispose?.();
+        vendor.lookAt(null);
+        await ctx.parallel(
+          raghu.moveTo(offsetFrom(counter, .62, 0, 1.6), { speed: .85, face: s.gate }),
+          ctx.shot({ pose: [offsetFrom(counter, 2.55, 1.46, 3.12)],
+            look: raghu, aim: [0, 1.39, 0], lens: 26, duration: 1.25, blend: 0 }),
+        );
+        await raghu.face(s.gate);
         const cig = raghu.attach('cigarette', 'RightHand');
         cig.userData.setEmber(0);
         await ctx.wait(.85);
@@ -702,28 +738,37 @@ export default {
         cig.userData.setEmber(1);
         ctx.cue('puff', { gain: 0.85 });
         await ctx.shot({
-          pose: [offsetFrom(s.cigaretteSpot, 1.4, 1.52, 1.8)],
+          pose: [offsetFrom(counter, 1.95, 1.55, 3.1)],
           look: raghu,
           aim: [0, 1.54, 0],
-          lens: 52,
+          lens: 48,
           dof: 1.2,
           duration: 2.0,
-          blend: 0.3,
+          blend: 0,
         });
         raghu.detach(cig)?.userData.dispose?.();
         await ctx.say('raghu', 'Bas Mama, aa gaya aapka chahita bhanja.', { voice: 'ch1_s8_raghu_01' });
 
+        // Stay on the street until he is aligned with the gate. Use the gap
+        // between the luggage and the house wall, then cut inside the courtyard.
+        await ctx.parallel(
+          raghu.moveTo([offsetFrom(s.gate, -2.78, 0, -.59), offsetFrom(s.gate, -1.22, 0, -.61), offsetFrom(s.gate, -.56, 0, -.33)],
+            { speed: 1.25, clip: 'walk', face: s.gate }),
+          ctx.shot({ pose: [offsetFrom(s.gate, -1.54, 1.67, -4.39)],
+            look: raghu, aim: [0, 1.28, 0], lens: 26, duration: 2.95, blend: 0 }),
+        );
         // Call from the courtyard. Mama answers from the ground-floor doorway.
         ctx.cue('hum', { gain: 0.78 });
         await ctx.parallel(
           ctx.shot({
             // Stay on the gate side of the streamed concrete pier, looking
             // through the opening as Raghu crosses into the courtyard.
-            pose: [offsetFrom(s.gateInside, 1.18, 1.51, -1.58)],
+            pose: [offsetFrom(s.gateInside, .45, 1.51, -1.88)],
             look: raghu,
             aim: [0, 1.47, 0],
             lens: 28,
-            duration: 5.0,
+            duration: 3.2,
+            blend: 0,
           }),
           (async () => {
             await raghu.moveTo([s.gate, s.gateInside], { speed: 1.25, clip: 'walk', face: s.mamaDoor });
@@ -834,19 +879,22 @@ export default {
         raghu.pose('pranam', 0); raghu.pose('hug', 0);
         mamaji.pose('hug', 0);
         mamaji.pose('warm', 0); raghu.pose('warm', 0);
-        raghu.detach('cigarette'); raghu.detach('suitcase'); raghu.detach('duffel');
+        ctx.actors.get('hawker')?.hide();
+        raghu.detach('chaiCup')?.userData.dispose?.();
+        raghu.detach('cigarette')?.userData.dispose?.();
+        raghu.detach('suitcase'); raghu.detach('duffel');
         ctx.actors?.get?.('autoDriver')?.hide?.();
         if (ctx.vehicles?.has?.('Auto')) ctx.vehicle('Auto').pv.group.visible = false;
       },
     },
 
     // -------------------------------------------------------------------------
-    // Scene 9 — 8:00 AM Bullet Ride (playable with Mama ji on the pillion)
+    // Scene 9 — 8:20 AM Bullet Ride (playable with Mama ji on the pillion)
     // -------------------------------------------------------------------------
     {
       id: 'bulletRide',
       set: 'mamaHouse',
-      hour: 8.0,
+      hour: 8 + 20 / 60,
       weather: 'clear',
       grade: 'day',
       cast: ['raghu', 'mamaji'],
@@ -928,7 +976,7 @@ export default {
     {
       id: 'chaiEnding',
       set: 'chaiStall',
-      hour: 8.2,
+      hour: 8.5,
       weather: 'clear',
       grade: 'day',
       cast: ['raghu', 'mamaji', 'hawker'],

@@ -283,7 +283,7 @@ function shift(id, hour, start, end, label) {
 }
 
 export const continuation = [
-  scene('convoy', 8.22, [...family, 'hawker'], convoy, { set: 'chaiStall' }),
+  scene('convoy', 8.55, [...family, 'hawker'], convoy, { set: 'chaiStall' }),
   scene('twoWeeks', 10, family, twoWeeks, { set: 'mamaHouse' }),
   scene('mandir', 17, family.concat('customer', 'hawker'), mandir),
   shift('firstShift', 10, 28, 245, 'Digha · Nashta Ghar'),

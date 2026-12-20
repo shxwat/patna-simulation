@@ -126,7 +126,7 @@ function suitcase() {
     rods.push(new THREE.CylinderGeometry(0.009, 0.009, handle + 0.06, 8).translate(s * 0.11, -(handle + 0.06) / 2, -D / 2 + 0.025));
     trim.push(new THREE.BoxGeometry(0.035, 0.03, 0.03).translate(s * 0.11, y0 + 0.06 + H + 0.012, -D / 2 + 0.025));
   }
-  trim.push(rbox(0.26, 0.032, 0.03, 0.012).translate(0, 0.0, -D / 2 + 0.025));
+  trim.push(rbox(0.26, 0.021, 0.021, 0.010).translate(0, 0.0, -D / 2 + 0.025));
   const grp = assemble('suitcase', [[shell, body], [black, trim], [alu, rods]],
     { bone: 'RightHand', position: [0, 0.075, 0.03], rotation: [PI, 0, 0] },
     { mounts: {
@@ -287,7 +287,8 @@ function paanipuriPlate() {
   const puris = [];
   const spots = [[.027, .026], [.027,-.026], [-.022,.034], [-.022,-.032]];
   for (const [x,z] of spots) puris.push(new THREE.SphereGeometry(.023,16,12).scale(1,.9,1).translate(x,.016,z));
-  const plate = assemble('paanipuriPlate', [[leaf, [dona]], [puri, puris]], { bone: 'LeftHand' });
+  const base = new THREE.CylinderGeometry(.032, .025, .005, 24).translate(0, -.013, 0);
+  const plate = assemble('paanipuriPlate', [[leaf, [dona, base]], [puri, puris]], { bone: 'LeftHand' });
   const shell = new THREE.SphereGeometry(.024,20,14,0,PI*2,.48,PI-.48);
   const filling = new THREE.CircleGeometry(.011,16).rotateX(-PI/2).translate(0,.020,0);
   const bite = assemble('filled', [[puri,[shell]],[pani,[filling]]], {});

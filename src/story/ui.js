@@ -93,7 +93,7 @@ export function createStoryUI() {
     if (!line.done) arm(line); else finishLine(line);
     return true;
   }
-  function say({ who = '', text = '', kind = 'say', duration } = {}) {
+  function say({ who = '', text = '', kind = 'say', duration, voice } = {}) {
     if (line) finishLine(line);
     const node = el('div', 'st-line'), chip = el('b', 'st-who'), textEl = el('span', 'st-text'), next = el('i', 'st-next', touch() ? 'tap' : '');
     node.dataset.kind = kind; node.dataset.tone = tone(who);
@@ -111,7 +111,7 @@ export function createStoryUI() {
     line = current; root.setAttribute('data-line', '');
     node.addEventListener('click', (e) => { e.stopPropagation(); if (line === current) advance(); });
     requestAnimationFrame(() => node.setAttribute('data-show', ''));
-    if (reduced() || !text) arm(current);
+    if (voice || reduced() || !text) arm(current);
     else {
       // type the line in (about 42 characters a second), word-safe so wrapping doesn't jump
       const start = performance.now();

@@ -41,8 +41,8 @@ export function holdProp(body, prop) {
     const key = side + 'Hand',
       hand = b[key];
     const up = side === 'Left';
-    wrist.copy(point).addScaledVector(forward.normalize(), up ? -0.073 : phone ? -0.066 : bite ? -.121 : -.112);
-    pole.set(up ? 0.66 : -0.72, -1, -0.16).transformDirection(root.matrixWorld);
+    wrist.copy(point).addScaledVector(forward.normalize(), up ? -0.073 : phone ? -0.066 : bite ? -.121 + .029 * grasp : -.112);
+    pole.set(up ? 0.66 : phone ? -1.65 : -0.72, -1, -0.16).transformDirection(root.matrixWorld);
     reach(b[side + 'Arm'], b[side + 'ForeArm'], hand, root.localToWorld(wrist), pole, 1);
     hand.getWorldPosition(wrist);
     dir.subVectors(b[key + 'Middle1'].getWorldPosition(dir), wrist);
@@ -54,6 +54,9 @@ export function holdProp(body, prop) {
     hand.quaternion.copy(parent.multiply(q).multiply(inv).multiply(palm));
     hand.updateMatrixWorld(true);
   }
+  const pickup = basis(v().set(0,.16,-1), v().set(.9,-.21,.21), q).clone().invert();
+  const carry = q.clone();
+  let grasp = 0;
   const forward = v(),
     across = v();
   if (prop.userData.prop === 'cigarette') {
@@ -134,7 +137,7 @@ export function holdProp(body, prop) {
       root.updateWorldMatrix(true, true);
       root.worldToLocal(b.Head.getWorldPosition(lip));
       if (phone) {
-        prop.rotation.set(0.49, 0.12 + Math.PI, 0.04);
+        prop.rotation.set(0.49, Math.PI - .46, 0.04);
         goal.set(-0.15, lip.y - 0.36, 0.29).lerp(wrist.set(-0.073, lip.y - 0.196, 0.405), k);
       } else {
         prop.rotation.set(-0.64 * tilt, 0, 0.05 * k);
@@ -146,6 +149,10 @@ export function holdProp(body, prop) {
         lip.sub(base.set(0, .035, -.034).applyQuaternion(prop.quaternion));
         goal.set(-0.196, 1.135 + 0.012 * Math.sin(2 * t), 0.295).lerp(lip, k);
         goal.z += 0.1 * Math.sin(Math.PI * k);
+        // The giver and receiver share a world-space transfer point. Move
+        // the cup before solving the wrist so the grip travels with it.
+        const transfer = prop.userData.transfer;
+        if (transfer) goal.lerp(root.worldToLocal(base.copy(transfer.at)), transfer.weight);
       }
       prop.position.copy(goal);
       if (phone) {
@@ -162,6 +169,11 @@ export function holdProp(body, prop) {
         for (const name of ['Index', 'Middle', 'Ring', 'Pinky']) {
           for (let i = 1; i <= 3; i++) b['RightHand' + name + i].quaternion.identity();
         }
+        // Relax the fingertips around the far edge, clear of the glass.
+        b.RightHandMiddle3.rotateX(.38);
+        b.RightHandIndex3.rotateX(.25);
+        b.RightHandRing3.rotateX(.28);
+        b.RightHandPinky3.rotateX(.16);
         local(0.043, -0.01, 0.019);
         pole.set(1, 0, 0.3).applyQuaternion(prop.quaternion).transformDirection(root.matrixWorld);
         reach(b.RightHandThumb1, b.RightHandThumb2, b.RightHandThumb3, root.localToWorld(wrist), pole, 1);
@@ -213,8 +225,8 @@ export function holdProp(body, prop) {
     // Support the curved rim with the pads of the outer fingers.
     for (const finger of ['Index', 'Middle', 'Ring', 'Pinky']) {
       const key = 'LeftHand' + finger;
-      b[key + '2'].rotateX(.16);
-      b[key + '3'].rotateX(.13);
+      b[key + '2'].rotateX(.28);
+      b[key + '3'].rotateX(.19);
     }
     // Track the receiving actor, including her lean, instead of Raghu's mouth.
     recipient.bones.Head.getWorldPosition(lip);
@@ -234,31 +246,35 @@ export function holdProp(body, prop) {
     goal.lerp(wrist.set(-0.09, 1.12, 0.25), lower);
     goal.z -= 0.035 * Math.sin(Math.PI * lower);
     const raised = lift * (1 - lower);
-    hand(
-      'Right',
-      wrist.copy(goal).addScaledVector(y.set(0, 1, 0), 0.036 * pick * (1 - lift) + .017 * raised).addScaledVector(z.set(0, 0, -1), .012 * raised),
-      forward.set(0.9 - 0.41 * raised, -0.12 + 0.22 * raised - 0.23 * pick * (1 - lift), 0.21 + 0.65 * raised),
-      across.set(0, 0.16 + .63 * raised, -1)
-    );
-    // Close the thumb and first two fingers around the shell, then release at the lips.
+    const waiting = 1 - step(t, .35, .98) + lower;
+    poseHand(b, 'Right', 'rest', waiting);
+    grasp = step(t, .78, 1.33) - step(t, 2.55, 2.94);
+    forward.set(.9 - .41 * raised, -.12 + .22 * raised - .09 * pick * (1-lift), .21 + .65 * raised + .38 * waiting);
+    across.set(0, .16 + .63 * raised + .7 * waiting, -1);
+    // Rotate the grip and the finger bend planes with the hand. A fixed
+    // world-space pole folds fingers backwards as the wrist turns to feed.
+    basis(across, forward, carry).multiply(pickup);
+    wrist.set(0, .047 * pick * (1-lower), .011 * grasp).applyQuaternion(carry).add(goal);
+    hand('Right', wrist, forward, across);
+    // Oppose the thumb to three pads around the shell, then release at the lips.
     const pinch = step(t, 1.05, 1.43) - step(t, 2.55, 2.82);
-    // Clear the neighbouring shells, then relax the outer fingers as the hand rises.
+    // Lift the outer fingers over the spare shells before the ring finger closes.
     const curl = step(t, .38, 1.02) - step(t, 2.85, 3.7);
     for (const finger of ['Ring', 'Pinky']) {
       const key = 'RightHand' + finger;
-      b[key + '1'].rotateX((-.88 + .38 * raised) * curl);
-      b[key + '2'].rotateX((.05 + .41 * raised) * curl);
+      b[key + '1'].rotateX((-.53 + .39 * raised) * curl);
+      b[key + '2'].rotateX((.12 + .34 * raised) * curl);
       b[key + '3'].rotateX(.16 * curl);
     }
     if (pinch > 0) {
-      for (const finger of ['Thumb', 'Index', 'Middle']) {
+      for (const finger of ['Thumb', 'Index', 'Middle', 'Ring']) {
         const key = 'RightHand' + finger;
         const side = finger === 'Thumb' ? -1 : 1;
-        wrist.copy(goal);
-        wrist.y += side * (side < 0 ? .018 * raised : .028);
-        wrist.x -= side < 0 ? .028 - .012 * raised : .006;
-        wrist.z += finger === 'Middle' ? .013 : side < 0 ? -.014 : -.012;
-        pole.set(-.26, side, -.32).transformDirection(root.matrixWorld);
+        if (finger === 'Thumb') wrist.set(-.027, .009, -.012);
+        else if (finger === 'Ring') wrist.set(-.009, .017, .025);
+        else wrist.set(.022, .019, finger === 'Middle' ? .012 : -.014);
+        wrist.applyQuaternion(carry).add(goal);
+        pole.set(.8, side, finger === 'Ring' ? .5 : -.15).applyQuaternion(carry).transformDirection(root.matrixWorld);
         reach(b[key + '1'], b[key + '2'], b[key + '3'], root.localToWorld(wrist), pole, pinch);
       }
     }

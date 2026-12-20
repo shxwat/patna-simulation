@@ -1,8 +1,9 @@
 // Luggage follows the support surface and torso. Never inherit a swinging wrist.
-import { MathUtils, Vector3, Quaternion } from 'three';
+import { MathUtils, Vector3 } from 'three';
 import { reach } from '../people/rig.js';
+import { poseHand } from '../people/hand-pose.js';
+import { orientHand } from '../people/avatar.js';
 
-const identity = new Quaternion();
 const point = new Vector3(),
   pole = new Vector3(),
   grip = new Vector3();
@@ -30,6 +31,7 @@ export function carryLuggage(actor, dt) {
       .set(point.x + 0.01, point.y - 0.235, point.z + 0.175)
       .lerp(point.copy(duffel.position).add(pole.set(-0.045, 0.056, 0.018)), slide);
     const hold = 1 - (body.weights?.shock || 0);
+    poseHand(b, 'Left', 'rest', hold);
     reach(
       b.LeftArm,
       b.LeftForeArm,
@@ -55,7 +57,7 @@ export function carryLuggage(actor, dt) {
   bag.rotation.set(tilt, Math.PI, 0);
   const { axle, gripZ, radius } = bag.userData;
   const x = -0.409 + .30 * MathUtils.smoothstep(lead, .42, 1),
-    z = -0.046 - 0.19 * roll + .44 * MathUtils.smoothstep(lead, 0, .68);
+    z = -0.046 - 0.19 * roll + .36 * MathUtils.smoothstep(lead, 0, .68);
   // The leading pair of casters supports the tilted case. Transform its axle
   // before querying the floor so the handle follows ramps and pavement seams.
   point.set(0, -axle.height, -axle.depth).applyQuaternion(bag.quaternion);
@@ -66,26 +68,18 @@ export function carryLuggage(actor, dt) {
   bag.position.set(x, clearance + MathUtils.lerp(rise, 0.088, lift), z);
   if (release === 1) return;
   grip.set(0, 0, gripZ).applyQuaternion(bag.quaternion).add(bag.position);
-  grip.x += 0.035;
-  grip.y += 0.042;
-  const wristZ = .046 - .108 * lead;
-  grip.z += wristZ;
+  // Hold the crossbar across the palm. Keep the knuckles forward
+  // of its centre so the curled fingertips return under the grip.
+  const weight = 1 - release;
+  grip.x += .012;
+  grip.y += .061;
+  grip.z -= .034;
   reach(
-    b.RightArm,
-    b.RightForeArm,
-    b.RightHand,
-    group.localToWorld(grip),
-    pole.set(-1, -0.4, -0.85).transformDirection(group.matrixWorld),
-    1 - release
+    b.RightArm, b.RightForeArm, b.RightHand, group.localToWorld(grip),
+    pole.set(-.65, -.35, -1).transformDirection(group.matrixWorld), weight
   );
-  // Aim the palm down around the horizontal bar.
-  b.RightHand.getWorldPosition(point);
-  b.RightHandMiddle1.getWorldPosition(pole).sub(point).normalize();
-  grip.set(-0.035, -0.042, -wristZ).transformDirection(group.matrixWorld);
-  const q = bag.userData.align;
-  b.RightHand.getWorldQuaternion(q);
-  pole.applyQuaternion(q.invert());
-  grip.applyQuaternion(q);
-  b.RightHand.quaternion.multiply(q.setFromUnitVectors(pole, grip).rotateTowards(identity, release * Math.PI));
-  b.RightHand.updateMatrixWorld(true);
+  poseHand(b, 'Right', 'bar', weight);
+  orientHand(b.RightHand, b.RightHandMiddle1, b.RightHandIndex1, b.RightHandPinky1,
+    point.set(-.15, -.48, 1).transformDirection(group.matrixWorld),
+    pole.set(-1, 0, 0).transformDirection(group.matrixWorld), weight);
 }

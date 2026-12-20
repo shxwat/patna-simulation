@@ -24,6 +24,19 @@ try {
       }
       return count;
     }
+    out.barDepth = out.barGap = out.plateGap = 0;
+    function bar(body, prop) {
+      let gap = Infinity;
+      probe(body, prop, ({ x, y, z }) => {
+        if (Math.abs(x) < .105) {
+          const d = Math.hypot(y, z - prop.userData.gripZ);
+          gap = Math.min(gap, d - .0105);
+        }
+        return false;
+      });
+      out.barDepth = Math.max(out.barDepth, -gap);
+      out.barGap = Math.max(out.barGap, gap);
+    }
     // Independent head-local measurement of Raghu's closed lip seam.
     const smoker = spawnBody('raghu'), cig = makeProp('cigarette');
     smoker.play('idle', { fade: 0 });
@@ -68,7 +81,7 @@ try {
         }
         if (name === 'paanipuriPlate' && i >= 86 && i <= 152) {
           p.getObjectByName('filled puri').getWorldPosition(contact);
-          for (const finger of ['Index', 'Middle']) {
+          for (const finger of ['Thumb', 'Index', 'Middle', 'Ring']) {
             a.bones['RightHand' + finger + '3'].getWorldPosition(pads);
             out.shellGap = Math.max(out.shellGap, pads.distanceTo(contact) - .024);
           }
@@ -81,11 +94,14 @@ try {
           }
         }
         if (i % 3) continue;
+        let gap = Infinity;
         out[name] += probe(a, p, ({ x, y, z }) => {
           if (name === 'phone') return Math.abs(x) < 0.036 && Math.abs(y) < 0.0775 && Math.abs(z) < 0.00425;
           const r = Math.hypot(x, z);
+          if (r < .025 && y < 0) gap = Math.min(gap, -y - .0155);
           return r < 0.078 && Math.abs(y + 0.012 - 0.03 * ((r - 0.008) / 0.07) ** 2) < 0.003;
         });
+        if (name === 'paanipuriPlate') out.plateGap = Math.max(out.plateGap, gap);
       }
     }
     const scene = new Scene();
@@ -100,6 +116,7 @@ try {
     for (let i = 0; i < 250; i++) {
       if (i === 190) carried.userData.lifting = false;
       a.update(1 / 60);
+      if (i % 10 === 0) bar(a.body, carried);
       const [width] = carried.userData.size;
       if (i < 190) out.caseEdge = Math.max(out.caseEdge, Math.abs(carried.position.x) + width / 2);
       const grip = carried.localToWorld(v.set(0, 0, carried.userData.gripZ));
@@ -120,6 +137,7 @@ try {
     );
     for (let i = 0; i < 420; i++) {
       a.update(1 / 60);
+      if (i % 15 === 0) bar(a.body, bag);
       const axle = bag.localToWorld(v.set(0, -1.075, -0.09));
       out.wheel = Math.max(out.wheel, Math.abs(axle.y - 0.025 - story.groundAt(axle.x, axle.z)));
       const grip = bag.localToWorld(v.set(0, 0, -0.105));
@@ -151,11 +169,14 @@ try {
   console.log(metrics);
   assert.ok(metrics.lipError < .003, 'Filter must meet the lip seam');
   assert.ok(metrics.gripSlip < .002, 'Cigarette must stay between the pads throughout the lift and return');
-  assert.ok(metrics.shellGap < .014, 'Keep both fingers on the rising puri');
+  assert.ok(metrics.shellGap < .014, 'Keep the thumb and three fingertips on the rising puri');
   assert.ok(metrics.neighbourClearance > .01, 'Outer fingers must clear the spare puri');
   assert.ok(metrics.filterStep < .035, 'No jump from hand to face');
   assert.equal(metrics.phone, 0);
   assert.equal(metrics.paanipuriPlate, 0);
+  assert.ok(metrics.plateGap < .003, 'Bowl base must stay supported by the palm');
+  assert.ok(metrics.barGap < .003, 'Fingers must reach the trolley grip');
+  assert.ok(metrics.barDepth < .001, 'Trolley grip must sit inside the curled fingers');
   assert.ok(metrics.pickupHeight < .2, 'Avoid a high windup before picking up the puri');
   assert.ok(metrics.caseEdge < .39);
   assert.ok(metrics.carryGrip < .055);
