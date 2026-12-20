@@ -312,6 +312,32 @@ function single(d, rate, R, t, dur, fire, amp = 1, env = () => 1) {
 
 // ---------------------------------------------------------------- cues (mono unless noted)
 const CUES = {
+  mandirBell() {
+    const rate = 24000, t = take(4, rate);
+    bell(t.L, rate, 0, 395, 3.94, .9, [[1,1,1],[2.42,.6,1],[3.7,.27,.7],[5.1,.15,.45]]);
+    bell(t.L, rate, .58, 820, 3, .24);
+    return normalize(t, .7);
+  },
+  patrolPass() {
+    const rate = 24000, t = take(5, rate);
+    for (let i = 0; i < 10; i++) {
+      const [a,b] = i%2 ? [1140,640] : [640,1140];
+      tone(t.L, rate, i*.48, .49, a, b, { amp: Math.sin((i+.5)*Math.PI/10)*.55 });
+    }
+    return normalize(t, .48);
+  },
+  enginePass() {
+    const rate = 24000, t = take(3, rate);
+    for (let k=1;k<=6;k++) tone(t.L, rate, 0, 2.9, 99*k, 62*k, { amp: .6/k, att: 1.25, rel: 1.55 });
+    noise(t.L, rate, rng(89), .3, 2.6, { f0: 1200, f1: 310, amp: .46, env: u => Math.sin(Math.PI*u)**4 });
+    return normalize(t, .82);
+  },
+  impact() {
+    const rate = 24000, t = take(.6, rate);
+    thump(t.L, rate, 0, 155, 52, .42, .9);
+    noise(t.L, rate, rng(213), 0, .16, { f0: 2100, f1: 410, amp: .6, env: u => (1-u)**5 });
+    return normalize(t, .7);
+  },
   phoneChime() {
     const rate = 32000, t = take(1.6, rate), d = t.L, R = rng(31);
     // a buzz against the pocket, then a soft two-note marimba ping

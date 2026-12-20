@@ -2,7 +2,7 @@
 import { fresh, saveKey } from '../src/gameplay/career.js';
 
 export async function seedCompletedIntro(context, freePose, once = false) {
-  const save = { ...fresh(), chapter: 1, records: { arrival: { wins: 1, time: 300, grade: 'S' } }, freePose };
+  const save = { ...fresh(), chapter: 1, act1Complete: true, records: { arrival: { wins: 1, time: 300, grade: 'S' } }, freePose };
   await context.addInitScript(([key, json, once]) => {
     if (once && localStorage.getItem('seeded')) return;
     localStorage.setItem(key, json);

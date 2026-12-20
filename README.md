@@ -17,11 +17,11 @@
 
 - **Marine Drive** follows 21 km of J.P. Ganga Path. Drive past the riverside stalls and ghats, then turn into the city. Open the map with **M** to plan your route.
 - **Patna Junction** shares the same world. Park near the forecourt, explore the platforms on foot or watch trains arrive as the light changes.
-- **Naya Shehar** takes you from the train to Patna Junction and on to Mamaji’s place. After chai, explore the city on foot or by vehicle. Progress stays in the current browser.
+- **Naya Shehar** follows Raghu from Patna Junction to Digha. Meet Mamaji, ride to Marine Drive for chai and take your first delivery orders. Continue resumes your scene in this browser. Free roam opens after Act 1.
 
 ## Playing
 
-After the chapter, you can explore on foot. Walk up to a vehicle and press **F** or tap **Get in**. Each vehicle has a fictional PS registration that stays with it when you take the wheel.
+After Act 1, you can explore on foot. Walk up to a vehicle and press **F** or tap **Get in**. Each vehicle has a fictional PS registration that stays with it when you take the wheel.
 
 | Action | Keyboard and mouse | Touch |
 | --- | --- | --- |

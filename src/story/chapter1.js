@@ -1,5 +1,6 @@
-// Act 1, Part 1 · Naya Shehar — this is one segment of the larger story, not a complete chapter.
+// Act 1 opens with Naya Shehar. The continuation takes Raghu from chai to Digha thana.
 // Contract: docs/story/chapter-1.md. Every scene's setup/end leaves state consistent when skipped or resumed.
+import { continuation } from './continuation.js';
 import { StorySkip } from './actors.js';
 
 // These movements run alongside dialogue and can be cancelled by a scene change.
@@ -922,7 +923,7 @@ export default {
     },
 
     // -------------------------------------------------------------------------
-    // Scene 10 — Chapter ending over chai at Marine Drive
+    // Scene 10 — Chai at Marine Drive
     // -------------------------------------------------------------------------
     {
       id: 'chaiEnding',
@@ -971,25 +972,6 @@ export default {
         await ctx.shot({ pose: [s.camPair], look: [s.pairFocus], lens: 40, duration: .4, blend: .4 });
         mamaji.body.sip?.(.35);
         await ctx.say('raghu', 'Sahi bole Mama ji. Chashma gaya toh kya hua... nazar toh abhi bhi tez hai!', { voice: 'ch1_s10_raghu_01' });
-
-        await ctx.parallel(
-          ctx.shot({
-            pose: [s.camPair, s.camWide, offsetFrom(s.camRiver, 1.5, 0.5, 1.5)],
-            look: mamaji,
-            lens: 28,
-            toLens: 22,
-            duration: 4.5,
-            blend: 0.6,
-          }),
-          ctx.title({
-            kicker: 'ACT 1 · PART 1',
-            text: 'Naya Shehar',
-            sub: 'Apna Shehar, Apna Raaj',
-            hindi: 'अध्याय १ पूर्ण',
-            duration: 4.0,
-          }),
-        );
-        await ctx.fade('black', 1.0);
       },
       end(ctx) {
         ctx.ambience('riverMorning', false, { fade: 0.4 });
@@ -998,5 +980,6 @@ export default {
         ctx.actors?.get?.('hawker')?.hide?.();
       },
     },
+    ...continuation,
   ],
 };

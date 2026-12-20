@@ -1,6 +1,6 @@
 # Patna Simulation opening
 
-Normal startup uses a still of JP Ganga Path near Kurji. New Game starts Naya Shehar. Continue resumes a saved scene or the last safe on-foot position after the chapter. Settings opens without starting play. The old loading film and opening sequence are only available for development with `?debug&intro=1` or `?debug&intro=full`.
+Normal startup uses a still of JP Ganga Path near Kurji. New Game starts Naya Shehar. Continue resumes a saved scene or the last safe on-foot position after Act 1. Settings opens without starting play. The old loading film and opening sequence are only available for development with `?debug&intro=1` or `?debug&intro=full`.
 
 Run `node tools/loading-shot.mjs` with FFmpeg installed to recapture the still and both video sizes. Run `node tools/loading-check.mjs /tmp/patna-loading` for responsive layout, progress, playback, fallback and error checks. The captures use a test progress value. Run `node tools/intro-ux-check.mjs` for the live transition into gameplay.
 

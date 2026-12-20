@@ -12,7 +12,23 @@ const { browser, context } = await launch(check ? { width: 1280, height: 720 } :
 const review = process.argv.includes('--review');
 // Optional checkpoint fixture for reproducing the drive independently.
 const resume = process.argv.includes('--resume-bike');
-if (resume) {
+const night = process.argv.includes('--night');
+const chai = process.argv.includes('--after-chai') || night;
+if (chai) {
+  const { fresh, saveKey } = await import('../src/gameplay/career.js');
+  await context.addInitScript(
+    ([key, value]) => localStorage.setItem(key, value),
+    [
+      saveKey,
+      JSON.stringify({
+        ...fresh(),
+        chapter: 1,
+        records: { arrival: { wins: 1, time: 480, grade: 'S' } },
+        run: night ? { id: 'arrival', i: 0, left: 0, scene: 'lastOrder' } : null,
+      }),
+    ]
+  );
+} else if (resume) {
   const { fresh, saveKey } = await import('../src/gameplay/career.js');
   const run = { id: 'arrival', i: 0, left: 0, elapsed: 0, hits: 0, alerted: false, scene: 'bulletRide' };
   await context.addInitScript(
@@ -20,7 +36,7 @@ if (resume) {
     [saveKey, JSON.stringify({ ...fresh(), run })]
   );
 }
-if (check)
+if (check || process.argv.includes('--seeded'))
   await context.addInitScript(() => {
     let n = 77;
     Math.random = () => (n = (Math.imul(n, 1664525) + 1013904223) >>> 0) / 4294967296;
@@ -30,7 +46,11 @@ try {
   const { page, errors } = await openPage(
     context,
     '?debug&live=0&q=balanced&loc=marine-drive&mode=custom&hour=14' +
-      (check ? '&simSeed=77&traffic=48&weather=clear' : ''),
+      (check
+        ? '&simSeed=77&traffic=48&weather=clear'
+        : process.argv.includes('--seeded')
+          ? '&simSeed=77&weather=clear'
+          : ''),
     check ? { transform: fullResolution } : {}
   );
   // A failed scene can return the player to free roam. Chapter completion
@@ -38,15 +58,16 @@ try {
   const sceneErrors = [];
   page.on('pageerror', (e) => console.log(e.stack));
   page.on('console', (m) => {
-    if (m.type() === 'error' && /\[story\] (scene|end of)|\[career story\]/.test(m.text())) sceneErrors.push(m.text());
+    if (m.type() === 'error' && /\[story\] (scene|end of)|\[career story\]/.test(m.text()))
+      sceneErrors.push(m.text());
     if (/\[story|\[career|THREE\.WebGLProgram/.test(m.text())) console.log(m.text());
   });
   page.on('response', (r) => {
     if (r.status() >= 400) console.log(r.status(), r.url());
   });
-  await page.locator(resume ? '#playCity' : '#playStory').waitFor({ state: 'visible', timeout: 120000 });
+  await page.locator(resume || chai ? '#playCity' : '#playStory').waitFor({ state: 'visible', timeout: 120000 });
   const chosen = Date.now();
-  await page.locator(resume ? '#playCity' : '#playStory').click({ timeout: 120000 });
+  await page.locator(resume || chai ? '#playCity' : '#playStory').click({ timeout: 120000 });
   await page.waitForFunction(() => window.__game?.story?.current && !document.querySelector('#loading'), null, {
     timeout: 60000,
   });
@@ -58,7 +79,7 @@ try {
   if (check) await page.evaluate(observeStoryFrames, check);
   const seen = new Set();
   let guided = false;
-  while (Date.now() - started < 900000) {
+  while (Date.now() - started < 1500000) {
     const frame = await page.evaluate((index) => {
       const g = __game,
         s = g.story,
@@ -69,20 +90,43 @@ try {
       const d = (x, z) => Math.hypot(x - a.x, z - a.z);
       if (s.mode === 'playable') {
         if (g.mode === 'foot') {
-          const goal = id === 'walkToAuto' ? p.autoStand : p.chaiStall.counter;
+          const goal = g.fullmap.waypoint || (id === 'walkToAuto' ? p.autoStand : p.chaiStall.counter);
           const turn = Math.atan2(goal.x - a.x, goal.z - a.z) - g.camS.yaw - g.camS.uYaw;
-          if (id === 'walkToAuto' && d(goal.x, goal.z) < 3.12) keys.push('f');
+          if (s.hudPrompt && d(goal.x, goal.z) < (id === 'walkToAuto' ? 3.12 : 1.9)) keys.push('f');
           else {
             if (Math.abs(Math.cos(turn)) > 0.38) keys.push(Math.cos(turn) > 0 ? 'w' : 's');
             if (Math.abs(Math.sin(turn)) > 0.38) keys.push(Math.sin(turn) > 0 ? 'a' : 'd');
+            let w = window.walkTest;
+            if (!w || w.pin !== goal || (d(w.x, w.z) > 0.8 && s.clock > w.until)) {
+              w = window.walkTest = { pin: goal, since: s.clock, x: a.x, z: a.z, until: 0 };
+            }
+            if (s.clock - w.since > 1.6 && s.clock > w.until) {
+              w.until = s.clock + 1.9;
+              w.since = w.until;
+              w.cross = Math.abs(Math.sin(turn)) > 0.6 ? 'w' : 'a';
+              w.primary = keys[0];
+            }
+            if (s.clock < w.until) {
+              keys.length = 0;
+              keys.push(w.until - s.clock > 0.73 ? w.cross : w.primary);
+            }
           }
         } else {
           if (id === 'bulletRide' && a.speed > 1 && g.camS.mode !== 5) {
-            if (g.walker.group.visible || a.driver.visible || !s.actors.get('raghu').group.visible ||
-                !s.actors.get('mamaji').group.visible)
+            if (
+              g.walker.group.visible ||
+              a.driver.visible ||
+              !s.actors.get('raghu').group.visible ||
+              !s.actors.get('mamaji').group.visible
+            )
               throw Error('Expected only Raghu and Mama on the moving Bullet');
           }
-          const route = p.bulletRoute;
+          const route = id === 'bulletRide' ? p.bulletRoute : g.fullmap.waypoint.via.map((p) => [p.x, p.z]);
+          if (window.lastRide !== id) {
+            window.lastRide = id;
+            index = 1;
+            window.driver = { since: s.clock, x: a.x, z: a.z, recovery: 0, attempts: 0 };
+          }
           while (index < route.length - 1 && d(...route[index]) < Math.max(5, a.speed * 0.72)) index++;
           const [x, z] = route[index];
           const angle = Math.atan2(x - a.x, z - a.z) - a.yaw;
@@ -94,6 +138,21 @@ try {
           } else if (a.speed < speed) keys.push('w');
           else if (a.speed > speed + 1) keys.push('s');
           if (Math.abs(turn) > 0.05) keys.push(turn > 0 ? 'a' : 'd');
+          // A wrong-way bike or a stationary queue can block the authored line.
+          // Recover with normal controls. Never move the rider or clear traffic.
+          const driver = window.driver;
+          if (d(driver.x, driver.z) > 1.5) Object.assign(driver, { since: s.clock, x: a.x, z: a.z });
+          if (s.clock - driver.since > 3 && s.clock > driver.recovery && d(...route.at(-1)) > 6) {
+            if (++driver.attempts > 5) throw Error('Blocked on ' + id + ' near ' + a.x + ', ' + a.z);
+            driver.recovery = s.clock + 2.25;
+            driver.since = driver.recovery;
+          }
+          const left = driver.recovery - s.clock;
+          if (left > 0) {
+            keys.length = 0;
+            keys.push(left > 1.05 ? 's' : 'w');
+            if (left < 0.87 && left > 0.28) keys.push(driver.attempts % 2 ? 'd' : 'a');
+          }
         }
       }
       return {
@@ -105,11 +164,13 @@ try {
         guide: g.fullmap?.route?.authored ? g.fullmap.route.index : undefined,
         offRoute: g.mode === 'car' && s.mode === 'playable' && !g.fullmap?.route?.authored,
         hp: g.hp,
-        chapter: g.career.state.chapter,
+        complete: g.career.state.act1Complete,
       };
     }, index);
     if (sceneErrors.length) throw Error(sceneErrors.join('\n'));
     index = frame.index;
+    if (process.argv.includes('--advance-lines') && frame.state.includes('/cutscene/'))
+      await page.keyboard.press('Enter');
     if (frame.offRoute) throw Error('Lost Bullet route at ' + frame.pose.join(' '));
     if (frame.state === 'bulletRide/playable/car' && Number.isFinite(frame.guide) && frame.guide > 25)
       guided = true;
@@ -130,14 +191,20 @@ try {
       );
       if (!check)
         await page.screenshot({
-          path: out + '/' + (review ? elapsed.toFixed(2) : Math.round(elapsed)) + '-' + frame.state.split('/')[0] + '.jpg',
+          path:
+            out +
+            '/' +
+            (review ? elapsed.toFixed(2) : Math.round(elapsed)) +
+            '-' +
+            frame.state.split('/')[0] +
+            '.jpg',
           timeout: 60000,
         });
       seen.add(frame.state);
-      next = elapsed + (frame.state.includes('playable') ? 4 : review ? .75 : 3);
+      next = elapsed + (frame.state.includes('playable') ? 4 : review ? 0.75 : 3);
       before = frame.state;
     }
-    if (frame.chapter === 1) break;
+    if (frame.complete) break;
     if (errors.length) throw Error(errors.join('\n'));
     await page.waitForTimeout(frame.state.includes('playable') ? 55 : 350);
   }
@@ -157,21 +224,46 @@ try {
     } else console.log('Flash candidates', data.flashes);
   }
   assert.deepEqual(sceneErrors, []);
-  if (!resume) {
+  for (const id of [
+    ...(night ? [] : ['convoy', 'twoWeeks', 'mandir', 'firstShift', 'eveningShift']),
+    'lastOrder',
+    'rideHome',
+    'confrontation',
+    'assault',
+    'morningAfter',
+    'thana',
+  ])
+    assert.ok(
+      [...seen].some((state) => state.startsWith(id + '/')),
+      'Missing scene ' + id
+    );
+  assert.equal(await page.evaluate(() => __game.career.state.act1Complete), true);
+  if (!resume && !chai) {
     assert.ok(seen.has('walkToAuto/playable/foot'));
-    const scenes = new Set([...seen].map(state => state.split('/')[0]));
-    for (const id of ['train', 'notification', 'smile', 'flashback', 'arrival', 'walkToAuto',
-      'autoRide', 'mamaArrival', 'bulletRide', 'chaiEnding']) {
+    const scenes = new Set([...seen].map((state) => state.split('/')[0]));
+    for (const id of [
+      'train',
+      'notification',
+      'smile',
+      'flashback',
+      'arrival',
+      'walkToAuto',
+      'autoRide',
+      'mamaArrival',
+      'bulletRide',
+      'chaiEnding',
+    ]) {
       assert.ok(scenes.has(id), 'Missing scene ' + id);
     }
   }
-  for (const state of ['bulletRide/playable/car', 'bulletRide/playable/foot', 'chaiEnding/cutscene/foot'])
-    assert.ok(seen.has(state), state);
+  if (!chai)
+    for (const state of ['bulletRide/playable/car', 'bulletRide/playable/foot', 'chaiEnding/cutscene/foot'])
+      assert.ok(seen.has(state), state);
   assert.deepEqual(
     await page.evaluate(() => [__game.story.active, __game.career.state.chapter, __game.career.state.run]),
     [false, 1, null]
   );
-  assert.ok(guided, 'Map should guide the ride through Digha');
+  if (!chai) assert.ok(guided, 'Map should guide the ride through Digha');
   assert.deepEqual(errors, []);
   console.log(resume ? 'PASS resumed ride' : 'PASS live story');
 } finally {

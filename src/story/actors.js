@@ -16,7 +16,7 @@ const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), q1 = new THREE.Quatern
 const Y = new THREE.Vector3(0, 1, 0), euler = new THREE.Euler();
 const angleTo = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 const lerpAngle = (a, b, t) => a + angleTo(a, b) * t;
-const SIT_CLIPS = new Set(['sitIdle', 'sitTalk', 'ride']);
+const SIT_CLIPS = new Set(['sitIdle', 'sitTalk', 'sitCar', 'ride']);
 
 // Thrown into every pending helper of a skipped scene so its run() unwinds at the next await.
 export class StorySkip extends Error {
@@ -46,7 +46,8 @@ const STAND_IN = { mamaji: 5, girl: 2, teen: 3, pickpocket: 1, autoDriver: 0, ha
 // The contract Body over a crowd Avatar (src/people/avatar.js): clip names map onto the template's clips.
 class AvatarBody {
   constructor(id, scene) {
-    const tpl = id === 'raghu' ? A.hero || A.people[0] : A.people[STAND_IN[id] ?? 0] || A.people[0];
+    const officer = id === 'inspector' && (A.templates?.find(t => t.checkpoint) || A.templates?.find(t => t.role === 'police'));
+    const tpl = officer || (id === 'raghu' ? A.hero || A.people[0] : A.people[STAND_IN[id] ?? 0] || A.people[0]);
     this.av = new Avatar(tpl);
     this.av.shadow(true);
     this.group = this.av.root;
@@ -326,6 +327,21 @@ export class Actor {
       av.move(0, dt);
       av.seatPose(s.vehicle?.type === 'bike' ? 'bike' : 'car', 1, hip);
       if (s.vehicle?.type === 'bike' && s.name === 'driver') av.bikeContacts(s.vehicle.pv);
+      if (this.id === 'inspector') {
+        // The seated pose owns the lower body. Blend only the calling arm over it.
+        const b = av.bones;
+        const calling = this.clip === 'phoneTalk';
+        s.call = THREE.MathUtils.damp(s.call || 0, calling ? 1 : 0, 9, dt);
+        if (s.call > .01 && b.Head && b.LeftHand && b.RightHand) {
+          const ear = b.Head.getWorldPosition(v1);
+          ear.x += .132; ear.y -= .015; ear.z += .035;
+          reach(b.LeftArm, b.LeftForeArm, b.LeftHand, ear, v2.set(.56, -1, .24), s.call);
+          orientHand(b.LeftHand, b.LeftHandMiddle1, b.LeftHandIndex1, b.LeftHandPinky1,
+            v1.set(0, 1, -.2), v2.set(0, .2, 1), s.call);
+          if (s.call > .35) av.holdPhone();
+        }
+        if (av.callPhone) av.callPhone.visible = s.call > .35;
+      }
     } else {
       this.body.update(dt, { speed: 0 });
       // keep the hips on the seat point whatever the clip's root height
@@ -429,7 +445,7 @@ function fallbackClip(clip, body) {
 
 export function spawnActor(story, id) {
   let body = null;
-  if (story.cast?.spawnBody) {
+  if (id !== 'inspector' && story.cast?.spawnBody) {
     try { body = story.cast.spawnBody(id, story.scene); } catch (error) { console.warn('[story] cast body', id, error); }
   }
   body ||= new AvatarBody(id, story.scene);
@@ -508,8 +524,8 @@ export class StoryVehicle {
       seats.passenger2 = { ...right, clip: 'sitIdle' };
       seats.rear = seats.passenger;
     } else {
-      const [driver, passenger, rearRight, rearLeft] = occupants(this.variant, this.type, this.dims, 2, true);
-      const seat = (s) => s && { x: s.x, y: s.y, z: s.z, clip: 'sitIdle' };
+      const [driver, passenger, rearLeft, rearRight] = occupants(this.variant, this.type, this.dims, 2, true);
+      const seat = (s) => s && { x: s.x, y: s.y, z: s.z, scale: s.scale, clip: 'sitCar' };
       Object.assign(seats, { driver: seat(driver), passenger: seat(passenger), rearRight: seat(rearRight), rearLeft: seat(rearLeft) });
       seats.rear = seats.rearLeft;
     }

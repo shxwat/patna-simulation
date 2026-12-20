@@ -67,11 +67,11 @@ Select **Play** to start on foot behind the Fortuner on Marine Drive. Walk up to
 
 ### Naya Shehar
 
-**New Game** opens on the train. Follow the prompts at Patna Junction and use the map on the ride to Digha. After chai you can explore Patna without switching modes.
+**New Game** opens on the train. Follow the prompts at Patna Junction and use the map on the ride to Digha. Stay for the convoy after chai. In Apni Kamai, collect each order on foot, stop the Bullet at the pin and walk over to the customer. Follow the night ride in Raat Ka Haadsa to finish Act 1.
 
-**Continue** resumes the current scene. After the chapter it returns you to your last safe position on foot, including when you quit while driving. Older completed saves without a position use the default spawn. Progress is stored in this browser under `patna.career.v1`. Starting over asks for confirmation. Use **Pause → Progress & Garage** to replay the chapter or access your garage.
+**Continue** resumes the current scene. Older saves that ended at chai continue with the convoy. After Act 1 it returns you to your last safe position on foot, including when you quit while driving. Older completed saves without a position use the default spawn. Progress is stored in this browser under `patna.career.v1`. Starting over asks for confirmation. Use **Pause → Progress & Garage** to replay Act 1 or access your garage.
 
-Run `node tools/start-flow-check.mjs` for title and checkpoint checks and `npm run test:story` for the chapter playthrough.
+Run `node tools/start-flow-check.mjs` for title and checkpoint checks and `npm run test:story` for the [Act 1 playthrough](docs/story/act-1.md).
 
 ### Patrols and mission records
 
@@ -79,20 +79,14 @@ The older timed jobs and service assignments are currently disabled. Their recor
 
 A single minor traffic offence can end in a warning in free roam or a ticket of up to ₹250 in career. Detention costs up to ₹200 per peak star in career. These are fictional gameplay amounts. The balance cannot go below zero.
 
-- **S** requires no damaging impacts or alerts and at least 20% time remaining on timed routes. **A** is a clean finish with less time. One or two damaging impacts give **B**. A police alert or three or more impacts give **C**.
-- Your fastest time and highest grade are saved separately. Timing starts after the first stop. Clean finishes build a streak. Failure or abandonment resets it.
-- **Replay** pays one third of the base chapter reward, rounded down, without advancing the story or adding reputation. **Retry** starts a failed assignment from its first objective.
-- `node tools/duty-check.mjs` checks save migration, grades, interrupted pickup, pausing, fines and retries. `node tools/city-police-check.mjs` covers street posts, patrols and release.
+- `node tools/city-police-check.mjs` covers street posts, patrols and release.
 - `node tools/district-gameplay-profile.mjs low --market --settled --chase --cpu=4` samples 360 rendered frames after loading. Chromium throttles page CPU execution. This benchmark still uses the host GPU.
 
 For longer driving regressions, run these from the repository root after installing the browser tools.
 
 | Command | Test coverage |
 |---|---|
-| `node tools/career-city-check.mjs` | Chapters 1, 2 and 5–10 plus all six jobs. Each route starts at its pickup in a fresh browser context with `traffic=44`. Keyboard input drives at 60 Hz with sparse rendering. Tests require moving traffic nearby, payout and chapter progress. Append IDs to select runs, e.g. `7 10 14`. Jobs are 11–14 and 16–17. Use `--balanced 13 16 17` to drive the police shifts on Balanced. Run 15 resumes a lift from Exhibition Road. |
 | `node tools/road-sweep.mjs roads.jsonl` | Samples loaded ground-level street centrelines in classes 0–4 at intervals up to 10 or 20 m. Fails on building or prop contacts and unpublished tiles. Reports water and median contacts separately. Checks recovery in each tile and at flooded samples. |
-| `node tools/career-race-check.mjs` | Chapter 3 from the Digha approach to Bans Ghat with 44 traffic vehicles requested per lane. The driver checks the loan car stays until braking. |
-| `node tools/career-escort-check.mjs` | Chapter 4 from a saved West Gandhi Maidan pickup, around the ground and out to Exhibition Road. Checks for wall collisions and convoy separation with `traffic=44`. |
 | `node tools/career-approach-check.mjs` | The last 22 metres of each city stop in a Fortuner, using separate starting positions. |
 
 ### Environment and settings

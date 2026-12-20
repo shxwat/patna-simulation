@@ -21,6 +21,11 @@ export const CAST = ['raghu', 'mamaji', 'girl', 'teen', 'pickpocket', 'autoDrive
 const BODIES = {
   raghu: { file: 'story/raghu', base: 'man_pattern', face: 'hero' },
   mamaji: { file: 'story/mamaji', base: 'man_kurta', face: 'man_kurta', faceMap: 'story/mamaji-face.webp' },
+  youth1: { file: 'crowd/man_tshirt', base: 'man_tshirt', face: 'man_tshirt' },
+  youth2: { file: 'crowd/man_plain', base: 'man_plain', face: 'man_plain' },
+  youth3: { file: 'crowd/man_pattern', base: 'man_pattern', face: 'man_pattern' },
+  youth4: { file: 'crowd/man_kurta2', base: 'man_kurta2', face: 'man_kurta2' },
+  customer: { file: 'crowd/woman_office', base: 'woman_office', face: 'woman_office' },
   girl: { file: 'story/girl', base: 'woman_saree', face: 'woman_saree' },
   teen: { file: 'crowd/teen', base: 'teen' },
   pickpocket: { file: 'story/pickpocket', base: 'man_tshirt', face: 'man_tshirt' },

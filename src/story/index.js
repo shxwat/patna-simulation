@@ -351,7 +351,7 @@ export function createStory(game) {
           prompt = null;
           if (a) {
             const p = resolvePoint(story, a.at ?? goal);
-            const close = !p || Math.hypot(me.x - p.x, me.z - p.z) <= (a.radius ?? 2.5);
+            const close = !p || ((p.y == null || Math.abs(me.y - p.y) < 2) && Math.hypot(me.x - p.x, me.z - p.z) <= (a.radius ?? 2.5));
             if (close) prompt = a.label ?? 'F';
             if (close && playState.pressed.has(a.key ?? 'KeyF')) { resolve('action'); return; }
           }
@@ -375,6 +375,7 @@ export function createStory(game) {
   function makeCtx(def, own) {
     const bound = (p) => story.task((resolve) => Promise.resolve(p).then(resolve, (error) => { console.warn('[story]', error); resolve(); }));
     const ctx = {
+      cleanup(fn) { own.cleanup = fn; },
       get set() { return set; }, get places() { return places; }, get ui() { return ui; }, get audio() { return audio; },
       get clock() { return clock; }, get instant() { return own.instant; }, get skipped() { return own.dead; },
       world, game, camera, story, actors, vehicles, scene: def, reducedMotion,
@@ -466,22 +467,26 @@ export function createStory(game) {
     const own = token = newToken();
     const ctx = makeCtx(def, own);
     options.onScene?.(def.id, index);
-    await prepare(def, ctx);
-    if (aborted) return false;
-    enterCutscene();
-    if (revealPending) { revealPending = false; if (def.fadeIn !== false) ui.fade?.('clear', .5); }
     let skipped = false;
-    try { await runBody(def, ctx); } catch (error) {
-      if (!(error instanceof StorySkip)) throw error;
-      skipped = true;
-    }
-    kill(own);
-    if (aborted) return false;
-    if (skipped) {
-      openingCovered = false;
-      ui.clear?.();
-      await ui.fade?.('black', .25);
-      revealPending = true;
+    try {
+      await prepare(def, ctx);
+      if (aborted) return false;
+      enterCutscene();
+      if (revealPending) { revealPending = false; if (def.fadeIn !== false) ui.fade?.('clear', .5); }
+      try { await runBody(def, ctx); } catch (error) {
+        if (!(error instanceof StorySkip)) throw error;
+        skipped = true;
+      }
+      kill(own);
+      if (aborted) return false;
+      if (skipped) {
+        openingCovered = false;
+        ui.clear?.();
+        await ui.fade?.('black', .25);
+        revealPending = true;
+      }
+    } finally {
+      own.cleanup?.();
     }
     await endScene(def, skipped);
     return true;
@@ -518,7 +523,7 @@ export function createStory(game) {
     const env = game.envCore;
     if (env) savedEnv = { mode: env.mode, custom: { ...env.custom } };
     if (game.post) { userLens = game.post.lens; }
-    const everyone = [...new Set(script.scenes.flatMap((s) => s.cast ?? []))];
+    const everyone = [...new Set(script.scenes.filter(s => !s.independent).flatMap((s) => s.cast ?? []))];
     const castReady = modules.cast?.loadCast(everyone).catch(error => console.warn('[story] cast', error));
     if (game.mode === 'car') game.toFoot(null);
     director.adopt();
@@ -533,7 +538,7 @@ export function createStory(game) {
     // Earlier end hooks spawn seated actors too. Don't cache fallback bodies while their models load.
     if (start > 0) await castReady;
     // resuming: earlier scenes' end states are applied instantly, so the world is as if they had played
-    for (let i = 0; i < start; i++) await endScene(script.scenes[i], true);
+    for (let i = 0; !script.scenes[start]?.independent && i < start; i++) await endScene(script.scenes[i], true);
     if (start > 0) { await ui.fade?.('black', 0); revealPending = true; }
     let last = null;
     for (let i = start; i < script.scenes.length && !aborted; i++) {
@@ -597,7 +602,9 @@ export function createStory(game) {
     else if (stallCovered && !director.stalled) { stallCovered = false; ui.fade?.('clear', .35); }
     for (const v of vehicles.values()) v.update(dt);
     set?.update?.(dt, clock);
+    if (!token?.dead) token?.ctx?.tick?.(dt, clock);
     for (const a of actors.values()) if (!a.hidden) a.update(dt);
+    if (!token?.dead) token?.ctx?.afterPose?.();
     marker?.update(clock);
     if (playState?.baggage) {
       const carrier = playState.baggage;
