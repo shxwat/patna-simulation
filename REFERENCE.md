@@ -348,7 +348,9 @@ Downloads before play: about 53 MB on High. The largest items are car models (7.
 
 ## Deployment
 
-The root [Vercel configuration](vercel.json) serves `maintenance/`. The playable stage is a separate project. Build into a fresh directory outside the checkout. The commands below only produce and verify local files.
+Cloudflare Pages hosts both environments, deployed by [GitHub Actions](.github/workflows/deploy-cloudflare.yml) on every push: `main` serves `maintenance/` at patnasimulation.site, and `stage` serves the playable game at stage.patnasimulation.site. [deploy/cloudflare/build.mjs](deploy/cloudflare/build.mjs) assembles `dist/` for the branch. Files over Pages' 25 MiB limit (today `assets/intro/riverlight.mp4`) are uploaded to the R2 bucket `patna-simulation-media` under a content-hashed key, served from media.patnasimulation.site with a one-year immutable cache, and reached through a 302 in `_redirects`, so the game keeps its relative URL. Pages files revalidate on every visit (ETag), so a deploy never mixes new code with stale assets. The workflow needs the repository secret `CLOUDFLARE_API_TOKEN` (Cloudflare Pages: Edit, Workers R2 Storage: Edit).
+
+The optimized build below is separate and is not what the workflow deploys. Build into a fresh directory outside the checkout. The commands below only produce and verify local files.
 
 ```sh
 out=$(mktemp -d)

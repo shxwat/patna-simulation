@@ -1,25 +1,30 @@
-# Static hosting headers (Netlify, Cloudflare Pages). vercel.json carries the same rules for Vercel.
-# Nothing is content-hashed: the page and the game code revalidate on every visit; models, textures and
-# map data are cached for a week and refreshed in the background; lib/ holds pinned third-party builds.
+# Cloudflare Pages headers for the game (copied into dist/ by deploy/cloudflare/build.mjs).
+#
+# Caching: nothing here is content-hashed, so every file revalidates (ETag → 304 from Cloudflare's edge)
+# instead of being trusted from the browser cache for days. A deploy therefore can never mix new game code
+# with week-old models or map data. Files too big for Pages live in R2 under content-hashed names and are
+# cached for a year (see _redirects in dist/).
+#
+# Pages joins the values when two rules set the same header, so each path gets Cache-Control from one rule.
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
 
-/
-  Cache-Control: no-cache
-/index.html
-  Cache-Control: no-cache
+# Pages already sends .js as JavaScript and .css as CSS. Forcing a type on /src/* would break the
+# stylesheets that live there.
 /src/*
   Cache-Control: no-cache
-  Content-Type: text/javascript; charset=utf-8
 /lib/*
-  Cache-Control: public, max-age=2592000, immutable
-/lib/three.module.min.js
-  Content-Type: text/javascript; charset=utf-8
+  Cache-Control: no-cache
+/lib/draco/draco_decoder.wasm
+  Content-Type: application/wasm
+
+# The .gz files are unpacked by the game itself (DecompressionStream), so they must arrive as plain bytes,
+# never with Content-Encoding: gzip. Cloudflare leaves application/gzip, octet-stream, glTF, KTX2, audio and
+# images untouched (checked on the deploy); only text types such as JSON get Brotli in transit.
 /assets/*
-  Cache-Control: public, max-age=604800, stale-while-revalidate=2592000
-# the .gz files are unpacked by the game itself (DecompressionStream): they must arrive as plain bytes,
-# never with Content-Encoding: gzip
+  Cache-Control: public, max-age=0, must-revalidate
+
 /assets/osm/streetmesh.bin.gz
   Content-Type: application/octet-stream
 /assets/anims/crowd-motion.bin.gz
@@ -28,14 +33,9 @@
   Content-Type: application/octet-stream
 /assets/hdri/patna-night.env.gz
   Content-Type: application/octet-stream
-/lib/draco/draco_decoder.wasm
-  Content-Type: application/wasm
+
 /manifest.webmanifest
   Content-Type: application/manifest+json
   Cache-Control: no-cache
-
-/assets/osm/chunks/index.json
-  Cache-Control: no-cache
-
-/assets/osm/city/buildings/index.json
+/build.json
   Cache-Control: no-cache

@@ -73,8 +73,4 @@ renameSync(src,join(out,code));
 writeFileSync(join(out,'index.html'),readFileSync('index.html','utf8').replaceAll('./src/', './'+code+'/'));
 const immutable = 'public, max-age=31536000, immutable';
 writeFileSync(join(out,'_headers'),readFileSync('_headers','utf8')+'\n/'+code+'/*\n  Cache-Control: '+immutable+'\n');
-writeFileSync(join(out,'vercel.json'),JSON.stringify({headers:[
-  {source:'/'+code+'/(.*)', headers:[{key:'Cache-Control',value:immutable}]},
-  ...JSON.parse(readFileSync('vercel.json','utf8')).headers,
-]},null,2));
 console.log(code, 'built in', out);

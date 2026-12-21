@@ -1,0 +1,50 @@
+# Deploys every push to main (production holding page) and stage (playable game) to Cloudflare Pages.
+# Files over Pages' 25 MiB limit go to R2 under content-hashed keys; unchanged ones are not re-uploaded.
+#
+# Repository secret: CLOUDFLARE_API_TOKEN (Account → Cloudflare Pages: Edit, Workers R2 Storage: Edit).
+name: Deploy to Cloudflare
+
+on:
+  push:
+    branches: [main, stage]
+  workflow_dispatch:
+
+concurrency:
+  group: cloudflare-${{ github.ref_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  deployments: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CLOUDFLARE_ACCOUNT_ID: 1a0aaabef086a2d7c68392bdfc0d29dd
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      WRANGLER_HIDE_BANNER: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build dist/ (and upload oversized files to R2)
+        run: node deploy/cloudflare/build.mjs ${{ github.ref_name }}
+      - name: Deploy to Cloudflare Pages
+        run: >-
+          npx --yes wrangler@4 pages deploy dist
+          --project-name patna-simulation
+          --branch ${{ github.ref_name }}
+          --commit-hash ${{ github.sha }}
+          --commit-message "${{ github.ref_name }} ${{ github.sha }}"
+      - name: Check the deployment
+        run: |
+          url=https://${{ github.ref_name == 'main' && 'patna-simulation.pages.dev' || 'stage.patna-simulation.pages.dev' }}
+          for i in 1 2 3 4 5 6; do
+            got=$(curl -fsS "$url/build.json" | node -pe 'JSON.parse(require("fs").readFileSync(0)).commit' || true)
+            [ "$got" = "${{ github.sha }}" ] && { echo "$url serves ${{ github.sha }}"; exit 0; }
+            sleep 10
+          done
+          echo "$url does not serve ${{ github.sha }} (got: $got)"; exit 1
