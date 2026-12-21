@@ -2,7 +2,7 @@
 
 **An open-world driving game set in Patna, Bihar, India.** Explore the Ganga riverfront, leave the car at Patna Junction and walk through the station forecourt to Mahavir Mandir. The city streams around you as you travel.
 
-[Play on stage](https://ganga-path-stage.vercel.app) · [Controls](#playing) · [Local setup](#run-it-locally) · [Developer guide](PROJECT.md) · [Engine reference](REFERENCE.md) · [Map coverage](docs/patna-coverage.md)
+[Play on stage](https://stage.patnasimulation.site) · [Controls](#playing) · [Local setup](#run-it-locally) · [Developer guide](PROJECT.md) · [Engine reference](REFERENCE.md) · [Map coverage](docs/patna-coverage.md)
 
 <a href="assets/intro/riverlight.mp4">
   <picture>
