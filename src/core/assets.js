@@ -17,7 +17,8 @@ import { commuterBike } from '../vehicles/commuter.js';
 import { roadPaint, crackedGlass } from '../vehicles/finish.js';
 import * as THREE from 'three';
 import { gltfLoader, initAssetCache, texture as sharedTexture } from './asset-cache.js';
-import { mergeGeometries, mergeVertices } from '../../lib/addons/BufferGeometryUtils.js';
+import { weldVehicle } from './weld-vehicle.js';
+import { mergeGeometries } from '../../lib/addons/BufferGeometryUtils.js';
 import { fallbackMotion } from '../people/rig.js';
 import { checkpointOfficer } from '../pedestrians/constable.js';
 import { loadPedestrianCast } from '../pedestrians/cast.js';
@@ -186,11 +187,6 @@ export function vehiclePartName(mesh, root) {
 }
 
 const RAY_MAT = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
-function weld(g) {
-  if (!g || g.index) return g;
-  const w = mergeVertices(g, 1e-5);
-  return w.attributes.position.count < g.attributes.position.count * 0.9 ? (g.dispose(), w) : g;
-}
 function prepVehicle(node, fix = {}) {
   node.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(node.matrixWorld).invert();
@@ -273,7 +269,7 @@ function prepVehicle(node, fix = {}) {
     }
     // the parts were flattened to triangle soup above; weld them back into an indexed mesh (identical
     // position, normal, uv, colour and wheel attributes only): 3-4x fewer vertices on the GPU for every variant
-    pt.geo = weld(mergeGeometries(pt.gs.map(({ g }) => g)));
+    pt.geo = weldVehicle(mergeGeometries(pt.gs.map(({ g }) => g)));
     delete pt.gs;
   }
   // Cars whose lamps are only painted in the texture get soft glow lenses laid on the body over the painted

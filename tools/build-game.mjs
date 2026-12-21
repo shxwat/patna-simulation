@@ -55,7 +55,7 @@ const convert = (folder, ext, format, convertFile) => {
   return manifest;
 };
 delivery.fonts = convert('fonts','.ttf','woff2',(file,dest) =>
-  execFileSync('python3',['-m','fontTools.ttLib.woff2','compress','-q',file,'-o',dest]));
+  execFileSync(process.env.PACK_PYTHON || 'python3',['-m','fontTools.ttLib.woff2','compress','-q',file,'-o',dest]));
 delivery.audio = convert('audio','.wav','flac',(file,dest) => {
   const pcm = path => execFileSync('ffmpeg',['-v','error','-i',path,'-f','s16le','-'],{maxBuffer:8*1024*1024});
   execFileSync('ffmpeg',['-v','error','-i',file,'-compression_level','12',dest]);

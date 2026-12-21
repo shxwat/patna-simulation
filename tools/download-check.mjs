@@ -9,19 +9,21 @@ import { brotliCompressSync, constants } from 'node:zlib';
 import assert from 'node:assert/strict';
 
 const root = resolve(process.env.BUILD || '.'), source = resolve(process.env.SOURCE || root);
-const code = readFileSync(resolve(root,'index.html'),'utf8').match(/src="\.\/(code-[a-f0-9]+|src)\/main.js"/)[1];
+const code = readFileSync(resolve(root,'index.html'),'utf8').match(/src="\.\/((?:play-[a-f0-9]+\/)?code-[a-f0-9]+|src)\/main.js(?:\?[^"]*)?"/)[1];
 const headersText = readFileSync(resolve(root,'_headers'),'utf8');
-const immutableCode = headersText.includes('/'+code+'/*\n  Cache-Control: public, max-age=31536000, immutable');
+const cacheDir = code.split('/')[0];
+const immutableCode = headersText.includes('/'+cacheDir+'/*\n  Cache-Control: public, max-age=31536000, immutable');
 const profile = mkdtempSync(resolve(tmpdir(), 'patna-cache-'));
-const query = '?debug&autostart&mode=custom&loc=marine-drive&simSeed=77&traffic=48&weather=clear&hour=15&q=balanced';
+const query = '?debug&autostart&start=drive&mode=custom&loc=marine-drive&simSeed=77&traffic=48&weather=clear&hour=15&q=balanced';
 const types = {'.js':'text/javascript','.mjs':'text/javascript','.html':'text/html','.json':'application/json',
   '.wasm':'application/wasm','.png':'image/png','.webp':'image/webp','.jpg':'image/jpeg','.svg':'image/svg+xml',
-  '.glb':'model/gltf-binary','.woff2':'font/woff2','.flac':'audio/flac','.wav':'audio/wav','.css':'text/css'};
+  '.glb':'model/gltf-binary','.woff2':'font/woff2','.flac':'audio/flac','.ogg':'audio/ogg','.wav':'audio/wav','.css':'text/css'};
 const seen = new Map();
 const fallback = process.env.BREAK_PACKS === '1';
 const grouped = readFileSync(resolve(source,code,'core/delivery.js'),'utf8').includes('"patrol":');
 const capture = process.env.DRIVE_PNG;
 const normal = process.env.NORMAL === '1';
+const story = process.env.STORY === '1';
 const failures = new Set();
 let hits = [];
 const server = createServer((req,res)=>{
@@ -29,7 +31,7 @@ const server = createServer((req,res)=>{
   const file = decodeURIComponent(url.pathname.slice(1)) || 'index.html';
   const base = file.startsWith('src/') ? source : root;
   const full = resolve(base,file);
-  if (!full.startsWith(base + sep) || !/^(assets\/|code-[a-f0-9]+\/|src\/|lib\/|index\.html$|icon|manifest|apple-touch)/.test(file)) return res.writeHead(404).end();
+  if (!full.startsWith(base + sep) || !/^(play-[a-f0-9]+\/|assets\/|code-[a-f0-9]+\/|src\/|lib\/|index\.html$|icon|manifest|apple-touch)/.test(file)) return res.writeHead(404).end();
   if (fallback && /-[0-9a-f]{20}\.(bin\.gz|flac|woff2|webp|glb)$/.test(file)) {
     failures.add(file);
     return res.writeHead(404).end();
@@ -43,9 +45,8 @@ const server = createServer((req,res)=>{
     seen.set(file,data);
   }
   const headers = {'Content-Type':types[ext]||'application/octet-stream','ETag':'"fixture-'+data.length+'"',
-    'Cache-Control':immutableCode && file.startsWith(code+'/')?'public, max-age=31536000, immutable':
-      file.startsWith('lib/')?'public, max-age=2592000, immutable':
-      file.startsWith('assets/') && !file.endsWith('/index.json')?'public, max-age=604800, stale-while-revalidate=2592000':'no-cache'};
+    'Cache-Control':immutableCode && file.startsWith(cacheDir+'/')?'public, max-age=31536000, immutable':
+      'no-cache'};
   if (['.js','.mjs','.json','.html','.css','.svg'].includes(ext)) headers['Content-Encoding']='br';
   const cached = req.headers['if-none-match'] === headers.ETag;
   hits.push([file,cached ? 0 : data.length]);
@@ -54,7 +55,7 @@ const server = createServer((req,res)=>{
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const results = [];
 try {
-  for (const visit of (fallback || normal || capture ? ['cold'] : ['cold','return'])) {
+  for (const visit of (fallback || normal || story || capture ? ['cold'] : ['cold','return'])) {
     hits = [];
     const browser = await chromium.launchPersistentContext(profile,{headless:true,viewport:{width:1280,height:720},
       args:process.platform==='darwin'?['--use-angle=metal','--ignore-gpu-blocklist']:[]});
@@ -64,7 +65,20 @@ try {
       page.on('console',m=>{if (/skipped incomplete|bundled base cast|Audio recording unavailable/.test(m.text()) || (!fallback && m.text().includes("pack unavailable"))) errors.push(m.text());});
       await page.addInitScript(()=>{let n=77;Math.random=()=>((n=(Math.imul(n,1664525)+1013904223)>>>0)/4294967296);});
       if (normal) await seedCompletedIntro(page);
-      await page.goto('http://127.0.0.1:'+server.address().port+'/'+(normal ? '' : capture ? query + '&capture&intro=0' : query));
+      await page.goto('http://127.0.0.1:'+server.address().port+'/'+(normal ? '' : story ? '?debug&live=0&q=balanced&simSeed=77&traffic=48' : capture ? query + '&capture&intro=0' : query));
+      if (story) {
+        await page.locator('#playStory').click({timeout:120000});
+        for (const id of ['train','notification','smile','flashback']) {
+          await page.waitForFunction(name => window.__game?.story?.current?.id === name &&
+            !__game.story.betweenShots && __game.story.clock > .2, id, {timeout:90000});
+          if (id !== 'flashback') await page.keyboard.press('Escape');
+        }
+        await page.waitForFunction(()=>__game.story.audio.stats.voices>0,null,{timeout:30000});
+        assert.ok(hits.some(([file])=>file.endsWith('/audio/story/ch1_s4_raghu_01.ogg')));
+        assert.deepEqual(errors,[]);
+        console.log('PASS new game, train, flashback and dialogue from the release');
+        continue;
+      }
       if (capture) {
         await page.waitForFunction(()=>window.__step,null,{timeout:180000});
         const pixels = await page.evaluate(async landmark => {
@@ -105,6 +119,7 @@ try {
         continue;
       }
       await page.waitForFunction(()=>window.__game&&!document.getElementById('loading'),null,{timeout:150000});
+      const boot = await page.evaluate(()=>window.__boot);
       const ready = hits.reduce((s,r)=>s+r[1],0);
       await page.keyboard.down('w');
       await page.waitForTimeout(5000);
@@ -113,7 +128,7 @@ try {
         const {A,CARS}=await import('/'+code+'/core/assets.js');
         return {cast:A.pedestrians.length,cars:CARS.filter(k=>A.veh[k]).length,samples:__game.sound?.stats?.samples,car:__game.car.variant,x:__game.car.x,z:__game.car.z};
       },code);
-      const summary={visit,ready,bytes:hits.reduce((s,r)=>s+r[1],0),requests:hits.length,stats,errors};
+      const summary={visit,boot,ready,bytes:hits.reduce((s,r)=>s+r[1],0),requests:hits.length,stats,errors};
       console.log(summary);
       results.push({...summary,hits:hits.slice()});
       assert.deepEqual(errors,[]);
@@ -141,14 +156,22 @@ try {
         }
       }
       assert.equal(stats.cars,18);
-      assert.equal(stats.samples,31);
+      assert.equal(stats.samples,32);
       if (fallback) {
         console.log('Missing release files tested',failures.size);
         assert.ok(failures.size >= 40);
       }
-      if (immutableCode && visit === 'return') assert.ok(!hits.some(([file])=>file.startsWith(code+'/')));
+      if (immutableCode && visit === 'return') {
+        // Slightly different distances at the five-second cutoff can cross a
+        // streaming boundary. Report all requests, but only a previously
+        // downloaded URL can be a cache regression.
+        const cold = new Set(results[0].hits.map(([file])=>file));
+        const release = hits.filter(([file])=>file.startsWith(cacheDir+'/'));
+        console.log('Return release requests',release);
+        assert.deepEqual(release.filter(([file])=>cold.has(file)),[], 'Release files requested again');
+      }
       if (immutableCode && !fallback) assert.ok(!hits.some(([file])=>file.endsWith('.wav') || file.endsWith('.ttf') ||
-        /^assets\/(pedestrians\/(adults\/)?|models\/cars\/)[^/]+\.glb$/.test(file)));
+        /(?:^|\/)assets\/(pedestrians\/(adults\/)?|models\/cars\/)[^/]+\.glb$/.test(file)));
     } finally { await browser.close(); }
   }
   if(process.env.OUT) writeFileSync(process.env.OUT,JSON.stringify(results));

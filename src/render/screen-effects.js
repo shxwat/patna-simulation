@@ -207,8 +207,9 @@ export function screenEffects(renderer, compact, force, options = {}) {
          + texture2D(glow1, uv + vec2(0., glow1Pixel.y)).rgb + texture2D(glow1, uv - vec2(0., glow1Pixel.y)).rgb) * .165;
       vec3 glowSum = texture2D(glow0, uv).rgb * .18 + g1 * .34 + texture2D(glow2, uv).rgb * .48;
       color += glowSum * (bloom * .62) / max(.001, toneMappingExposure);
-      // camera white balance: a touch warm
-      color = mix(color, color * vec3(1.025, 1., .965), grade);
+      // Keep diffuse daylight neutral on concrete and chrome. The sun below
+      // supplies the warm light at dawn and dusk.
+      color = mix(color, color * vec3(1.008, 1., .994), grade);
       // golden hour: the low sun's amber over everything, more in the shadows' lift than in the highlights
       color *= mix(vec3(1.), vec3(1.065, 1., .91), warmth);
       color = AgXToneMapping(color);
@@ -219,9 +220,9 @@ export function screenEffects(renderer, compact, force, options = {}) {
       color = mix(color, color * color * (3. - 2. * color), .16 * grade);
       float luma = dot(color, vec3(.2126, .7152, .0722));
       float chroma = max(color.r, max(color.g, color.b)) - min(color.r, min(color.g, color.b));
-      color = max(vec3(0.), mix(vec3(luma), color, 1. + grade * (.07 - .05 * smoothstep(.12, .55, chroma))));
+      color = max(vec3(0.), mix(vec3(luma), color, 1. + grade * (.105 - .085 * smoothstep(.12, .55, chroma))));
       float shadowT = 1. - smoothstep(.0, .42, luma), highT = smoothstep(.40, .95, luma);
-      color = max(vec3(0.), color + grade * (vec3(.002, .001, -.001) * shadowT + vec3(.010, .004, -.007) * highT * (.6 + warmth)));
+      color = max(vec3(0.), color + grade * (vec3(.0004, .0016, .003) * shadowT + vec3(.010, .004, -.007) * highT * (.6 + warmth)));
       color = mix(color * 12.92, 1.055 * pow(color, vec3(1. / 2.4)) - .055, step(vec3(.0031308), color));
       gl_FragColor = vec4(color, dot(color, vec3(.299, .587, .114)));
     }`, uniforms);
@@ -256,8 +257,11 @@ export function screenEffects(renderer, compact, force, options = {}) {
       } else if (sharpen == 0.) {
         // Native resolution: reuse the FXAA taps for bounded luma detail.
         float fine = middle.a - .25 * (nw + ne + sw + se);
-        float gain = .47 * smoothstep(.005, .024, high - low);
-        color += clamp(fine * gain, -.014, .014);
+        // Recover texture contrast on asphalt and panels without sharpening
+        // the edges FXAA resolves or pushing highlights out of gamut.
+        float gain = .62 * smoothstep(.006, .026, high - low);
+        float room = min(.018, min(middle.a, 1. - middle.a) * .35);
+        color += clamp(fine * gain, -room, room);
       } else {
         // the world was drawn below the canvas resolution: contrast-adaptive sharpening restores the
         // texture detail lost to the upscale (weaker where the neighbourhood is already contrasty)

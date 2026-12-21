@@ -27,19 +27,37 @@ function corridor(streets) {
   return segs;
 }
 
-// distance from (x, z) to the nearest centreline of another named street (junction mouths stay clear)
-function crossDistance(streets, x, z, skip) {
-  let best = Infinity;
+// Sign and booth queries only visit the corridor and its footpaths. Filter
+// once, retaining the 40 m search margin used by the exact segment test.
+function crossingSegments(streets, segs) {
+  let left = Infinity, right = -Infinity, bottom = Infinity, top = -Infinity;
+  for (const s of segs) {
+    const pad = 41 + STREET_WIDTHS[s.cls] / 2 + FOOTPATH[s.cls];
+    left = Math.min(left, Math.min(s.ax, s.bx) - pad);
+    right = Math.max(right, Math.max(s.ax, s.bx) + pad);
+    bottom = Math.min(bottom, Math.min(s.az, s.bz) - pad);
+    top = Math.max(top, Math.max(s.az, s.bz) + pad);
+  }
+  const nearby = [];
   for (const s of streets) {
-    if (skip.test(s.name || '') || s.br || (s.cls ?? 9) > 3) continue;
-    const p = s.pts;
-    for (let i = 1; i < p.length; i++) {
-      const [ax, az] = p[i - 1], [bx, bz] = p[i];
-      if (Math.min(ax, bx) - 40 > x || Math.max(ax, bx) + 40 < x || Math.min(az, bz) - 40 > z || Math.max(az, bz) + 40 < z) continue;
-      const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
-      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
-      best = Math.min(best, Math.hypot(ax + dx * t - x, az + dz * t - z));
+    if (s.br || (s.cls ?? 9) > 3 || ROAD.test(s.name || '')) continue;
+    for (let i = 1; i < s.pts.length; i++) {
+      const [ax, az] = s.pts[i - 1], [bx, bz] = s.pts[i];
+      if (Math.min(ax, bx) > right || Math.max(ax, bx) < left ||
+          Math.min(az, bz) > top || Math.max(az, bz) < bottom) continue;
+      nearby.push({ ax, az, bx, bz });
     }
+  }
+  return nearby;
+}
+
+function crossDistance(crossings, x, z) {
+  let best = Infinity;
+  for (const {ax, az, bx, bz} of crossings) {
+    if (Math.min(ax, bx) - 40 > x || Math.max(ax, bx) + 40 < x || Math.min(az, bz) - 40 > z || Math.max(az, bz) + 40 < z) continue;
+    const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
+    best = Math.min(best, Math.hypot(ax + dx * t - x, az + dz * t - z));
   }
   return best;
 }
@@ -47,6 +65,7 @@ function crossDistance(streets, x, z, skip) {
 export function boringRoad(scene, W, terrain, { low = false } = {}) {
   const segs = corridor(W.streets);
   if (!segs.length) return 0;
+  const crossings = crossingSegments(W.streets, segs);
   const groundAt = (x, z) => terrain.at(x, z);
   const nearPlot = (x, z, pad) => BORING_PLOTS.some(P => Math.hypot(x - P.x, z - P.z) < Math.max(P.w, P.d) / 2 + pad);
   // Register collisions only after the corresponding asset has loaded.
@@ -76,7 +95,7 @@ export function boringRoad(scene, W, terrain, { low = false } = {}) {
       const nx = sg.tz * side, nz = -sg.tx * side;   // normal pointing to this side's footpath
       const x = cx + nx * back, z = cz + nz * back, yaw = Math.atan2(-nx, -nz);   // boards face the road
       n++;
-      if (nearPlot(x, z, 6) || crossDistance(W.streets, x, z, ROAD) < 12) continue;
+      if (nearPlot(x, z, 6) || crossDistance(crossings, x, z) < 12) continue;
       if (n % 3 === 0) {
         // unipoles stand a little further back, square to the traffic so both faces read
         kit.push([UNIPOLES[(n / 3 | 0) % UNIPOLES.length], cx + nx * (back + 1.2), cz + nz * (back + 1.2), Math.atan2(sg.tx, sg.tz) + (side > 0 ? 0 : Math.PI)]);
@@ -90,7 +109,7 @@ export function boringRoad(scene, W, terrain, { low = false } = {}) {
   for (const sg of segs) {
     for (let s = 0; s < sg.len; s += 6) {
       const x = sg.ax + sg.tx * s, z = sg.az + sg.tz * s;
-      if (crossDistance(W.streets, x, z, ROAD) > 2.5 || booths.some(b => Math.hypot(b[0] - x, b[1] - z) < 120)) continue;
+      if (crossDistance(crossings, x, z) > 2.5 || booths.some(b => Math.hypot(b[0] - x, b[1] - z) < 120)) continue;
       booths.push([x, z, sg]);
     }
   }

@@ -327,6 +327,11 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
       kd.leaf.customDepthMaterial = cardDepthMaterial(.45, kd.k === 4 ? 1.4 : 1, true);
       const w = new THREE.InstancedMesh(geo.wood, barkMaterial(quality.low), K); w.count = 0; w.visible = false; w.castShadow = true; w.receiveShadow = true; w.userData.species = kd.name; group.add(w); kd.near.push(w);
     }
+    // Empty near slots otherwise first link their colour and wind-specific
+    // depth programs as the player approaches this species at driving speed.
+    // Include them in the existing 4px warm-up. No instances are added.
+    kd.leaf.userData.warmOnLoad = true;
+    for (const wood of kd.near) wood.userData.warmOnLoad = true;
     kd.leaf.userData.species = kd.name;
     kd.leaf.geometry.setAttribute('fade', kd.fade);
     // The per-instance tint must exist before the first frame. If setColorAt() first creates it between a

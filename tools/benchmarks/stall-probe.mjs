@@ -145,7 +145,7 @@ export function identifyPrograms(){
     const path=[];
     for(let o=mesh;o;o=o.parent)path.push(o.name||o.type);
     uses.push({at:now-start,ms,path,material:material?.name,type:material?.type,attributes:Object.keys(mesh?.geometry?.attributes||{}),
-      vertices:mesh?.geometry?.attributes?.position?.count,source:mesh?.material?.name,id:owner?.id,key:owner?.cacheKey?.slice(0,180)});
+      vertices:mesh?.geometry?.attributes?.position?.count,source:mesh?.material?.name,map:mesh?.material?.map?.name,alpha:mesh?.material?.alphaMap?.name,species:mesh?.userData?.species,id:owner?.id,key:owner?.cacheKey?.slice(0,180)});
     return v;
   };
 }

@@ -40,6 +40,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Install lossless game packers
+        if: github.ref_name == 'stage'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends webp ffmpeg python3-fonttools python3-brotli
+          npm ci --prefix tools --no-audit --no-fund
+          echo "PACK_PYTHON=/usr/bin/python3" >> "$GITHUB_ENV"
       - name: Build dist/ (and upload oversized files to R2)
         run: node deploy/cloudflare/build.mjs ${{ github.ref_name }}
       - name: Deploy to Cloudflare Pages
