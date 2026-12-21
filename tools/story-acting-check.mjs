@@ -32,6 +32,16 @@ try {
       actor.pose('shock', 0);
       const result = { id, open, closed, brow, material: actor.avatar.eyeMaterial.name };
       if (id === 'raghu' || id === 'mamaji') {
+        actor.pose('prayer', 1);
+        actor.pose('lookDown', 0.38);
+        tick(90);
+        const left = at(actor.bone('LeftHandMiddle3'));
+        const right = at(actor.bone('RightHandMiddle3'));
+        result.prayerGap = left.distanceTo(right);
+        result.prayerHeight = Math.min(left.y, right.y) - at(actor.bone('Spine2')).y;
+        actor.pose('prayer', 0);
+        actor.pose('lookDown', 0);
+        tick(60);
         const cup = makeProp('chaiCup');
         actor.attach(cup);
         actor.sip(0.25);
@@ -84,7 +94,10 @@ try {
   console.table(samples);
   for (const s of samples) {
     assert.ok(s.open > 0.55 && s.closed < 0.05 && s.brow > 0.8, s.id);
-    if (s.sip !== undefined) assert.ok(s.sip < 0.23 && s.sip > 0.11 && s.grip < 0.09 && s.rest > 0.35, s.id);
+    if (s.sip !== undefined) {
+      assert.ok(s.prayerGap > 0.009 && s.prayerGap < 0.025 && s.prayerHeight > 0.1, s.id + ' prayer pose');
+      assert.ok(s.sip < 0.23 && s.sip > 0.11 && s.grip < 0.09 && s.rest > 0.35, s.id);
+    }
     if (s.screen !== undefined) {
       assert.ok(s.screen > 0.87 && s.phoneGrip < 0.08);
       assert.ok(s.bow < 0.075, 'Both fingertips should reach the shoes');

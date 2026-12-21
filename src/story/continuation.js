@@ -30,7 +30,9 @@ async function convoy(ctx) {
   face(m, r);
   m.attach('chaiCup');
   const phone = r.attach('phone');
-  phone.userData.notify({ time: '8:12', notify: false });
+  const minutes = Math.round(ctx.scene.hour * 60);
+  const time = (Math.floor(minutes / 60) % 12 || 12) + ':' + String(minutes % 60).padStart(2, '0');
+  phone.userData.notify({ time, notify: false });
   // Use the actual screen normal so a change to the grip cannot turn the
   // close-up into a side view of the casing.
   const centre = phone.position.clone(),
@@ -194,19 +196,18 @@ async function mandir(ctx) {
     m = person(ctx, 'mamaji', plaza(97.8, -10));
   for (const a of [r, m, person(ctx, 'customer', plaza(104, -13)), person(ctx, 'hawker', plaza(96, -14))]) {
     face(a, temple);
-    a.pose('pranam', 0.95).pose('lookDown', 0.38);
+    a.pose('prayer', 1).pose('lookDown', 0.38);
   }
   ctx.cue('mandirBell');
   await ctx.parallel(
     into(ctx, offset(plaza(94, 1), 0, 0, 4.6), offset(temple, 0, 0, 10), 3, 28),
     ctx.title({ text: 'Mahavir Mandir', kicker: 'PATNA JUNCTION', duration: 2.8 })
   );
-  await shot(ctx, offset(gate, 1.6, -1.3, 1.52), offset(gate, -0.35, 0, 1.4), 0.65, 39);
+  await shot(ctx, offset(gate, 1.45, -1.85, 1.45), offset(gate, -0.4, 0, 1.28), 0.65, 37);
   await ctx.say('raghu', 'Bas itni taaqat dena ki mehnat kar sakein. Ghar waalon ka sahara banna hai.', {
     kind: 'think',
   });
-  r.pose('pranam', 0).pose('lookDown', 0);
-  m.pose('pranam', 0);
+  for (const actor of [r, m]) actor.pose('prayer', 0).pose('lookDown', 0);
   ctx.cue('phoneChime');
   await ctx.parallel(r.moveTo(plaza(99, -6), { speed: 1.6 }), shot(ctx, offset(gate, -3, 4, 1.6), r, 2.8));
 }

@@ -180,7 +180,10 @@ async function confrontation(ctx) {
   r.pose('shock', 0.8);
   await ctx.say('raghu', 'Andha hai kya!');
   await approach(ctx, cast, false);
-  await shot(ctx, offset(park, -1.4, 2.8, 1.47), r, 0.65);
+  // The default seated target is at car-window height. The Bullet's
+  // higher saddle put the rider's helmet above the top cinematic bar.
+  const rider = offset(park, 0, 0, 1.42);
+  await shot(ctx, offset(park, -1.4, 2.8, 1.47), rider, 0.65);
   await ctx.say('raghu', 'Bhai, dekh ke chala lo. Raat ho rahi, andhera hai bahut.');
   await shot(ctx, offset(park, 1.28, 0.4, 1.48), men[0], 0.5, 39);
   await speak(ctx, 1, 'Arey, ye toh wahi chutiya hai jo thodi der pehle mila tha.');
@@ -189,7 +192,7 @@ async function confrontation(ctx) {
   await speak(ctx, 2, 'Main toh ye soch raha hoon, is pe Bullet lene ke paise kahan se aaye?');
   await speak(ctx, 2, 'Bata, chori ki toh nahi hai?');
   r.pose('shock', 0).pose('frown', 0.7);
-  await shot(ctx, offset(park, 0.94, 1.67, 1.34), r, 0.55, 42);
+  await shot(ctx, offset(park, 1.07, 1.95, 1.47), rider, 0.55, 40);
   await ctx.say(
     'raghu',
     'Kisi ki bhi ho, tujhe kya matlab? Aur main apne kaam se kaam rakhna chahta hoon. Mujhe shauk nahi hai tumse munh lagne ka.'
@@ -435,7 +438,7 @@ async function thana(ctx) {
   await desk();
   await police('Kahan pe hua? Dhyan se dekha tha kisi ko?');
   await ctx.say('raghu', 'Digha ki taraf. Wahi ladke delivery ke waqt bhi mile the.');
-  await shot(ctx, at(-1.82, 0.35, 1.24), at(-0.25, -0.6, 1.04), 0.7);
+  await shot(ctx, at(1.13, -0.22, 1.41), at(0.03, -0.89, 1.12), 0.7, 44);
   officer.lookAt(null).play('phoneTalk');
   ctx.deskPhone.visible = false;
   await ctx.wait(2.3);

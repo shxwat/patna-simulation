@@ -333,12 +333,18 @@ export class Actor {
         const calling = this.clip === 'phoneTalk';
         s.call = THREE.MathUtils.damp(s.call || 0, calling ? 1 : 0, 9, dt);
         if (s.call > .01 && b.Head && b.LeftHand && b.RightHand) {
-          const ear = b.Head.getWorldPosition(v1);
-          ear.x += .132; ear.y -= .015; ear.z += .035;
-          reach(b.LeftArm, b.LeftForeArm, b.LeftHand, ear, v2.set(.56, -1, .24), s.call);
+          // Aim the top speaker at the ear. The wrist sits below and in
+          // front of it, with the bottom microphone beside the jaw.
+          const wrist = b.Head.getWorldPosition(v1);
+          wrist.x += .125; wrist.y -= .066; wrist.z += .128;
+          reach(b.LeftArm, b.LeftForeArm, b.LeftHand, wrist, v2.set(.56, -1, .24), s.call);
           orientHand(b.LeftHand, b.LeftHandMiddle1, b.LeftHandIndex1, b.LeftHandPinky1,
-            v1.set(0, 1, -.2), v2.set(0, .2, 1), s.call);
-          if (s.call > .35) av.holdPhone();
+            v1.set(0, .76, -.65).normalize(), v2.set(0, .65, .76).normalize(), s.call);
+          if (s.call > .35) {
+            av.holdPhone();
+            // Match the handset on the desk without changing the shared mesh.
+            av.callPhone?.scale.set(.076 / .068, .145 / .119, .015 / .012);
+          }
         }
         if (av.callPhone) av.callPhone.visible = s.call > .35;
       }

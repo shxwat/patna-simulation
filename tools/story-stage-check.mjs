@@ -19,6 +19,7 @@ try {
   assert.equal(await page.locator('#career [data-do="arrival"]').innerText(), 'Start');
   await page.locator('[data-do="arrival"]').click();
   await page.waitForFunction(() => __game.story?.current?.id === 'train');
+  const freeRoamMap = await page.evaluateHandle(() => __game.walker.av.eyeMaterial.map);
   const seen = new Set();
   for (let i = 0; i < (review ? 6500 : 2200); ++i) {
     const status = await page.evaluate(
@@ -29,6 +30,10 @@ try {
         if (!s.active) return null;
         const state = [scene, s.mode, g.mode].join('/');
         if (s.mode === 'playable') {
+          if (g.mode === 'foot') {
+            const outfit = s.actors.get('raghu').body.avatar.eyeMaterial.map;
+            if (!outfit || g.walker.av.eyeMaterial.map !== outfit) throw Error('Changed outfit during ' + scene);
+          }
           if (scene === 'walkToAuto') {
             const props = s.actors.get('raghu').props;
             for (const key of ['suitcase', 'duffel']) {
@@ -87,7 +92,22 @@ try {
     await page.evaluate(() => [__game.story.active, __game.career.state.chapter, __game.career.state.run]),
     [false, 1, null]
   );
+  const exit = await page.evaluate(() => {
+    const g = __game;
+    for (let i = 0; i < 60; i++) __step(1 / 60, [], false);
+    const w = g.walker;
+    const pose = { x: w.x, y: w.y, z: w.z };
+    const floor = g.world.walkAt(w.x, w.z, w.y);
+    const visible = w.group.visible;
+    for (let i = 0; i < 60; i++) __step(1 / 60, ['KeyW'], i === 59);
+    return { mode: g.mode, pose, floor, visible, distance: Math.hypot(w.x - pose.x, w.z - pose.z) };
+  });
+  console.log('Post-story walk', exit);
+  assert.equal(exit.mode, 'foot');
+  assert.ok(exit.visible && Math.abs(exit.pose.y - exit.floor) < 0.1 && exit.distance > 0.25);
   await page.evaluate(() => __game.career.toggle());
+  assert.ok(await page.evaluate(map => __game.walker.av.eyeMaterial.map === map, freeRoamMap));
+  await freeRoamMap.dispose();
   assert.equal(await page.locator('#career [data-do="arrival"]').innerText(), 'Replay Act 1');
   assert.equal(await page.locator('#career [data-do^="replay-"]').count(), 0);
   assert.doesNotMatch(await page.locator('#career').innerText(), /Jobs|Boring Road Rush|10 chapters/i);

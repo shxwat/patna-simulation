@@ -159,7 +159,7 @@ export function holdProp(body, prop) {
         // The chassis is 72 x 155 x 8.5 mm. Support its back with the four
         // fingers and bring only the thumb around the near edge to the glass.
         const local = (x, y, z) => wrist.set(x, y, z).applyQuaternion(prop.quaternion).add(prop.position);
-        goal.copy(local(0.031, -0.013, -0.031));
+        goal.copy(local(0.025, -0.013, -0.033));
         hand(
           'Right',
           goal,
@@ -169,11 +169,16 @@ export function holdProp(body, prop) {
         for (const name of ['Index', 'Middle', 'Ring', 'Pinky']) {
           for (let i = 1; i <= 3; i++) b['RightHand' + name + i].quaternion.identity();
         }
-        // Relax the fingertips around the far edge, clear of the glass.
-        b.RightHandMiddle3.rotateX(.38);
-        b.RightHandIndex3.rotateX(.25);
-        b.RightHandRing3.rotateX(.28);
-        b.RightHandPinky3.rotateX(.16);
+        // The longer fingers wrap around the far edge. The shorter pair
+        // supports the back, stopping short of the glass at full flexion.
+        b.RightHandIndex2.rotateX(.08);
+        b.RightHandIndex3.rotateX(.46);
+        b.RightHandMiddle2.rotateX(.37);
+        b.RightHandMiddle3.rotateX(.7);
+        b.RightHandRing2.rotateX(.4);
+        b.RightHandRing3.rotateX(.63);
+        b.RightHandPinky2.rotateX(.18);
+        b.RightHandPinky3.rotateX(.36);
         local(0.043, -0.01, 0.019);
         pole.set(1, 0, 0.3).applyQuaternion(prop.quaternion).transformDirection(root.matrixWorld);
         reach(b.RightHandThumb1, b.RightHandThumb2, b.RightHandThumb3, root.localToWorld(wrist), pole, 1);

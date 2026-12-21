@@ -66,7 +66,7 @@ export function createStoryUI() {
   const title = el('div', 'st-title'); title.setAttribute('aria-live', 'polite');
   const skip = el('button', 'st-skip'); skip.type = 'button'; skip.hidden = true;
   const skipLabel = el('span', null, 'Skip scene'), skipKey = el('kbd'); skip.append(skipLabel, skipKey);
-  root.append(memory, tap, phoneHost, prompt, objective, barTop, barBottom, fadeEl, sub, title, skip);
+  root.append(memory, tap, phoneHost, barTop, barBottom, prompt, objective, fadeEl, sub, title, skip);
   document.body.append(root);
 
   // ------------------------------------------------------------ subtitles
@@ -138,9 +138,11 @@ export function createStoryUI() {
   addEventListener('keydown', onKey, true);
 
   // ------------------------------------------------------------ phone
-  let phoneEl = null;
-  function phone({ from = '❤️', text = '', time = '', date = '', app = 'Messages', status = 'online', messages } = {}) {
-    phoneEl?.remove();
+  let currentPhone = null;
+  function phone(spec = {}) {
+    if (currentPhone?.spec === spec && currentPhone.el.isConnected) return currentPhone;
+    const { from = '❤️', text = '', time = '', date = '', app = 'Messages', status = 'online', messages } = spec;
+    currentPhone?.el.remove();
     const msgs = messages || (Array.isArray(text) ? text : [text]);
     const when = time || new Date().toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }).replace(/\s?[ap]m$/i, '');
     const day = date || new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
@@ -151,7 +153,7 @@ export function createStoryUI() {
     icons.append(el('span', null, '4G'), sig, el('span', 'bat'));
     bar.append(el('span', null, when), icons);
     // lock screen with the banner
-    const lock = el('div', 'lock'); lock.append(el('div', 'clock', when), el('div', 'date', day), el('div', 'hint', 'Swipe up to unlock'));
+    const lock = el('div', 'lock'); lock.append(el('div', 'clock', when), el('div', 'date', day), el('div', 'hint', 'Tap to open'));
     const note = el('div', 'note'), appIcon = el('span', 'app');
     appIcon.innerHTML = CHAT_ICON;
     const meta = el('div', 'meta'); meta.append(el('span', null, app), el('span', null, '•'), el('span', null, 'now'));
@@ -164,10 +166,10 @@ export function createStoryUI() {
     const foot = el('footer'); foot.append(el('span', null, 'Message'), el('i', null, '🎤'));
     chat.append(head, thread, foot);
     screen.append(lock, note, chat, bar, el('i', 'cam'));
-    ph.append(screen); phoneHost.append(ph); phoneEl = ph;
+    ph.append(screen); phoneHost.append(ph);
     let opened = null;
     const api = {
-      el: ph,
+      el: ph, spec,
       // shows the chat; resolves once every message bubble is in
       open() {
         if (opened) return opened;
@@ -193,10 +195,11 @@ export function createStoryUI() {
         if (!ph.isConnected) return;
         ph.removeAttribute('data-show');
         await sleep(reduced() ? 320 : 720);
-        ph.remove(); if (phoneEl === ph) phoneEl = null;
+        ph.remove(); if (currentPhone === api) currentPhone = null;
       },
     };
-    note.addEventListener('click', () => api.open());
+    currentPhone = api;
+    ph.addEventListener('click', () => api.open(), { once: true });
     // raise the phone, then drop the banner in
     frame().then(() => { ph.setAttribute('data-show', ''); return sleep(reduced() ? 120 : 650); }).then(() => ph.setAttribute('data-note', ''));
     return api;
@@ -290,14 +293,14 @@ export function createStoryUI() {
     // skipButton(onSkip, { label, key }): key is an optional KeyboardEvent.code (e.g. 'Backspace')
     skipButton(handler, { label = 'Skip scene', key = null } = {}) {
       onSkip = handler; skipKeyCode = key;
-      skipLabel.textContent = label; skipKey.textContent = key ? key.replace(/^Key/, '') : '';
+      skipLabel.textContent = label; skipKey.textContent = key ? key.replace(/^Key/, '') : 'Esc';
       skip.hidden = false;
     },
     hideSkip() { skip.hidden = true; onSkip = null; skipKeyCode = null; },
     // drop whatever is on screen (a skipped scene) without tearing the overlay down
     reset() {
       if (line) finishLine(line);
-      phoneEl?.remove(); phoneEl = null;
+      currentPhone?.el.remove(); currentPhone = null;
       titleToken++; title.removeAttribute('data-show');
       this.clearPrompt(); this.objective(null); this.memory(false);
     },

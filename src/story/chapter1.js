@@ -12,6 +12,22 @@ const offsetFrom = (p, right, up, forward) => {
   return [p.x + right * c + forward * s, (p.y ?? 0) + up, p.z - right * s + forward * c];
 };
 
+const trainMessages = {
+  from: '❤️',
+  text: 'Patna pahunch gaye?',
+  time: '7:12',
+  date: 'Sun, 7 Jan',
+  messages: ['Patna pahunch gaye?', 'Apna dhyan rakhna... aur ghoomna kam, kaam zyada 😉'],
+};
+
+// A checkpoint can start mid-conversation with no previous director shot.
+function phoneShot(ctx, raghu, duration) {
+  return ctx.shot({
+    anchor: 'set', pose: [-.34, 2.62, 1.46], look: raghu, aim: [0.05, .96, 0.16],
+    lens: 35, dof: .95, duration, shake: .25,
+  });
+}
+
 function mountLuggage(raghu) {
   raghu.attach('suitcase', 'RightHand', { mount: 'roll' });
   raghu.attach('duffel', 'Spine2', { mount: 'shoulder' });
@@ -103,40 +119,16 @@ export default {
         raghu.seat(ctx.set, 'windowSeat', { clip: 'sitIdle' });
         raghu.lookAt(null);
         const phone = raghu.attach('phone', 'RightHand');
-        phone.userData?.notify?.({ from: '❤️', text: 'Patna pahunch gaye?', time: '7:12' });
+        phone.userData?.notify?.(trainMessages);
       },
       async run(ctx) {
         const raghu = ctx.actor('raghu');
         ctx.ambience('trainCabin', true, { gain: 0.65, fade: 0.6 });
         ctx.cue('phoneChime', { gain: 0.9 });
 
-        // Over-the-shoulder shot as Raghu lifts his phone
-        await ctx.shot({
-          anchor: 'set',
-          pose: [-.34, 2.62, 1.46],
-          look: raghu,
-          aim: [0.05, .96, 0.16],
-          lens: 35,
-          dof: 0.95,
-          duration: 2.2,
-          blend: 0.4,
-          shake: 0.25,
-        });
-
-        ctx.scene._phoneUI = ctx.phone({
-          from: '❤️',
-          text: 'Patna pahunch gaye?',
-          time: '7:12',
-          status: 'online',
-          messages: [
-            'Patna pahunch gaye?',
-            'Apna dhyan rakhna... aur ghoomna kam, kaam zyada 😉',
-          ],
-        });
+        await phoneShot(ctx, raghu, 2.2);
+        ctx.phone(trainMessages);
         await ctx.wait(1.6);
-      },
-      end(ctx) {
-        ctx.scene._phoneUI?.close?.();
       },
     },
 
@@ -159,18 +151,12 @@ export default {
       },
       async run(ctx) {
         const raghu = ctx.actor('raghu');
-        const prev = ctx.story.chapter.scenes[1]._phoneUI;
-        const ph = prev || ctx.phone({
-          from: '❤️',
-          time: '7:12',
-          status: 'online',
-          messages: [
-            'Patna pahunch gaye?',
-            'Apna dhyan rakhna... aur ghoomna kam, kaam zyada 😉',
-          ],
-        });
+        raghu.lookAt(null);
+        await phoneShot(ctx, raghu, 0);
+        // Continue the same screen, or create it if this scene was resumed directly.
+        const ph = ctx.phone(trainMessages);
         await ph.open();
-        await ctx.wait(1.2);
+        await ctx.wait(2.8);
         await ph.close();
 
         // Close-up on Raghu's half-smile as he gazes back out the window

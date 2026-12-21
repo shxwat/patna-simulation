@@ -16,7 +16,7 @@ export function face(a, b) {
 }
 export function person(ctx, id, p, clip = 'idle') {
   const a = ctx.actor(id, p);
-  a.lookAt(null).pose('warm', 0).pose('shock', 0).pose('frown', 0).pose('pranam', 0).pose('lookDown', 0);
+  a.lookAt(null).pose('warm', 0).pose('shock', 0).pose('frown', 0).pose('pranam', 0).pose('prayer', 0).pose('lookDown', 0);
   a.play(clip);
   return a;
 }
@@ -58,7 +58,7 @@ export function scene(id, hour, cast, run, options = {}) {
         for (const a of ctx.actors.values()) {
           if (a.seated) a.leaveSeat();
           for (const name of [...a.props.keys()]) drop(a, name);
-          a.pose('pranam', 0).pose('lookDown', 0);
+          a.pose('pranam', 0).pose('prayer', 0).pose('lookDown', 0);
         }
         for (const v of [...ctx.vehicles.values()]) if (!v.controlled) v.dispose();
         if (ctx.exitPoint) person(ctx, 'raghu', ctx.exitPoint);

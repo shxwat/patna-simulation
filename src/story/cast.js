@@ -46,7 +46,7 @@ const CLIPS = {
 const FALLBACK = { sprint: 'run', run: 'walk', stroll: 'walk', carry: 'walk', walk: 'stroll', phoneTalk: 'phone', phone: 'talkIdle',
   talk: 'talkIdle', sitTalk: 'sitIdle', sitIdle: 'sitCar', sitGround: 'sitIdle', consume: 'interact', interact: 'yes', foldArms: 'idle' };
 const GAITS = { walk2: 1, walk: 1, run: 1, sprint: 1, carry: 1 };
-const OVERLAYS = ['hug', 'lookDown', 'pranam', 'wave', 'shock', 'warm', 'frown', 'lowerPhone'];
+const OVERLAYS = ['hug', 'lookDown', 'pranam', 'prayer', 'wave', 'shock', 'warm', 'frown', 'lowerPhone'];
 
 let crowdMotion = null, storyMotion = null, atlas = null;
 const templates = new Map(), ready = new Map();   // id -> Promise<template>, id -> template
@@ -296,7 +296,7 @@ class Body {
     object.removeFromParent();
   }
 
-  // Procedural overlays on top of the clip, 0..1 (eased): 'hug', 'lookDown', 'pranam', 'wave'
+  // Procedural overlays on top of the clip, 0..1 (eased): 'hug', 'lookDown', 'pranam', 'prayer', 'wave'
   pose(name, weight = 1) {
     if (name in this.targets) this.targets[name] = THREE.MathUtils.clamp(weight, 0, 1);
   }
@@ -352,6 +352,19 @@ class Body {
     if (w.lookDown > 0) {
       const k = w.lookDown;
       turn(b.Spine2, lat, .08 * k); turn(b.Neck, lat, .22 * k); turn(b.Head, lat, .38 * k);
+    }
+    if (w.prayer > 0) {
+      // Namaste at chest height. Both wrists follow the same breathing anchor.
+      const k = w.prayer, y = chestY();
+      for (const side of ['Left', 'Right']) {
+        const sign = side === 'Left' ? 1 : -1;
+        const hand = side + 'Hand';
+        arm(side, local(sign * .026, y, .255), k, sign, -1, -.2);
+        poseHand(b, side, 'prayer', k);
+        const lift = v1.set(-sign * .09, 1, .12).normalize().applyQuaternion(gq);
+        const span = v2.set(0, -.12, 1).normalize().applyQuaternion(gq);
+        orientHand(b[hand], b[hand + 'Middle1'], b[hand + 'Index1'], b[hand + 'Pinky1'], lift, span, k);
+      }
     }
     if (w.wave > 0) {
       const k = w.wave, y = chestY();

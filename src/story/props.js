@@ -173,14 +173,14 @@ function phone() {
   const W = 0.072, H = 0.155, D = 0.0085;
   const screenCanvas = document.createElement('canvas'); screenCanvas.width = 256; screenCanvas.height = 552;
   const screenTex = new THREE.CanvasTexture(screenCanvas); screenTex.colorSpace = THREE.SRGBColorSpace; screenTex.anisotropy = 4;
-  const paint = ({ time = '7:12', from = '', text = '', notify = true } = {}) => {
+  const paint = ({ time = '7:12', date = '', from = '', text = '', notify = true } = {}) => {
     const g = screenCanvas.getContext('2d'), w = 256, h = 552;
     const bg = g.createLinearGradient(0, 0, w, h);
     bg.addColorStop(0, '#2b1d4a'); bg.addColorStop(0.55, '#7a3b4c'); bg.addColorStop(1, '#e0915a');   // sunrise wallpaper
     g.fillStyle = bg; g.fillRect(0, 0, w, h);
     g.fillStyle = 'rgba(255,255,255,0.08)'; g.beginPath(); g.arc(200, 420, 120, 0, PI * 2); g.fill();
     g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = '300 74px "Helvetica Neue", Arial, sans-serif'; g.fillText(time, w / 2, 150);
-    g.font = '500 17px "Helvetica Neue", Arial, sans-serif'; g.globalAlpha = 0.85; g.fillText('Sunday, 7 January', w / 2, 70); g.globalAlpha = 1;
+    g.font = '500 17px "Helvetica Neue", Arial, sans-serif'; g.globalAlpha = 0.85; g.fillText(date, w / 2, 70); g.globalAlpha = 1;
     if (notify) {
       g.fillStyle = 'rgba(245,245,248,0.92)'; roundRect(g, 14, 200, w - 28, 92, 18); g.fill();
       g.fillStyle = '#2fbd5a'; roundRect(g, 26, 214, 30, 30, 8); g.fill();

@@ -345,7 +345,13 @@ export function createStory(game) {
       near(p, r = radius) { const q = resolvePoint(story, p), me = api.player; return Math.hypot(me.x - q.x, me.z - q.z) <= r; },
       pressed: (code) => playState.pressed.has(code),
     };
+    // Raghu and the free-roam hero share UVs. Borrow only his albedo on the
+    // walker's private portrait material, leaving blink and gaze controls live.
+    const portrait = kind === 'foot' && as === 'raghu' && walker.av?.eyeMaterial;
+    const originalMap = portrait?.map;
+    const storyMap = hero?.body.avatar?.eyeMaterial?.map;
     try {
+      if (originalMap && storyMap) portrait.map = storyMap;
       return await story.task((resolve) => {
         playState.check = () => {
           const a = playState.action, me = api.player;
@@ -362,6 +368,7 @@ export function createStory(game) {
         };
       });
     } finally {
+      if (originalMap && storyMap) portrait.map = originalMap;
       prompt = null; playState = null;
       marker?.set(null);
       if (goalPoint && game.fullmap?.waypoint?.mission) game.fullmap.clearWaypoint();
@@ -422,7 +429,10 @@ export function createStory(game) {
       weather(name) { setTime(null, name); },
       letterbox(on) { ui.letterbox?.(on); },
       title(spec) { return own.instant ? Promise.resolve() : bound(ui.title?.(spec)); },
-      phone(spec) { return ui.phone?.(spec) ?? { open() {}, close() {} }; },
+      phone(spec) {
+        const screen = ui.phone?.(spec);
+        return { open: () => bound(screen?.open()), close: () => bound(screen?.close()) };
+      },
       cue(name, opts) { if (!own.instant) audio.cue(name, opts); },
       ambience(name, on = true, opts) { audio.ambience(name, on, opts); },
       music(name, on = true) { audio.music(name, on); },

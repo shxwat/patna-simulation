@@ -188,7 +188,7 @@ body.touch .st-objective b { font-size: 8.5px }
 .st-prompt[data-show] { opacity: 1; transform: translate(-50%, 0); pointer-events: auto }
 .st-prompt .tap { display: none; width: 20px; height: 20px; border-radius: 50%; border: 2px solid #fff; position: relative }
 .st-prompt .tap::after { content: ""; position: absolute; inset: 4px; border-radius: 50%; background: var(--st-acc) }
-body.touch .st-prompt kbd { display: none }
+body.touch #storyUI .st-prompt kbd { display: none }
 body.touch .st-prompt .tap { display: inline-block }
 body.touch .st-prompt { bottom: calc(var(--safe-bottom, 0px) + 150px); font-size: 12px !important; padding: 11px 16px 11px 12px }
 @media (prefers-reduced-motion: no-preference) { body.touch .st-prompt[data-show] .tap { animation: st-pulse 1.4s ease-in-out infinite } }
@@ -203,8 +203,8 @@ body.touch .st-prompt { bottom: calc(var(--safe-bottom, 0px) + 150px); font-size
 }
 .st-skip:hover, .st-skip:focus-visible { opacity: 1 }
 .st-skip kbd { color: #e4b87a; background: none; border-color: #e4b87a66; font-size: 10px; padding: 1px 5px }
-.st-skip kbd:empty { display: none }
-body.touch .st-skip kbd { display: none }
+#storyUI .st-skip kbd:empty { display: none }
+body.touch #storyUI .st-skip kbd { display: none }
 #storyUI[data-letterbox] .st-skip { top: calc(var(--st-bar) / 2 - 17px + var(--safe-top, 0px) / 2) }
 @media (max-height: 420px) { #storyUI[data-letterbox] .st-skip { top: calc(var(--safe-top, 0px) + 6px); padding: 6px 10px } }
 
@@ -218,6 +218,7 @@ body.touch .st-skip kbd { display: none }
   transform: translateY(calc(var(--ph) + 40px)) rotate(4deg); transition: transform .7s cubic-bezier(.2, .8, .2, 1);
   pointer-events: auto; font-size: 4.2cqw;
 }
+#storyUI[data-letterbox] .st-phone { --ph: min(calc(var(--st-gh) - 2 * var(--st-bar) - 16px), 600px) }
 .st-phone[data-show] { transform: rotate(-2deg) }
 .st-phone .screen { position: relative; width: 100%; height: 100%; border-radius: calc(var(--ph) * .058); overflow: hidden; background: #0a0d12 }
 .st-phone .cam { position: absolute; top: 2.2%; left: 50%; width: 3.4%; aspect-ratio: 1; transform: translateX(-50%); border-radius: 50%; background: #000; box-shadow: 0 0 0 2px #1a1c20; z-index: 5 }
@@ -243,7 +244,7 @@ body.touch .st-skip kbd { display: none }
 
 /* notification banner */
 .st-phone .note {
-  position: absolute; left: 4%; right: 4%; top: 9%; z-index: 3; display: grid; grid-template-columns: auto 1fr auto; gap: .4cqw 2.6cqw; align-items: center;
+  position: absolute; left: 4%; right: 4%; top: 33%; z-index: 3; display: grid; grid-template-columns: auto 1fr auto; gap: .4cqw 2.6cqw; align-items: center;
   padding: 3.2cqw 3.6cqw; border-radius: 5cqw; background: #f4f6f9eb; color: #15181d; box-shadow: 0 2cqw 6cqw #0006;
   transform: translateY(-160%); opacity: 0; transition: transform .55s cubic-bezier(.2, .9, .25, 1.15), opacity .3s ease; cursor: pointer;
 }
@@ -257,7 +258,7 @@ body.touch .st-skip kbd { display: none }
 .st-phone .note .when { font: 500 3cqw var(--body); color: #5b6270; grid-row: 1 }
 
 /* chat */
-.st-phone .chat { position: absolute; inset: 0; display: flex; flex-direction: column; background: #0f1a1f; opacity: 0; transform: translateY(6%); transition: opacity .45s ease, transform .45s ease }
+.st-phone .chat { position: absolute; inset: 0; display: flex; flex-direction: column; background: #0f1a1f; opacity: 0; pointer-events: none; transform: translateY(6%); transition: opacity .45s ease, transform .45s ease }
 .st-phone[data-screen="chat"] .chat { opacity: 1; transform: none }
 .st-phone .chat header { display: flex; align-items: center; gap: 2.6cqw; padding: 12.5cqw 4cqw 3cqw; background: #1b2a31; color: #fff }
 .st-phone .chat header .back { font: 400 6cqw/1 var(--body); opacity: .9 }
@@ -271,7 +272,7 @@ body.touch .st-skip kbd { display: none }
 .st-phone .chat .day { align-self: center; padding: 1cqw 3cqw; border-radius: 2cqw; background: #1d2b32; font: 500 3cqw var(--body); color: #aab8bf; margin-bottom: 1cqw }
 .st-phone .bubble {
   position: relative; max-width: 82%; padding: 2.2cqw 3cqw 2.4cqw; border-radius: 1cqw 3.6cqw 3.6cqw 3.6cqw; background: #22323a; color: #eef3f5;
-  font: 400 4cqw/1.35 var(--body); align-self: flex-start; box-shadow: 0 .4cqw 0 #0003; overflow-wrap: anywhere;
+  font: 400 max(10px, 5cqw)/1.35 var(--body); align-self: flex-start; box-shadow: 0 .4cqw 0 #0003; overflow-wrap: anywhere;
   opacity: 0; transform: translateY(2cqw) scale(.96); transform-origin: left bottom; transition: opacity .3s ease, transform .3s ease;
 }
 .st-phone .bubble[data-show] { opacity: 1; transform: none }
