@@ -5,6 +5,7 @@
 // Poses advance on the fixed 60 Hz story tick; present(alpha) blends the drawn pose between the last two ticks.
 import * as THREE from 'three';
 import { A, VARIANTS, occupants } from '../core/assets.js';
+import { boxesOverlap, vehicleBox, sameLevel } from '../core/collision.js';
 import { carryLuggage } from './luggage.js';
 import { orientHand } from '../people/avatar.js';
 import { reach } from '../people/rig.js';
@@ -508,6 +509,10 @@ export class StoryVehicle {
     this.drive_ = null;
     this.prev = { x: 0, y: 0, z: 0, yaw: 0 };
     this.stuck = 0;
+    // Road skin, not terrain, controls both the settled chassis and its tyres.
+    const deck = (x,z,y) => story.world.driveSurfaceAt?.(x,z,y) ?? story.world.heightAt(x,z,y);
+    this.road = { driveSurfaceAt: deck, heightAt: deck };
+    this.nearby = []; this.nextBox = {}; this.otherBox = {};
     this.hideRider();
     if (pose) this.place(pose);
   }
@@ -566,13 +571,16 @@ export class StoryVehicle {
   place(at) {
     const p = resolvePoint(this.story, at);
     const pv = this.pv;
-    this.drive_ = null;
+    const set = this.story.set;
+    const floor = set?.vehicleSurface?.heightAt(p.x,p.z);
+    this.surface = Math.abs(p.y - floor) < .3 ? set.vehicleSurface : null;
+    this.drive_ = null; this.stuck = 0;
     pv.x = p.x; pv.z = p.z; pv.yaw = p.yaw ?? pv.yaw;
-    pv.y = p.y ?? this.story.world.heightAt(p.x, p.z, pv.y);
+    pv.y = p.y ?? this.road.heightAt(p.x, p.z);
     Object.assign(pv, { vx: 0, vz: 0, speed: 0, vf: 0, travel: 0, yawTravel: 0, steerAngle: 0 });
     pv.lean = this.type === 'bike' && !this.occupants.size ? .12 : 0;
-    pv.groundVisuals(this.story.world, true);
-    this.story.clearTraffic(pv, Math.max(4, this.dims.L));
+    pv.groundVisuals(this.surface ?? this.road, true);
+    if (!this.surface) this.story.clearTraffic(pv, Math.max(4, this.dims.L));
     this.snap();
     pv.render(0, this.story.night);
     return this;
@@ -585,6 +593,7 @@ export class StoryVehicle {
     const marks = (isPath(path) ? path : [path]).map((m) => resolvePoint(this.story, m));
     const route = smoothPath([{ x: this.x, z: this.z }, ...marks]);
     return this.story.task((resolve) => {
+      this.stuck = 0;
       this.drive_ = { route, d: 0, cruise: speed, accel, brake, stop, follow, resolve, at: {} };
       if (this.story.instant) this.finishDrive();
     });
@@ -595,9 +604,9 @@ export class StoryVehicle {
     const end = sampleAt(r.route, r.route.length, r.at), pv = this.pv;
     const before = sampleAt(r.route, Math.max(0, r.route.length - 2), {});
     pv.x = end.x; pv.z = end.z; pv.yaw = Math.atan2(end.x - before.x, end.z - before.z) || pv.yaw;
-    pv.y = this.story.world.heightAt(pv.x, pv.z, pv.y);
+    pv.y = (this.surface ?? this.road).heightAt(pv.x, pv.z, pv.y);
     pv.speed = 0;
-    pv.groundVisuals(this.story.world, true);
+    pv.groundVisuals(this.surface ?? this.road, true);
     this.drive_ = null;
     this.snap();
     r.resolve();
@@ -606,7 +615,7 @@ export class StoryVehicle {
 
   // one fixed tick (skipped while the player has it)
   update(dt) {
-    const pv = this.pv, world = this.story.world;
+    const pv = this.pv, world = this.surface ?? this.road;
     if (this.controlled) { this.snap(); return; }
     this.snap();
     const r = this.drive_;
@@ -614,17 +623,33 @@ export class StoryVehicle {
     if (r) {
       const left = r.route.length - r.d;
       let want = r.stop ? Math.min(r.cruise, Math.sqrt(2 * r.brake * Math.max(0, left))) : r.cruise;
-      if (r.follow) want = Math.min(want, this.trafficCap(dt));
+      if (r.follow) want = Math.min(want, this.trafficCap());
       pv.speed = want > pv.speed ? Math.min(want, pv.speed + r.accel * dt) : Math.max(want, pv.speed - r.brake * 1.6 * dt);
       travel = pv.speed * dt;
+      const previous = r.d;
       r.d = Math.min(r.route.length, r.d + travel);
       const at = sampleAt(r.route, r.d, r.at);
       const ahead = sampleAt(r.route, Math.min(r.route.length, r.d + Math.max(1.2, this.dims.L * .45)), {});
       const heading = Math.hypot(ahead.x - at.x, ahead.z - at.z) > .05 ? Math.atan2(ahead.x - at.x, ahead.z - at.z) : pv.yaw;
       const turn = angleTo(pv.yaw, heading) * Math.min(1, dt * 6);
-      yawRate = turn / dt;
-      pv.yaw += turn;
-      pv.x = at.x; pv.z = at.z;
+      // Check the proposed pose too. A crossing car can enter the swept
+      // lane after braking starts. Traffic tests our reciprocal footprint.
+      if (r.follow) {
+        const box = vehicleBox(pv, this.nextBox);
+        box.x = at.x; box.z = at.z;
+        box.s = Math.sin(pv.yaw + turn); box.c = Math.cos(pv.yaw + turn);
+        for (const other of this.nearby) {
+          if (sameLevel(pv.y, this.dims.H, other) && boxesOverlap(box, vehicleBox(other, this.otherBox))) {
+            r.d = previous; travel = 0; pv.speed = 0;
+            break;
+          }
+        }
+        this.stuck = pv.speed < .25 && left > .5 ? this.stuck + dt : 0;
+        // Cut away from a stationary queue without deleting the vehicle in front.
+        if (this.stuck > 3.5) this.halt();
+      }
+      yawRate = travel ? turn / dt : 0;
+      if (travel) { pv.yaw += turn; pv.x = at.x; pv.z = at.z; }
       if (r.d >= r.route.length - .02 && (!r.stop || pv.speed < .05)) { this.drive_ = null; pv.speed = 0; r.resolve(); }
     } else pv.speed = 0;
     pv.vx = Math.sin(pv.yaw) * pv.speed; pv.vz = Math.cos(pv.yaw) * pv.speed; pv.vf = pv.speed;
@@ -641,20 +666,24 @@ export class StoryVehicle {
     pv.render(dt, this.story.night);
     this.hideRider();
   }
-  // Slow behind traffic in the lane ahead. A blocker that has not moved for a few seconds is cleared.
-  trafficCap(dt) {
+  // Project both the width and length of crossing vehicles onto our lane.
+  trafficCap() {
     const pv = this.pv, s = Math.sin(pv.yaw), c = Math.cos(pv.yaw);
-    let cap = Infinity, blocker = null;
-    for (const v of this.story.traffic.near(pv.x, pv.z, 16)) {
-      if (Math.abs(v.y - pv.y) > 2.2) continue;
-      const dx = v.x - pv.x, dz = v.z - pv.z, ahead = dx * s + dz * c, side = Math.abs(dx * c - dz * s);
-      if (ahead <= 0 || ahead > 13 || side > (this.dims.W + (v.dims?.W ?? 1.8)) / 2 + .35) continue;
-      const room = ahead - (this.dims.L + (v.dims?.L ?? 4)) / 2 - 1.2;
-      const limit = Math.max(0, room * 1.1) + Math.max(0, v.speed ?? 0) * .9;
-      if (limit < cap) { cap = limit; blocker = v; }
+    let cap = Infinity;
+    for (const v of this.story.traffic.near(pv.x, pv.z, 24, this.nearby)) {
+      if (!sameLevel(pv.y, this.dims.H, v)) continue;
+      const dx = v.x - pv.x, dz = v.z - pv.z, ahead = dx * s + dz * c;
+      if (ahead <= 0 || ahead > 24) continue;
+      const side = dx * c - dz * s;
+      const across = Math.sin(v.yaw - pv.yaw), along = Math.cos(v.yaw - pv.yaw);
+      const lateral = (this.dims.W + Math.abs(across)*v.dims.L + Math.abs(along)*v.dims.W)/2;
+      const speed = v.speed || 0;
+      const predicted = side + across * speed * Math.min(1.25, ahead / Math.max(2,pv.speed));
+      if (Math.abs(side) > lateral + .22 && side*predicted > 0 && Math.abs(predicted) > lateral + .22) continue;
+      const room = ahead - (this.dims.L + Math.abs(along)*v.dims.L + Math.abs(across)*v.dims.W)/2 - 1.1;
+      const lead = Math.max(0, speed * along);
+      cap = Math.min(cap, Math.sqrt(lead*lead + 8*Math.max(0,room)), Math.max(0, room + lead));
     }
-    this.stuck = blocker && cap < .6 ? this.stuck + dt : 0;
-    if (this.stuck > 3.5 && blocker) { this.story.traffic.hide(blocker); this.stuck = 0; }
     return cap;
   }
   present(alpha) {

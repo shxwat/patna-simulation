@@ -6,6 +6,7 @@
 // falls back to crowd avatars, plain DOM subtitles and silence so a missing piece never stops a chapter.
 import * as THREE from 'three';
 import { Actor, StorySkip, StoryVehicle, resolvePoint, spawnActor } from './actors.js';
+import { sameLevel } from '../core/collision.js';
 import { voiceFor } from './voices.js';
 import { carryLuggage } from './luggage.js';
 import { GRADES, createDirector } from './cutscene.js';
@@ -172,7 +173,11 @@ export function createStory(game) {
     },
     clearTraffic(at, radius = 6) {
       const p = resolvePoint(story, at);
-      for (const v of traffic.near(p.x, p.z, radius)) if (!v.parked) traffic.hide(v);
+      // near() returns complete spatial cells, including traffic on other decks.
+      for (const v of traffic.near(p.x, p.z, radius)) {
+        if (v.parked || (p.y != null && !sameLevel(p.y, at.dims?.H ?? 1.8, v))) continue;
+        if ((v.x - p.x) ** 2 + (v.z - p.z) ** 2 < radius ** 2) traffic.hide(v);
+      }
     },
     // a promise bound to the running scene: it rejects with StorySkip when the scene is skipped
     task(start) {
@@ -417,6 +422,7 @@ export function createStory(game) {
         if (voiced) {
           const performance = speaker?.line;
           audio.voice(take.id, stop.signal, (track) => {
+            shown.voiceStarted?.(track.pcm.length / track.rate);
             if (performance) performance.track = track;
           }).catch(() => {});
           audio.prefetchVoice?.(take.next);
@@ -630,6 +636,7 @@ export function createStory(game) {
     if (!token?.dead) token?.ctx?.tick?.(dt, clock);
     for (const a of actors.values()) if (!a.hidden) a.update(dt);
     if (!token?.dead) token?.ctx?.afterPose?.();
+    set?.groundShadows?.(actors);
     marker?.update(clock);
     if (playState?.baggage) {
       const carrier = playState.baggage;

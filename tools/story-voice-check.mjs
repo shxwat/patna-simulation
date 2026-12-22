@@ -43,6 +43,17 @@ try {
       setTimeout(() => next.abort(), 60);
     });
     check(started && !audio.stats.voices, 'voice did not start and cleanly stop');
+    // The original subtitle timeout would abort a late-starting recording.
+    const { createStoryUI } = await import('/src/story/ui.js');
+    const ui = createStoryUI();
+    const shown = ui.say({ voice: true, text: 'Raghu', duration: .1 });
+    shown.voiceStarted(.5);
+    await new Promise(resolve => setTimeout(resolve, 180));
+    check(ui.speaking, 'subtitle cut off the delayed voice');
+    ui.advance();
+    await shown;
+    check(!ui.speaking, 'skip during a delayed line');
+    ui.destroy();
     audio.dispose();
     await ctx.close();
     return [ids.size, Math.round(sum)];

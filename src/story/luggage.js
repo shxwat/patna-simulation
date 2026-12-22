@@ -66,11 +66,12 @@ export function carryLuggage(actor, dt) {
   const floor = actor.groundAt(point.x, point.z, actor.y);
   const rise = Math.abs(floor - actor.y) < 0.3 ? floor - actor.y : 0;
   bag.position.set(x, clearance + MathUtils.lerp(rise, 0.088, lift), z);
-  if (release === 1) return;
+  body.caseHold = MathUtils.damp(body.caseHold ?? 1, body.freeGrip ? 0 : 1, 12, dt);
+  if (release === 1 || body.caseHold < .002) return;
   grip.set(0, 0, gripZ).applyQuaternion(bag.quaternion).add(bag.position);
   // Hold the crossbar across the palm. Keep the knuckles forward
   // of its centre so the curled fingertips return under the grip.
-  const weight = 1 - release;
+  const weight = (1 - release) * body.caseHold;
   grip.x += .012;
   grip.y += .061;
   grip.z -= .034;

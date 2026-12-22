@@ -294,11 +294,13 @@ async function morning(ctx) {
     m.moveTo(offset(s.hugSpot, 0.16, -0.91), { face: r, then: 'idle' })
   );
   r.lookAt(m);
+  await shot(ctx, offset(s.hugSpot,1.32,.26,1.45), m, .36, 38);
   await ctx.say('mamaji', 'Uth gaya? Le, pehle paani pee.');
   const transfer = (cup.userData.transfer = {
     at: new THREE.Vector3().copy(offset(s.hugSpot, 0.09, -0.47, 1.01)),
     weight: 0,
   });
+  await shot(ctx, courtyard, pair, .22, 32);
   const give = ctx.clock;
   r.pose('lookDown', 0.12);
   ctx.afterPose = () => {
@@ -324,17 +326,24 @@ async function morning(ctx) {
   ctx.cleanup(() => cup.userData.dispose());
   await m.moveTo(offset(s.hugSpot, 0, -1.28), { face: r, keepFacing: true, speed: 0.79 });
   r.unseat({ ...offset(s.hugSpot, 0, -0.35), yaw: s.hugSpot.yaw + Math.PI });
-  await shot(ctx, offset(s.hugSpot, 1.66, -1.24, 1.5), offset(s.hugSpot, 0, 0, 1.4), 0.8, 38);
+  const uncle = () => shot(ctx, offset(s.hugSpot, 1.36, .15, 1.49), m, .26, 42);
+  const nephew = () => shot(ctx, offset(s.hugSpot, 1.34, -1.58, 1.5), r, .26, 43);
+  await uncle();
   await ctx.say('mamaji', 'Beta, hua kya tha kal raat? Ye chot kaise lagi?');
+  await nephew();
   await ctx.say(
     'raghu',
     'Kal aakhri delivery ke baad chaar ladke mile. Pehle Bullet par taana maara, phir Marine Drive pe gaadi se raasta roka. Bahut maara, Mama ji.'
   );
+  await uncle();
   await ctx.say('mamaji', 'Police ko bataya?');
+  await nephew();
   await ctx.say('raghu', 'Police aayi thi. Tab tak sab bhaag gaye.');
-  await shot(ctx, offset(s.hugSpot, 1.83, -0.12, 1.5), offset(s.hugSpot, 0, -1.08, 1.45), 0.65, 38);
+  await uncle();
   await ctx.say('mamaji', 'Chal, Digha thana chalte hain.');
+  await nephew();
   await ctx.say('raghu', 'Mama ji, rehne dijiye na. Chhodiye...');
+  await uncle();
   await ctx.say('mamaji', 'Chup! Galti teri nahi hai. Police mein report likhwaenge.');
 }
 
@@ -411,7 +420,7 @@ async function thana(ctx) {
   face(r, officer);
   face(m, officer);
   officer.lookAt(m);
-  const reverse = () => shot(ctx, at(-1.35, -1.28, 1.53), at(0, 1.33, 1.43), 0.47, 39);
+  const reverse = (speaker = m) => shot(ctx, at(-.32, -.62, 1.54), speaker, .33, 43);
   const desk = () => shot(ctx, at(1.32, 1.2, 1.52), at(0, -0.91, 1.18), 0.55, 44);
   const police = (text) => ctx.say('inspector', text, { name: 'Daroga ji' });
   await reverse();
@@ -420,12 +429,16 @@ async function thana(ctx) {
   await police('Haan, boliye. Kya hua?');
   await reverse();
   await ctx.say('mamaji', 'Kal raat Marine Drive pe chaar ladkon ne mere bhanje ko maara hai.');
+  await desk();
   await police('Kaun the?');
+  await reverse(r);
   await ctx.say('raghu', 'Sir, chaar ladke the. Ek Honda car thi. Gaadi ka number bhi...');
   await desk();
   officer.lookAt(r);
   await police('Naam jaante ho unka?');
+  await reverse(r);
   await ctx.say('raghu', 'Nahi sir, pehli baar dekha tha.');
+  await desk();
   await police('Toh bina naam-pata jaane hum kya karein?');
   await reverse();
   m.pose('frown', 1).play('talk');
@@ -434,9 +447,11 @@ async function thana(ctx) {
     'Daroga ji, naam-pata pata karna toh aapka kaam hai na? Maar-peet hui hai, ladke ke haath-pair dekhiye!'
   );
   m.play('idle');
+  await reverse(r);
   await ctx.say('raghu', 'Ek ne rang-birangi shirt pehni thi. Ek ke haath mein bandook thi, sir.');
   await desk();
   await police('Kahan pe hua? Dhyan se dekha tha kisi ko?');
+  await reverse(r);
   await ctx.say('raghu', 'Digha ki taraf. Wahi ladke delivery ke waqt bhi mile the.');
   await shot(ctx, at(1.13, -0.22, 1.41), at(0.03, -0.89, 1.12), 0.7, 44);
   officer.lookAt(null).play('phoneTalk');
@@ -446,7 +461,9 @@ async function thana(ctx) {
   ctx.deskPhone.visible = true;
   await desk();
   await police('Aap log ghar jaiye. Hum dekh lenge.');
+  await reverse();
   await ctx.say('mamaji', 'Matlab? FIR nahi likhenge aap?');
+  await desk();
   await police('Arey, samajhiye baat ko. Aap log apna kaam kariye. Hum dekh lenge.');
   await reverse();
   await ctx.say('mamaji', 'Humko FIR likhwani hai, daroga ji.');
@@ -456,10 +473,11 @@ async function thana(ctx) {
   );
   await police('Aap logon ke liye achha hai ki yahin baat khatam kar dijiye.');
   r.pose('shock', 0.88).lookAt(m);
-  await reverse();
+  await reverse(r);
   await ctx.say('raghu', 'Mama ji...?');
   m.lookAt(r);
   await ctx.wait(1.1);
+  await reverse();
   await ctx.say('mamaji', 'Chaliye Raghu.');
   await ctx.parallel(
     m.moveTo(at(-0.65, 4.15)),

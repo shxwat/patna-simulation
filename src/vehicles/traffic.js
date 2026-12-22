@@ -15,7 +15,7 @@ import { turn } from '../core/interp.js';
 import * as C from '../core/config.js';
 import { TYPES } from './vehicles.js';
 import { rng } from '../core/geo.js';
-import { A, variantFor, lampGlowMat, occupants, bikeRider, seatedPerson, loadHi, hasHighModel, solidPatch, tyrePatch } from '../core/assets.js';
+import { A, TYRE_LIFT, variantFor, lampGlowMat, occupants, bikeRider, seatedPerson, loadHi, hasHighModel, solidPatch, tyrePatch } from '../core/assets.js';
 import { PlayerVehicle } from '../gameplay/player.js';
 import { boxesOverlap, circleOBB, sameLevel, vehicleBox } from '../core/collision.js';
 import { contactMaterial, vehicleCaster } from './vehicle-shadows.js';
@@ -1205,6 +1205,16 @@ export class Traffic {
     }
   }
 
+  // Lane heights can be either the rendered street or the deck below it.
+  // Fit close traffic to the visible surface without changing physics or
+  // pulling a wreck, parked car or underpass vehicle onto a different deck.
+  surfaceOffset(v, distance) {
+    if (!this.driveSurfaceAt || distance >= 26 || v.parked || v.wreck || v.rigid) return 0;
+    const delta = this.driveSurfaceAt(v.x, v.z, v.y) - v.y;
+    if (!(Math.abs(delta) < .09)) return 0;
+    return (delta + .003 - TYRE_LIFT) * (1 - THREE.MathUtils.smoothstep(distance, 16, 26));
+  }
+
   // alpha blends each moving vehicle between its last two ticks (see src/core/interp.js)
   writeMatrices(alpha = 1) {
     const m = this._m, q = this._q, e = this._e, p = this._p, sc = this._s;
@@ -1279,7 +1289,8 @@ export class Traffic {
       e.set((v.pitch || 0) - (v.accel || 0) * 0.0024, v.yaw,
         v.type === 'bike' && v.parked ? .14 : (v.roll || 0), 'YXZ');
       q.setFromEuler(e);
-      p.set(v.x, v.y + (far ? v.farLift : v.lift), v.z);
+      const renderY = v.y + this.surfaceOffset(v, d);
+      p.set(v.x, renderY + (far ? v.farLift : v.lift), v.z);
       if (v.rigid && v.wreck) {
         q.slerpQuaternions(v.rigid.previous,v.rigid.q,alpha);
         p.set(0,(far?v.farLift:v.lift)-v.rigid.h,0).applyQuaternion(q);
@@ -1294,7 +1305,7 @@ export class Traffic {
       const shadowOnly = candidates[ci].shadowOnly && group.caster && !useDetail;
       if (shadowOnly) {
         group.caster.setMatrixAt(group.caster.count++, carTransform);
-      } else if (useDetail) { detail.group.visible = true; (v.lampSig ||= [0, 0, 0]).splice(0, 3, sigL, sigR, fogOn); detail.showTraffic(v, night, this.age,alpha); syncDents(detail,v); }
+      } else if (useDetail) { detail.group.visible = true; (v.lampSig ||= [0, 0, 0]).splice(0, 3, sigL, sigR, fogOn); detail.showTraffic(v, night, this.age, alpha, renderY); syncDents(detail,v); }
       else {
         const slot = group.n++;
         group.nearShadow ||= d < 52;
@@ -1318,7 +1329,7 @@ export class Traffic {
         group.aux?.setColorAt(slot, col.setRGB(sigL, sigR, fogOn));
       }
       if (!shadowOnly && d < 155) {
-        p.set(v.x, v.y + 0.043, v.z);
+        p.set(v.x, renderY + .043, v.z);
         e.set(v.pitch || 0, v.yaw, 0, 'YXZ');
         sc.set(v.dims.W * 1.7, 1, v.dims.L * 1.2);
         (this._contactQ ||= new THREE.Quaternion()).setFromEuler(e);

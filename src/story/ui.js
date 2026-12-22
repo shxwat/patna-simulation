@@ -108,6 +108,15 @@ export function createStoryUI() {
     const hold = duration ?? Math.min(7.5, Math.max(2.2, 1.1 + words * .36));
     let resolve; const done = new Promise((r) => { resolve = r; });
     const current = { el: node, textEl, full: text, hold, resolve, done: false, closed: false, timer: 0, raf: 0 };
+    // Start a fresh hold when a delayed decode actually begins. Explicit
+    // skips still win, and a missing recording falls back to the normal timer.
+    const shownAt = performance.now();
+    if (voice) done.voiceStarted = (seconds) => {
+      if (line !== current || current.closed) return;
+      clearTimeout(current.timer);
+      const remaining = hold * 1000 - (performance.now() - shownAt);
+      current.timer = setTimeout(() => finishLine(current), Math.max(remaining, (seconds + .32) * 1000));
+    };
     line = current; root.setAttribute('data-line', '');
     node.addEventListener('click', (e) => { e.stopPropagation(); if (line === current) advance(); });
     requestAnimationFrame(() => node.setAttribute('data-show', ''));

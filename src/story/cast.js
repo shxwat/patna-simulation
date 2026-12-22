@@ -334,10 +334,22 @@ class Body {
     if (w.pranam > 0) {
       // bow from the waist toward the elder's feet; both hands reach to the ground just ahead
       const k = w.pranam;
-      turn(b.Spine, lat, .42 * k); turn(b.Spine1, lat, .34 * k); turn(b.Spine2, lat, .2 * k);
-      turn(b.Neck, lat, -.12 * k); turn(b.Head, lat, .18 * k);
-      arm('Left', local(.225, .1, .495), k, .5, .2, -.8);
-      arm('Right', local(-.225, .1, .495), k, -.5, .2, -.8);
+      // Hinge at the hips. Counter-rotate the thighs to retain the crouch contacts.
+      turn(b.Hips, lat, .46 * k);
+      for (const leg of [b.LeftUpLeg,b.RightUpLeg]) turn(leg,lat,-.46 * k);
+      turn(b.Spine, lat, .13*k); turn(b.Spine1, lat, .1*k); turn(b.Spine2, lat, .06*k);
+      turn(b.Spine, up, -.095 * k);
+      turn(b.Neck, lat, .13 * k);
+      turn(b.Head, lat, .21 * k);
+      // Reach the tops of the shoes with the fingers, leaving room for his
+      // forehead in front of the knees. Keep wrists above the toes.
+      for (const side of ['Left', 'Right']) {
+        const sign = side === 'Left' ? 1 : -1;
+        arm(side, local(sign * .235, .108, sign > 0 ? .71 : .74), k, sign * .5, .2, -.8);
+        const fingers = v1.set(-sign * .08, -.51, .86).normalize().applyQuaternion(gq);
+        const span = v2.set(sign, 0, 0).applyQuaternion(gq);
+        orientHand(b[side+'Hand'], b[side+'HandMiddle1'], b[side+'HandIndex1'], b[side+'HandPinky1'], fingers, span, k);
+      }
     }
     if (w.hug > 0) {
       // arms ringed round someone standing ~.3 m in front: hands meet on their back (one over the shoulder,
@@ -346,8 +358,15 @@ class Body {
       turn(b.Spine2, lat, .055 * k);
       turn(b.Head, up, -.52 * k);
       b.Spine1.rotateZ(.18 * k);
-      arm('Left', local(.16, y + .135, .445), k, 1, .05, -.25);
-      arm('Right', local(-.03, y - .09, .445), k, -1, -.15, -.25);
+      // Open outside the partner's shoulders before closing behind the back.
+      const wrap = THREE.MathUtils.smoothstep(k, .65, 1);
+      for (const [side, sign] of [['Left',1],['Right',-1]]) {
+        const x = sign * (.48 - wrap*.232) + .035*wrap;
+        arm(side, local(x, y + (sign>0 ? .095 : -.136), .295+.119*wrap), Math.min(1,k*1.5), sign, -.04, -.1);
+        const across = v1.set(-sign,-.21,.29).normalize().applyQuaternion(gq);
+        const span = v2.set(.34*sign,-1,0).normalize().applyQuaternion(gq);
+        orientHand(b[side+'Hand'],b[side+'HandMiddle1'],b[side+'HandIndex1'],b[side+'HandPinky1'],across,span,wrap);
+      }
     }
     if (w.lookDown > 0) {
       const k = w.lookDown;

@@ -5,7 +5,7 @@
 import { buildChaiStall } from './chai-stall.js';
 import * as THREE from 'three';
 import {
-  Owned, Batch, box, cyl, rod, metreUV, canvasTex, groundFn, Frame, footprintHeight, LATIN, DEVA,
+  Owned, Batch, box, cyl, rod, metreUV, canvasTex, glowTex, Frame, LATIN, DEVA,
 } from './kit.js';
 
 const PI = Math.PI;
@@ -15,11 +15,10 @@ const STAIR_X0 = 4.65, STAIR_X1 = 5.95, STAIR_Z0 = 5.2, STAIR_Z1 = 1.2, STAIR_Y0
 export async function buildMamaHouse(game, place = {}) {
   const own = new Owned();
   const world = game?.world;
-  const ground = groundFn(world);
+  // Like the police station, keep this enclosed film set above streamed scenery.
+  // The ride and the free-roam exit still start on the mapped street below.
   const cx = place.x ?? 0, cz = place.z ?? 0, yaw = place.yaw ?? 0;
-  const f0 = new Frame(cx, 0, cz, yaw);
-  const foot = footprintHeight(ground, f0, -7.5, -7.0, 7.5, 8.5, 2.5);
-  const cy = Number.isFinite(place.y) ? place.y : foot.hi;
+  const cy = 55;
   const f = new Frame(cx, cy, cz, yaw);
 
   const group = new THREE.Group();
@@ -45,11 +44,88 @@ export async function buildMamaHouse(game, place = {}) {
   const leafMat = own.std({ color: 0x3b6e28, roughness: 0.85 });
 
   // ---- plinth & courtyard pavers (skirt extends below lowest corner so nothing floats) ----
-  const skirt = Math.max(0.4, cy - foot.lo + 0.35);
+  const skirt = 0.4;
   B.add(conc, metreUV(box(14.8, skirt, 14.8, 0, -skirt / 2 + 0.05, 0.5), 0.5));
   B.add(pavers, metreUV(box(14.4, 0.06, 6.4, 0, 0.05, 4.6), 0.6));     // yard
   // Level forecourt for the arrival, bags, auto and tea stall.
-  B.add(pavers, metreUV(box(14.4, 0.14, 4.3, 0, -0.03, 9.95), 0.6));
+  B.add(pavers, metreUV(box(70, .14, 5.3, 5, -.03, 9.45), .6));
+  const asphalt = own.std({ map: concTex, color: 0x615c59, roughness: .96 });
+  B.add(asphalt, metreUV(box(70, .12, 6, 5, -.06, 15.1), .5));
+  B.add(pavers, metreUV(box(70, .14, 3, 5, -.03, 19.6), .6));
+  // Street-facing shops, balconies and rooftop tanks along the walk from the corner.
+  const washes = [0xe6bd94, 0xa7c6bd, 0xd2a6a1, 0xc2b294].map(color =>
+    own.std({map: plasterTex, color, roughness: .93}));
+  for (const side of [1, -1]) {
+    const z = side === 1 ? 6.8 : 20.3;
+    for (let i = -3; i <= 4; i++) {
+      if (side === 1 && !i) continue;
+      const x = i * 8 + (side === 1 ? Math.sign(i) * 3.5 : 0), floors = (i + 4) % 3 + 2;
+      const wall = washes[(i + 5 + side) % 4];
+      B.add(wall, metreUV(box(7.96, floors*3.1, 9, x, floors*1.55, z-side*4.5), .38));
+      B.add(tankMat, cyl(.68,.68,1.38,16,x-1.6,floors*3.1+.69,z-side*2));
+      B.add(brick, metreUV(box(8,.65,.23,x,floors*3.1+.325,z),.6));
+      for (let level=1; level<floors; level++) {
+        const y = level*3.1;
+        B.add(conc, metreUV(box(8,.19,1.1,x,y,z+side*.49),.6));
+        B.add(iron, box(7.85,.06,.05,x,y+.99,z+side));
+        for(let k=-9;k<=9;k++) B.add(iron,box(.03,.94,.03,x+k*.42,y+.53,z+side));
+        for (const dx of [-2.35,0,2.35]) {
+          B.add(wood, box(1.48,1.72,.12,x+dx,y+1.42,z));
+          B.add(glass, box(1.31,1.52,.13,x+dx,y+1.42,z+side*.06));
+          B.add(iron, box(.05,1.56,.06,x+dx,y+1.42,z+side*.14));
+        }
+      }
+      for(const dx of [-1.88,1.88]) {
+        if ((dx > 0) === !!(i % 2)) {
+          const front = z + side * .24;
+          B.add(wood, box(3.45, 2.55, .14, x+dx, 1.28, z));
+          B.add(wall, box(3.4, .87, .57, x+dx, .48, front));
+          B.add(wood, box(3.5, .07, .65, x+dx, .93, front));
+          for (let row = 0; row < 3; row++) {
+            const y = 1.04 + row * .44;
+            B.add(conc, box(3.24, .04, .23, x+dx, y, front));
+            for (let k = 0; k < 10; k++) {
+              const h = .16 + ((k * 3 + row + i + 4) % 5) * .04;
+              B.add([potMat, plaster, leafMat, accentWall, glass][(k + row * 2 + i + 5) % 5],
+                box(.24, h, .16, x+dx-1.4+k*.31, y+.02+h/2, front));
+            }
+          }
+          B.add(leafMat, box(3.6, .08, .94, x+dx, 2.37, z+side*.48, 0, side*.16));
+          continue;
+        }
+        B.add(iron,box(3.45,2.55,.12,x+dx,1.28,z));
+        for(let j=0;j<18;j++) B.add(tankMat, box(3.4,.025,.045,x+dx,.14+j*.132,z+side*.075));
+      }
+      const board = own.tex(canvasTex(768,80,g=>{
+        g.fillStyle = i%2 ? '#762617' : '#175350';g.fillRect(0,0,768,80);
+        g.font = 'bold 46px '+DEVA;g.textAlign='center';g.fillStyle='#fff4d2';
+        g.fillText(['दीघा मेडिकल हॉल','पटना जनरल स्टोर','श्री गणेश किराना','मोबाइल रिपेयर'][(i+4)%4],384,57);
+      }));
+      B.add(own.std({map:board}),box(7.4,.71,.1,x,2.68,z+side*.16));
+    }
+  }
+  for (const x of [-28, 39]) {
+    const inward = -Math.sign(x);
+    B.add(washes[2], metreUV(box(2, 10, 25, x, 5, 14), .4));
+    for (const z of [8, 11, 14, 17, 20]) {
+      B.add(iron, box(.18, 2.6, 2.7, x+inward, 1.3, z));
+      for (const y of [4.7, 7.8]) {
+        B.add(wood, box(.12, 1.9, 1.68, x+inward, y, z));
+        B.add(glass, box(.12, 1.68, 1.5, x+inward*1.06, y, z));
+        B.add(conc, box(.63, .14, 2, x+inward*1.25, y+1, z));
+      }
+    }
+    B.add(conc, box(1.1, .2, 16, x+inward*1.45, 3, 14));
+  }
+  for(const x of [-22,-10,2,14,26,38]) {
+    B.add(conc,cyl(.09,.14,7,8,x,3.5,17.7));
+    B.add(iron,box(.08,.09,1.32,x,6.65,17.7));
+    if(x===38) continue;
+    for(const dz of [-.53,0,.53]) for(let k=0;k<6;k++){
+      const wire = j => [x+2*j,6.73-.48*Math.sin(j*PI/6),17.7+dz];
+      B.add(tankMat,rod(wire(k),wire(k+1),.014));
+    }
+  }
   B.add(conc, metreUV(box(9.8, 0.18, 8.2, -0.5, 0.08, -2.5), 0.5));    // house plinth
   B.add(conc, metreUV(box(6.0, 0.16, 1.5, -0.5, 0.08, 2.2), 0.5));     // front veranda
 
@@ -141,9 +217,13 @@ export async function buildMamaHouse(game, place = {}) {
 
   // open iron gate leaves (swung inward so actors walk straight through)
   for (const side of [-1, 1]) {
-    const gx = side * 1.48;
-    const leaf = box(0.05, 1.65, 1.38, gx, 0.88, 6.86, 0, side * 0.22);
-    B.add(iron, leaf);
+    const gx = side * 1.47, angle = -side * .16;
+    B.add(iron, box(.05, .64, 1.38, gx, .45, 6.86, angle));
+    for (const y of [.81, 1.57]) B.add(iron, box(.06, .06, 1.38, gx, y, 6.86, angle));
+    for (let j = -5; j <= 5; j++) {
+      const dz = j * .132;
+      B.add(iron, box(.035, .96, .035, gx+dz*Math.sin(angle), 1.22, 6.86+dz*Math.cos(angle), angle));
+    }
   }
 
   // potted plants by the veranda
@@ -152,6 +232,10 @@ export async function buildMamaHouse(game, place = {}) {
     B.add(leafMat, new THREE.DodecahedronGeometry(0.28, 0).translate(px, 0.56, 3.05));
   }
 
+  // Fill under the balcony where the lane and yard face away from the sun.
+  const bounce = new THREE.PointLight(0xffe6c4, 15, 9);
+  bounce.position.set(1.2, 3.65, 5.3);
+  group.add(bounce);
   B.build(group, own, { name: 'mama house' });
 
   // ---- OBB colliders (walls & compound wall, leaving gate & stairs open) ----
@@ -165,6 +249,7 @@ export async function buildMamaHouse(game, place = {}) {
   // ---- walk height query for actors climbing stairs & veranda ----
   function heightAt(wx, wz, _y) {
     const [lx, lz] = f.toLocal(wx, wz);
+    if (lz >= 7.8 && lz <= 18.1) return cy + (lz < 12.1 ? .04 : 0);
     if (lx < -7.5 || lx > 7.5 || lz < -7.0 || lz > 10.5) return null;
     if (lx >= STAIR_X0 - 0.15 && lx <= STAIR_X1 + 0.15 && lz <= STAIR_Z0 + 0.25 && lz >= 0.0) {
       if (lz <= STAIR_Z1) return cy + STAIR_Y1;
@@ -179,8 +264,8 @@ export async function buildMamaHouse(game, place = {}) {
 
   const mk = (lx, ly, lz, lyaw = 0) => ({ x: f.wx(lx, lz), y: cy + ly, z: f.wz(lx, lz), yaw: yaw + lyaw });
   const anchors = {
-    autoDrop: mk(0.2, 0.04, 10.8, PI / 2),
-    tapri: mk(5.15, .04, 8.95, -PI/2),
+    autoDrop: mk(19, 0, 13.55, -PI / 2),
+    tapri: mk(18, .04, 8.65),
     cigaretteSpot: mk(2.1, 0.05, 8.9, PI + 0.4),
     gate: mk(0.0, 0.08, 7.6, PI),
     gateInside: mk(0.0, 0.08, 6.1, 0),
@@ -191,18 +276,55 @@ export async function buildMamaHouse(game, place = {}) {
     mamaDoor: mk(-1.0, 0.16, 1.55, 0),
     mamaStart: mk(-0.8, 0.16, 2.2, 0),
     raghuSideReveal: mk(3.6, 0.08, 5.8, -PI / 2),
+    greeting: mk(0, .08, 4.57),
     hugSpot: mk(0.0, 0.08, 5.4, 0),
-    bulletPark: mk(-3.0, 0.08, 5.0, 0.45),
+    bulletPark: mk(-3.8, 0.08, 4.7, 0.45),
     camStreet: mk(4.4, 1.65, 13.4, -0.5),
     camGate: mk(2.8, 1.65, 10.2, -0.45),
     camStairs: mk(2.1, 2.2, 5.8, -0.8),
     camHug: mk(2.4, 1.48, 5.9, -0.7),
   };
 
+  // Soft contact in the shaded lane and under the balcony. Keep all feet
+  // in one batch, including the vendor, even with sun shadows out of range.
+  const shade = new THREE.InstancedMesh(
+    own.geo(new THREE.PlaneGeometry(.44, .62).rotateX(-PI / 2)),
+    own.basic({ map: own.tex(glowTex()), color: 0x1b120e, transparent: true, opacity: .74, depthWrite: false }),
+    6,
+  );
+  shade.count = 0;
+  shade.frustumCulled = false;
+  group.add(shade);
+  const sole = new THREE.Vector3(), stamp = new THREE.Matrix4();
+  const feet = ['LeftFoot', 'RightFoot'];
+  function groundShadows(actors) {
+    shade.count = 0;
+    for (const actor of actors.values()) {
+      if (actor.hidden || actor.seated || actor.y < cy || shade.count + 2 > shade.instanceMatrix.count) continue;
+      for (const name of feet) {
+        const bone = actor.body.bone(name);
+        if (!bone) continue;
+        bone.getWorldPosition(sole);
+        const y = heightAt(sole.x, sole.z, sole.y);
+        if (y == null || sole.y - y > .36) continue;
+        const [x, z] = f.toLocal(sole.x, sole.z);
+        const angle = actor.yaw - yaw;
+        stamp.makeRotationY(angle);
+        stamp.setPosition(x + .055 * Math.sin(angle), y - cy + .006, z + .055 * Math.cos(angle));
+        shade.setMatrixAt(shade.count++, stamp);
+      }
+    }
+    shade.instanceMatrix.needsUpdate = true;
+  }
+
   let stall;
   game?.scene?.add(group);
   return {
-    group, anchors, heightAt,
+    group, anchors, heightAt, groundShadows,
+    vehicleSurface: {
+      heightAt: (x,z) => heightAt(x,z,cy) ?? cy,
+      driveSurfaceAt: (x,z) => heightAt(x,z,cy) ?? cy,
+    },
     frame: () => ({ x: cx, y: cy, z: cz, yaw }),
     async openTapri() {
       stall ??= await buildChaiStall(game, { counter: anchors.tapri, roadside: true });

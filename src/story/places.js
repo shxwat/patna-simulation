@@ -139,15 +139,17 @@ export function storyPlaces(world) {
   const montageShots = [
     {
       label: 'Station Road · Patna Junction',
-      path: AUTO_ROUTE.slice(6, 12),
+      path: AUTO_ROUTE.slice(7, 10),
+      // Clear the canopy of autos queued ahead at the station.
+      cameraOffset: [1.1, 3.55, 5.15],
       pose: (v) => [v.x + 7.5, v.y + 2.2, v.z - 6.0],
       lookOffset: [0, 1.0, 0],
     },
     {
       label: 'Boring Canal · Bailey Road',
       // Stay on the straight canal stretch. The earlier eased bend cut across a grass verge.
-      path: AUTO_ROUTE.slice(53, 56),
-      cameraOffset: [-1.65, 2.18, 5.4],
+      path: AUTO_ROUTE.slice(54, 56),
+      cameraOffset: [-.85, 2.42, -4.9],
       pose: (v) => [v.x - 8.0, v.y + 2.5, v.z + 6.5],
       lookOffset: [0, 1.0, 0],
     },

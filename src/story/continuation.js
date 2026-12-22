@@ -99,16 +99,17 @@ async function convoy(ctx) {
         ctx.say('raghu', 'Bahen****! Gazab bhaukal hai! Kaun hai ye?')
       );
       m.body.sip?.(0.1);
-      await shot(ctx, s.camCounter, m, 0.65);
+      await shot(ctx, s.camRiver, m, 0.55, 47);
       // Constituency is deliberately unnamed in the working story.
       await ctx.say('mamaji', 'Arey, ye Abhishek Rajput hai. Yahin ka Vidhayak.');
     })()
   );
   for (const v of cars) v.dispose();
   r.pose('shock', 0).pose('warm', 0.5);
-  await shot(ctx, s.camPair, s.pairFocus, 0.7);
+  await shot(ctx, s.camCounter, r, 0.36, 44);
   await ctx.say('raghu', 'Patna mein toh kya hi izzat hogi inki!');
   m.pose('frown', 0.85);
+  await shot(ctx, s.camRiver, m, .32, 48);
   await ctx.say(
     'mamaji',
     'Arey, mera ghanta izzat! Ek road toh inse banti nahi hai. Aur banti bhi hai toh do mahine baad phir toot jaati hai.'
@@ -119,10 +120,12 @@ async function convoy(ctx) {
     'mamaji',
     'Election ka time shuru hota nahi ki rangdaari dikhane aa jaate hain ye MLA aur neta log.'
   );
-  await shot(ctx, s.camPair, s.pairFocus, 0.5);
+  await shot(ctx, s.camPair, m, 0.4, 37);
   await ctx.say('mamaji', 'Kahe? Kya dekh raha hai itna?');
   face(r, m);
+  await shot(ctx, s.camCounter, r, .25, 45);
   await ctx.say('raghu', 'Kuch nahi Mama ji... bas aise hi.');
+  await shot(ctx, s.camRiver, m, .25, 46);
   await ctx.say('mamaji', 'Chalo bhanje, ghar chalein.');
   r.lookAt(river(ctx, 80));
   await ctx.parallel(
@@ -178,9 +181,10 @@ async function twoWeeks(ctx) {
   await m.moveTo(offset(s.hugSpot, 0, -1.65), { face: r });
   face(m, r);
   face(r, m);
-  await shot(ctx, courtyard, offset(s.hugSpot, 0, -0.82, 1.35), 0.6, 30);
+  await shot(ctx, offset(s.hugSpot, 1.23, -1.28, 1.49), r, .38, 39);
   await ctx.say('raghu', 'Zomato mein delivery ka kaam mila hai. Pehli shift se pehle darshan kar lein?');
   m.pose('warm', 0.9);
+  await shot(ctx, offset(s.hugSpot, 1.34, -.26, 1.49), m, .36, 42);
   await ctx.say('mamaji', 'Bilkul! Aur kaam ke liye meri Bullet le jaana.');
 }
 

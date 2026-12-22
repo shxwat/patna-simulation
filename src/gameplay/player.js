@@ -6,7 +6,7 @@ import { copyFinish } from '../vehicles/finish.js';
 import * as THREE from 'three';
 import * as C from '../core/config.js';
 import { TYPES } from '../vehicles/vehicles.js';
-import { A, occupants, seatedPerson, HERO, wearHelmet, bikeRider, lampGlowMat, vehiclePartName } from '../core/assets.js';
+import { A, TYRE_LIFT, occupants, seatedPerson, HERO, wearHelmet, bikeRider, lampGlowMat, vehiclePartName } from '../core/assets.js';
 import { Avatar, advanceGait, bakePose } from '../people/people.js';
 import { contactMaterial, vehicleCaster } from '../vehicles/vehicle-shadows.js';
 import { lampKind, movingPart, collectLamps, buildAux, auxLampMat, beamMaterial, beamGeometry } from '../vehicles/vehicle-lamps.js';
@@ -215,7 +215,7 @@ export class PlayerVehicle {
       wheelBounds.get(key).union(meshBox.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld));
     }
     const tireBase = Math.min(...[...wheelBounds.values()].map((b) => b.min.y));
-    this.lift = wheelBounds.size ? 0.027 - tireBase : vd.lift;
+    this.lift = wheelBounds.size ? TYRE_LIFT - tireBase : vd.lift;
     this.tyreMaterials = [];
     const loadTyres = this.detailed && !this.trafficOnly && ['suv','hatch','sedan'].includes(type);
     this.wheels = vd.wheels.filter((w) => wheelBounds.has(w.node)).map((w) => {
@@ -623,8 +623,8 @@ export class PlayerVehicle {
     if (this.contact) this.contact.position.y = world.driveSurfaceAt(this.x, this.z, this.y) - this.y + .013;
   }
 
-  showTraffic(v, night, clock = 0, alpha = 1) {
-    this.x = v.x; this.y = v.y; this.z = v.z; this.yaw = v.yaw;
+  showTraffic(v, night, clock = 0, alpha = 1, renderY = v.y) {
+    this.x = v.x; this.y = renderY; this.z = v.z; this.yaw = v.yaw;
     this.slope = v.pitch || 0; this.steerAngle = v.steer || 0; this.pitch = -(v.accel || 0) * 0.0024;
     this.roll = v.roll || 0; this.braking = v.braking; this.driven = !v.parked; this.lampSig = v.lampSig;
     for (const mat of this.paint.values()) mat.color.copy(v.pcol);

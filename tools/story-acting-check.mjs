@@ -72,10 +72,10 @@ try {
         actor.play('crouch', { fade: .25 });
         actor.pose('pranam', 1);
         tick(70);
-        // Mamaji faces Raghu 65 cm ahead. Check both sides of the stance.
+        // Mamaji faces Raghu 89.5 cm ahead. Aim for the top of each shoe.
         result.bow = Math.max(
           ...['Left', 'Right'].map((side, i) =>
-            at(actor.bone(side + 'HandIndex3')).distanceTo(new Vector3(i ? -0.19 : 0.19, 0.06, 0.57))
+            at(actor.bone(side + 'HandIndex3')).distanceTo(new Vector3(i ? -0.19 : 0.19, 0.08, 0.79))
           )
         );
         actor.pose('pranam', 0);
@@ -83,6 +83,10 @@ try {
         actor.pose('hug', 1);
         tick(70);
         result.hug = at(actor.bone('Head')).x;
+        // The partner's root is 3.5 cm off centre and 30 cm forward.
+        const sides = ['Left', 'Right'];
+        result.elbowSpace = Math.min(...sides.map(side => Math.abs(at(actor.bone(side + 'ForeArm')).x - .035)));
+        result.back = Math.min(...sides.map(side => at(actor.bone(side + 'HandMiddle3')).z));
         result.wrap = Math.min(...['Left', 'Right'].map((side) => at(actor.bone(side + 'Hand')).z));
       }
       results.push(result);
@@ -101,6 +105,7 @@ try {
     if (s.screen !== undefined) {
       assert.ok(s.screen > 0.87 && s.phoneGrip < 0.08);
       assert.ok(s.bow < 0.075, 'Both fingertips should reach the shoes');
+      assert.ok(s.elbowSpace > .24 && s.back > .38 && s.back < .5, 'Elbows outside shoulders, fingers behind the back');
       assert.ok(s.hug < -0.055 && s.wrap > 0.34, 'Head must lean aside as arms wrap behind partner');
     }
   }

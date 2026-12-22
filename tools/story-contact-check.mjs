@@ -155,10 +155,57 @@ try {
     a.detach('suitcase');
     a.detach('duffel');
     const m = new Actor(story, 'mamaji', spawnBody('mamaji', scene));
-    m.place([0, 0, 0]);
-    a.place([0.17, 0, 0.33], { yaw: Math.PI });
-    for (const actor of [a, m]) actor.pose('hug', 1);
-    for (let i = 0; i < 150; i++) {
+    // Measure actual shoe and head surfaces on the flat Digha courtyard.
+    story.groundAt = () => 0;
+    m.place([0, 0, .895], { yaw: Math.PI });
+    a.place([0, 0, 0], { yaw: 0 });
+    m.play('idle');
+    m.pose('lookDown', .75);
+    a.play('crouch');
+    a.pose('pranam', 1);
+    out.shoeGap = 0;
+    out.headSpace = Infinity;
+    function surface(actor, low, high) {
+      const vertices = [];
+      probe(actor.body, scene, point => {
+        if (point.z > .53 && point.y >= low && point.y < high) vertices.push(point.clone());
+        return false;
+      });
+      return vertices;
+    }
+    function closest(from, to) {
+      let min = Infinity;
+      for (const p of from) for (const q of to) min = Math.min(min, p.distanceToSquared(q));
+      return Math.sqrt(min);
+    }
+    for (let i = 0; i < 130; i++) {
+      a.update(1 / 60);
+      m.update(1 / 60);
+      if (i < 65 || i % 22) continue;
+      const shoes = surface(m, 0, .15);
+      const hands = surface(a, 0, .15);
+      for (const sign of [-1, 1]) {
+        const gap = closest(hands.filter(p => p.x * sign > 0), shoes);
+        out.shoeGap = Math.max(out.shoeGap, gap);
+      }
+      const gap = closest(surface(a, .38, .83), surface(m, .38, .83));
+      if (!Number.isFinite(gap)) throw Error('Missing pranam contact samples');
+      out.headSpace = Math.min(out.headSpace, gap);
+    }
+    a.pose('pranam', 0);
+    m.pose('lookDown', 0);
+    a.play('idle');
+    for (let i = 0; i < 90; i++) {
+      a.update(1 / 60);
+      m.update(1 / 60);
+    }
+    // Match the approach in chapter1.js. An idle pair placed chest-to-chest
+    // would skip the head turn and opening of both arms before the step.
+    for (const actor of [a, m]) actor.pose('hug', .65);
+    for (let i = 0; i < 225; i++) {
+      if (i === 23) a.moveTo([-.035, 0, .895 - .30], { speed: .62, keepFacing: true });
+      if (i === 81) a.pose('hug', 1);
+      if (i === 90) m.pose('hug', 1);
       a.update(1 / 60);
       m.update(1 / 60);
       const head = (actor) => actor.body.bone('Head').getWorldPosition(new Vector3());
@@ -183,6 +230,8 @@ try {
   assert.ok(metrics.wheel < 0.001);
   assert.ok(metrics.grip < 0.055);
   assert.equal(metrics.duffel, 0);
+  assert.ok(metrics.shoeGap < .035, 'Both hands must reach the shoes');
+  assert.ok(metrics.headSpace > .01, 'Forehead must clear knees');
   assert.ok(metrics.minFace > 0.24);
   assert.deepEqual(errors, []);
 } finally {

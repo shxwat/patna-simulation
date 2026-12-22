@@ -285,6 +285,7 @@ function updateLampLights(fx, fz, dt) {
   }
 }
 const traffic = new Traffic(scene, perLane, quality, world.parked, REAL);
+traffic.driveSurfaceAt = world.driveSurfaceAt;
 // One record of contacts per game. The Living World listens through physics.mind.
 traffic.physics = new PhysicsEvents();
 // a car knocked off its line slides until it meets a kerb, a parapet or a building: the push out of it, or true at a standing mast

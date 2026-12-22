@@ -34,6 +34,9 @@ import { lampKind, movingPart, buildAux, paintedLamps } from '../vehicles/vehicl
 // Real assets: Indian traffic pack (traffic.glb), scanned/modelled Indian people (skinned),
 // Mixamo clips (Xbot) retargeted onto them, Poly Haven PBR textures + HDRIs.
 
+// Default tyre clearance above a lane centreline before fitting to rendered asphalt.
+export const TYRE_LIFT = .027;
+
 // Ambient Bihar fleet. Player-selectable models are listed separately.
 export const VARIANTS = {
   hatch: ['Swift', 'Baleno', 'Alto', 'Swift', 'Alto', 'Baleno'],
@@ -283,7 +286,7 @@ function prepVehicle(node, fix = {}) {
   for (const g of [...head, ...tail]) if (!g.attributes.normal) g.computeVertexNormals();
   const aux = buildAux(auxIn.map((e) => typeof e.kind === 'number' ? e : { g: e.g, kind: e.kind }), targets, box);
   const tireBase = real.length ? Math.min(...real.map((w) => w.bb.min.y)) : box.min.y;
-  return { parts, head: mergeOr(head), tail: mergeOr(tail), aux, synthLamp, wheels: real, lift: 0.027 - tireBase, L: s.z, W: s.x, H: s.y, node };
+  return { parts, head: mergeOr(head), tail: mergeOr(tail), aux, synthLamp, wheels: real, lift: TYRE_LIFT - tireBase, L: s.z, W: s.x, H: s.y, node };
 }
 
 // Real Indian cars (Sketchfab CC-BY, re-exported with assets/models/cars/<Name>.glb)
