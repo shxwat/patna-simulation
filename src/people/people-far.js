@@ -1,9 +1,11 @@
 import { portraitShader, portraitFor } from '../pedestrians/portraits.js';
 import { faceShader } from '../pedestrians/officer-face.js';
+import { clothOf, clothShader, clothKey, undyed } from '../pedestrians/clothes.js';
 import { FAR_SCAN } from '../pedestrians/scan-review.js';
 import * as THREE from 'three';
 import * as SkeletonUtils from '../../lib/addons/SkeletonUtils.js';
 import { gaitName } from '../pedestrians/gait.js';
+import { soleLift } from './avatar.js';
 
 // Each pose is one row of skinning matrices. All instances of a rig share these rows,
 // and each vertex samples two rows using its own pedestrian's clip and phase.
@@ -15,7 +17,7 @@ const POSES = {
 // Keep the review adults' conversation cues when they switch to GPU instancing.
 const ADULT_POSES = { ...POSES, agree: 5, yes: 5, no: 5, headShake: 5, pace: 7 };
 
-function boneMaterial(source, rows, faceMap, portrait) {
+function boneMaterial(source, rows, faceMap, portrait, cloth) {
   const material = source.clone();
   // The instanced LOD retains the albedo and alpha cutouts. At this distance the
   // normal and roughness lookups cost more than the texture detail they resolve.
@@ -27,6 +29,7 @@ function boneMaterial(source, rows, faceMap, portrait) {
       portraitShader(shader,portrait,new THREE.Vector3());
     }
     if (faceMap) faceShader(shader,faceMap);
+    if (cloth) clothShader(shader, cloth, null);
     shader.uniforms.crowdBones = rows;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
@@ -50,7 +53,7 @@ function boneMaterial(source, rows, faceMap, portrait) {
         vec3 objectNormal = normalize(mat3(skin) * normal);`)
       .replace('#include <begin_vertex>', 'vec3 transformed = (skin * vec4(position, 1.)).xyz;');
   };
-  material.customProgramCacheKey = () => portrait ? 'instanced-portrait' : faceMap ? 'instanced-constable' : 'instanced-crowd-skin';
+  material.customProgramCacheKey = () => (portrait ? 'instanced-portrait' : faceMap ? 'instanced-constable' : 'instanced-crowd-skin') + (cloth ? clothKey(cloth) : '');
   return material;
 }
 
@@ -105,7 +108,7 @@ export class FarCrowd {
       set.keys[key] = { start: set.frames.length, n, duration: clip.duration, offset: tpl.gaits[key]?.offset || 0 };
       for (let frame = 0; frame < n; frame++) {
         const time = n > 1 ? frame / n * clip.duration : Math.min(.68, clip.duration * .4);
-        set.frames.push([clip, time]);
+        set.frames.push([clip, time, key]);
       }
     }
     root.updateMatrixWorld(true);
@@ -126,15 +129,16 @@ export class FarCrowd {
         if (source.geometry.attributes[name]) geometry.setAttribute(name, source.geometry.attributes[name]);
       }
       geometry.setIndex(source.geometry.index);
+      const material = undyed(source.material), cloth = clothOf(tpl, material.name);
       const poses = new THREE.InstancedBufferAttribute(new Float32Array(this.capacity * 3), 3).setUsage(THREE.DynamicDrawUsage);
       geometry.setAttribute('poseFrames', poses);
-      const mesh = new THREE.InstancedMesh(geometry, boneMaterial(source.material, rig.rows, source.material.name==='NPC_Skin' && tpl.faceMap,
-        portraitFor(source.material)), this.capacity);
+      const mesh = new THREE.InstancedMesh(geometry, boneMaterial(material, rig.rows, material.name==='NPC_Skin' && tpl.faceMap,
+        portraitFor(material), cloth), this.capacity);
       mesh.count = 0; mesh.visible = false; mesh.frustumCulled = false;
       mesh.userData.noReflect = true;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.name = 'far crowd ' + tpl.name;
-      const wardrobe = source.material.name === 'NPC_Wardrobe';
+      const wardrobe = !!cloth || material.name === 'NPC_Wardrobe';
       if (wardrobe) mesh.setColorAt(0, this.white);
       this.scene.add(mesh);
       set.parts.push({ mesh, poses, wardrobe });
@@ -153,8 +157,9 @@ export class FarCrowd {
   }
 
   bakeFrame(set, frame) {
-    const [clip, time] = set.frames[frame];
+    const [clip, time, key] = set.frames[frame];
     const mixer = set.mixer;
+    set.root.position.y = soleLift(set.tpl, key, set.root, mixer);
     mixer.stopAllAction();
     mixer.clipAction(clip).reset().play().time = time;
     mixer.update(0);

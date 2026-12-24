@@ -124,6 +124,10 @@ export async function loadLandmarks(scene, opts = {}) {
           if (name === 'mahavir-mandir' && !low && /^(maroon|marble|granite)$/.test(n)) templeLights(m, stationNight);
           if (name === 'mahavir-mandir' && (n === 'gold' || n === 'flag_saffron')) m.emissive.setHex(0xff9f32);
           if (m.map) m.map.anisotropy = low ? 2 : 8;
+          if (name === 'mahavir-mandir' && n === 'maroon') {
+            // The brick courses were baked at five times life size.
+            for (const map of [m.map, m.normalMap]) if (map) map.repeat.setScalar(5);
+          }
           if (/^(plaster_|terracotta_red|porch_cream|concrete|shikhara_white)/.test(n)) {
             weatherSurface(m, ground);
           } else if (n === 'concourse_glass') {

@@ -258,12 +258,14 @@ function contact(c, b, ctl, p, step) {
     z = Math.cos(c.yaw + steer);
   const u = v.x * s + v.z * z,
     w = v.x * z - v.z * s;
-  const lock = !front && ctl.hand && Math.abs(u) > 0.35;
+  // The shoes grip down to a standstill; only a wheel dragged faster than this slides.
+  const held = !front && ctl.hand,
+    lock = held && Math.abs(u) > 0.35;
   const drive = (ctl.drive / d.mass) * (front ? driven : 1 - driven);
   const brake = (ctl.brake / d.mass) * (front ? 0.64 : 0.36);
   const grip = load * d.mu * ctl.grip * (front ? 1 : d.rear) * clamp(1.12 - (0.12 * load) / (G * p.weight), 0.65, 1.14);
   const resist = ctl.resist * p.weight;
-  const stop = Math.min((Math.abs(u) * p.weight) / step, brake * share + resist + (lock ? grip * 0.8 : 0));
+  const stop = Math.min((Math.abs(u) * p.weight) / step, brake * share + resist + (held ? grip * 0.8 : 0));
   const demand = (drive * share - Math.sign(u) * stop) * p.torque;
   tyre.spin = 0;
   tyreForce(tyre, demand, grip, w, u, brake > 0, lock, front);

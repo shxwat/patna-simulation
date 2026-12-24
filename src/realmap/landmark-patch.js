@@ -13,7 +13,33 @@ const FH = 3.1, PLINTH = 0.45;   // city-houses.js storey height and plinth
 // Biscomaun Bhawan and the Shri Krishna Memorial Hall are rebuilt as models (LANDMARK_MODELS below).
 export const LANDMARK_SPECS = [
   { n: 'City Centre Mall', x: -254.9, z: -490.8, floors: 5, paint: 0xd9dde0, clearInside: true },   // a 4-storey arcade
+  { n: 'Patna Secretariat', x: -2364.7, z: -2329, floors: 4, paint: 0xe6d9b8, r: 12 },
   { n: 'Srikrishna Science Centre', x: -410.6, z: 108.7, floors: 4, paint: 0xd8c39a, r: 12 },
+  // Kurji More to Balupar, tied to their footprints from rides of 2021, 2023 and late 2025. Colours are daylight estimates;
+  // the cream-yellow and pink houses, the taupe, ochre and yellow blocks may be off by one building.
+  { n: "Kurji More, turquoise corner block", x: 2029.4, z: -3062.2, floors: 4, paint: 0x4da896, r: 6, kind: 'plaster' },
+  { n: "Kurji More, white block behind the corner", x: 2022.1, z: -3043.8, floors: 5, paint: 0xcfd5cf, r: 6, kind: 'apt' },
+  { n: "Kurji More, pale grey flats", x: 2002.6, z: -3026.1, floors: 6, paint: 0xb9beb9, r: 6, kind: 'apt' },
+  { n: "Kurji More, cream flats with red-brown bands", x: 1985.5, z: -3005.1, floors: 7, paint: 0xd2bfa6, r: 6, kind: 'apt' },
+  { n: "Kurji More, white block west of the corner", x: 2076.1, z: -3091.8, floors: 4, paint: 0xd6ccc3, r: 6, kind: 'plaster' },
+  { n: "Kurji road, cream block with a bare side wall", x: 2120.3, z: -3144.3, floors: 5, paint: 0xcabfa9, r: 6, kind: 'apt' },
+  { n: "Kurji nala bridge, pink block", x: 2407.6, z: -3464.8, floors: 4, paint: 0xc987a0, r: 6, kind: 'plaster' },
+  { n: "Kurji nala bridge, cream-yellow block next to the pink", x: 2403.2, z: -3449, floors: 3, paint: 0xd3c38a, r: 6, kind: 'plaster' },
+  { n: "Kurji nala bridge, pale pink block, south side", x: 2348.6, z: -3458.6, floors: 5, paint: 0xcdb1a8, r: 6, kind: 'apt' },
+  { n: "Kurji road, pink two-storey house, river side", x: 2269.2, z: -3230.3, floors: 2, paint: 0xcf9791, r: 6, kind: 'plaster' },
+  { n: "Kurji slip road, seven-storey flats", x: 2407.2, z: -3556.8, floors: 7, paint: 0xb4b1aa, r: 6, kind: 'apt' },
+  { n: "Slip road, taupe three-storey block", x: 2420.1, z: -3595.1, floors: 3, paint: 0x928c83, r: 6, kind: 'plaster' },
+  { n: "Rishabh Market, pale blue block", x: 2421.9, z: -3638.6, floors: 5, paint: 0x93b8cb, r: 6, kind: 'apt' },
+  { n: "Ochre block beside the blue tower", x: 2456.8, z: -3633.8, floors: 4, paint: 0xb5955a, r: 6, kind: 'plaster' },
+  { n: "Yellow two-storey house (east half)", x: 2471.1, z: -3656.4, floors: 2, paint: 0xcdb04a, r: 6, kind: 'plaster' },
+  { n: "Yellow two-storey house (west half)", x: 2475.2, z: -3664, floors: 2, paint: 0xd2b546, r: 6, kind: 'plaster' },
+  { n: "Balupar community hall", x: 2505.4, z: -3740.9, floors: 2, paint: 0xd2c08a, r: 6, kind: 'plaster' },
+  { n: "Balupar lane, turquoise-blue building", x: 2474.1, z: -3756.1, floors: 4, paint: 0x3f9dbd, r: 6, kind: 'plaster' },
+  // the ranges behind St. Michael's Primary Section, six storeys, pale blue-grey in a walking video (its front block is in kurji-campus.js)
+  { n: "St. Michael's Primary, north range", x: 2530.8, z: -3836, floors: 6, paint: 0xf2f8ff, r: 3 },
+  { n: "St. Michael's Primary, long range", x: 2510.2, z: -3818.8, floors: 6, paint: 0xf2f8ff, r: 3 },
+  { n: "St. Michael's Primary, link", x: 2499.1, z: -3796, floors: 6, paint: 0xf2f8ff, r: 3 },
+  { n: "St. Michael's Primary, east range", x: 2503.6, z: -3779.5, floors: 6, paint: 0xf2f8ff, r: 3 },
 ];
 // The main historic block is the only long footprint at this centre. The annexes keep their own geometry.
 function isCourtMain(x, z, span) {
@@ -75,7 +101,12 @@ export const LANDMARK_MODELS = [
     approx: 'window spacing, entrance, sign proportions and finishes' },
   ...MAIDAN_FRONTS,
 ];
-export const LANDMARK_CLEAR = [{ x: -1482, z: -401, r: 40 }, ...LANDMARK_MODELS.map((L) => ({ x: L.x, z: L.z, r: L.clear })),
+// The shrine block of Harmandir Sahib is modelled in heritage.js.
+// The two footprints on the Boring Road Chauraha island give way to boring-chauraha.js.
+export const LANDMARK_CLEAR = [{ x: -809.7, z: -2112.4, r: 5 }, { x: -842.7, z: -2129.2, r: 5 }, { x: -1482, z: -401, r: 40 }, { x: -2666.8, z: 9033.2, r: 8 }, { x: 2418.4, z: -3940.7, r: 5 },   // the last one: Queen of the Apostles Church, kurji-landmarks.js
+  { x: 2430.2, z: -3928.8, r: 6 },   // the church's box in the far index
+  { x: 2518.3, z: -3807, r: 3 }, { x: 2604.3, z: -3818.8, r: 3 }, { x: 2609, z: -3827.5, r: 4 }, { x: 2601, z: -3813, r: 4.1 }, { x: 2497.8, z: -3703.6, r: 2 },   // St. Michael's Primary front block and parking shed (kurji-campus.js), Kali temple at Balupar (kurji-sights.js)
+  ...LANDMARK_MODELS.map((L) => ({ x: L.x, z: L.z, r: L.clear })),
   ...BORING_PLOTS.filter((P) => P.clear).map((P) => ({ x: P.x, z: P.z, r: P.clear }))];
 // Golghar Park, the walled garden round Golghar (OSM way 207748176, ODbL), city frame metres. Nothing but the
 // dome stands in it: the survey's detections inside are tree crowns and the fountain (cityside.js builds both).
@@ -161,7 +192,7 @@ export function patchLandmarks(list, maidan, courtModel = false) {
     }
     if (!best) continue;
     const s = best.spec ||= {};
-    Object.assign(s, { floors: L.floors, kind: 'inst', paint: L.paint, parapet: 1, unfinished: false, top: PLINTH + L.floors * FH });
+    Object.assign(s, { floors: L.floors, kind: L.kind ?? 'inst', paint: L.paint, parapet: 1, unfinished: false, top: PLINTH + L.floors * FH });
     best.h = s.top; best.landmark = L.n;
     if (best.color) best.color = [(L.paint >> 16) & 255, (L.paint >> 8) & 255, L.paint & 255].map((v) => srgbToLinear(v / 255));
     hits.push([best, L]); n++;

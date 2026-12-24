@@ -7,6 +7,7 @@ const { dynamicsFor, driverControls } = await import('../src/vehicles/vehicle-dy
 const { advanceRigid } = await import('../src/vehicles/rigid-body.js');
 const { resolveVehicles, shellWidth } = await import('../src/vehicles/vehicle-contact.js');
 const { TYPES } = await import('../src/vehicles/vehicles.js');
+const { specFor } = await import('../src/vehicles/vehicle-specs.js');
 const { layoutCar } = await import('./fixtures/vehicle-layouts.mjs');
 const flat = { heightAt: () => 0 },
   dt = 1 / 60;
@@ -26,7 +27,7 @@ function tick(c, { up = 0, brake = 0, steer = 0, hand = false, world = flat } = 
     hand,
     forward: c.vx * s + c.vz * z,
     lateral: c.vx * z - c.vz * s,
-    vmax: p.maxV,
+    spec: specFor(c.type, c.variant),
     driven: true,
     aquaK: 1,
   });

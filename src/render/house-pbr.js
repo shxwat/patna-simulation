@@ -203,9 +203,17 @@ export function facadePatch(mat, mode, { ground = 0, storey = 3.1, plinth = 0.45
         float fAlg = smoothstep(.55, .9, fN3) * exp(-fBelow / mix(.3, 1.2, fN2)) * .35;
         fAlg += smoothstep(.55, .85, fN1) * exp(-fBelow / fLen) * (.15 + .25 * fN2) * mix(.3, 1., fFine) * smoothstep(.4, .65, fN3);
         fAlg += exp(-fBelow / .08) * .18 * (.5 + .5 * fN1);
+        // Long monsoon runs down the houses nobody has repainted: black where the water leaves a slab edge or the
+        // parapet, thinning as it falls. Every third or so streak column carries one, the rest of the wall stays dry.
+        float fRun = smoothstep(.56, .82, fNoise(vec2(fAx * 2.6, floor(fS) * 1.7 + fNF.x * 5. + 31.)));
+        fRun *= exp(-fBelow / mix(.5, 2.1, fN2)) * (.55 + .45 * fN1);
+        fAlg += fRun * (.22 + .85 * fOld) * smoothstep(.15, .5, fN3 + .25 * fOld);
+        // Years of dust washed down in long uneven curtains, storey after storey.
+        float fCurt = fNoise(vec2(fAx * 1.9 + fNF.z * 9., fHy * .13 + 3.)) * .6 + fNoise(vec2(fAx * 6.7, fHy * .31 + fNF.x * 7.)) * .4;
+        fAlg += smoothstep(.52, .78, fCurt) * (.12 + .42 * fOld) * (.6 + .4 * fN2);
         ${wall ? 'fAlg += fAtl.a * (.35 + .35 * fN1);' : ''}
-        fAlg *= (1. - fHz) * fG * (.4 + .6 * fArea);
-        fCol = mix(fCol, fCol * vec3(.34, .34, .31), clamp(fAlg, 0., .45));
+        fAlg *= (1. - fHz) * fG * (.55 + .6 * fArea);
+        fCol = mix(fCol, fCol * vec3(.34, .34, .31), clamp(fAlg, 0., .45 + .2 * fOld));
         // ---- clean ground contact dust at plinth base
         float fDh = .25 + .38 * fN3 + .08 * fN1;
         float fDamp = (1. - smoothstep(.02, fDh, fHy)) * (1. - fHz) * fG;
@@ -220,6 +228,16 @@ export function facadePatch(mat, mode, { ground = 0, storey = 3.1, plinth = 0.45
           float damp = 1.-smoothstep(line-width,line+width,fHy);
           fCol *= mix(vec3(1.),vec3(.65,.69,.62),wallMask*damp);
           fCol = mix(fCol,vec3(.59,.54,.43),rim*wallMask*.35);
+          // Paan spat at the foot of the wall: a red-brown splash with runs below it.
+          vec2 spitCell = vec2(floor(fW.x/1.7), fNF.x*3.+fNF.z*7.);
+          if (fHash(spitCell+19.) > .66 && fMpp < .02) {
+            vec2 spit = vec2(fract(fW.x/1.7)-.3-.4*fHash(spitCell+5.), 0.)*1.7;
+            spit.y = fHy-.28-.38*fHash(spitCell+11.);
+            float drop = spit.y < 0. ? .32 : 1.;
+            float run = spit.y < 0. ? .6*fNoise(vec2(fW.x*46.,3.)) : 0.;
+            float blot = length(spit*vec2(1.+run, drop))*(1.+.7*(fNoise(fW*38.)-.5));
+            fCol = mix(fCol, fCol*vec3(.56,.20,.15), (1.-smoothstep(.05,.13,blot))*(wP+wC)*.75);
+          }
         }` : ''}
         fCol *= mix(1., fAO, .7);
         diffuseColor.rgb *= fCol;`)
@@ -231,6 +249,6 @@ export function facadePatch(mat, mode, { ground = 0, storey = 3.1, plinth = 0.45
           normal = normalize((viewMatrix * vec4(wn, 0.)).xyz); }` : '#include <normal_fragment_maps>');
   };
   const key = mat.customProgramCacheKey?.() || '';
-  mat.customProgramCacheKey = () => key + '|facade-' + mode + (nmap ? 'n' : '') + (far && roof ? '|roof' : '');
+  mat.customProgramCacheKey = () => key + '|facade2-' + mode + (nmap ? 'n' : '') + (far && roof ? '|roof' : '');
   return mat;
 }

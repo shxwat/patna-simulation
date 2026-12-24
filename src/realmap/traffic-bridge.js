@@ -1,11 +1,22 @@
-import { OpenLane, polyPoints } from './lanes.js';
+import { OpenLane, fitLane, openStretches, polyPoints } from './lanes.js';
 // Use the mapped carriageways and bridge decks as traffic paths in the real-map world.
 import { rng } from '../core/geo.js';
 import { localStreetTraffic, trimCovered } from './bailey-road.js';
 
 export function adoptTraffic(traffic, world) {
   const R = rng(4242);
-  const mainPaths = world.lanePaths, routes = world.bridgeRoutes || [];
+  // Street and through-route lanes are drawn from map vertices. Put them on the road surface first, and leave out
+  // what runs inside an embankment: nobody can see that traffic, and it drove out through the slope.
+  const fit = (lane, stride) => fitLane(lane, world.heightAt, world.driveSurfaceAt, stride);
+  const onSurface = lanes => world.driveSurfaceAt ? lanes.flatMap(lane => {
+    const buried = lane.y ? fit(lane) : [];
+    return lane.open ? openStretches(lane, buried) : [lane];
+  }) : lanes;
+  if (world.driveSurfaceAt) traffic.fitLane = fit;
+  traffic.wallAt = world.audioBlockedAt;
+  traffic.surfaceAt = world.driveSurfaceAt;
+  const mainPaths = world.lanePaths;
+  const routes = (world.bridgeRoutes || []).map(route => onSurface([route]).sort((a, b) => b.len - a.len)[0] || route);
   if (!mainPaths?.length || !traffic.paths) return;
   const nMain = mainPaths.length;
   const compactLanes = traffic.paths.filter(path => !path.open).length;
@@ -32,8 +43,9 @@ export function adoptTraffic(traffic, world) {
     v.active = false; v.plan = null; v.lat = 0; v.sig = 0; v.change = 1;
     v.s = R() * traffic.paths[v.lane].len;
   }
-  const { lanes: local, trimmed } = trimCovered([...(world.baileyRoad?.routes ?? []), ...(world.cityStreetActivity?.routes ?? [])],
-    traffic.paths.concat((world.baileyRoad?.routes ?? []), (world.cityStreetActivity?.routes ?? []).filter(lane => !lane.general)));
+  const bailey = onSurface(world.baileyRoad?.routes ?? []), city = onSurface(world.cityStreetActivity?.routes ?? []);
+  const { lanes: local, trimmed } = trimCovered([...bailey, ...city],
+    traffic.paths.concat(bailey, city.filter(lane => !lane.general)));
   traffic.stats.trimmedLocal = trimmed;
   const firstLocal = traffic.paths.length;
   traffic.paths.push(...local);
@@ -59,23 +71,7 @@ export function adoptTraffic(traffic, world) {
   traffic.stats.zones = 0;
   traffic.buildZones();
 
-  // lane-change gap check on the target lane's real line (traffic.js assumes the straight compact road)
-  traffic.laneClear = function (v, nl, obstacles, squeeze = false) {
-    const np = this.paths[nl], path = this.paths[v.lane]; if (!np) return false;
-    const o = np.sample(np.nearest(v.x, v.z, v.s * np.len / path.len, 500), this._lcq ||= {});
-    const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
-    const check = (b) => {
-      if (b === v || Math.abs((b.y || 0) - (v.y || 0)) > 2.5) return false;
-      const dx = b.x - o.x, dz = b.z - o.z;
-      if (Math.abs(dx * fz - dz * fx) > 2.2) return false;
-      const d = (b.x - v.x) * fx + (b.z - v.z) * fz;
-      return squeeze ? d > -5 - (b.speed || 0) * 0.8 && d < 9 : d > -14 && d < 22;
-    };
-    const near = this.near(o.x, o.z, 24, this._lcNear ||= []);
-    for (let i = 0; i < near.length; i++) if (check(near[i])) return false;
-    for (let i = 0; i < obstacles.length; i++) if (check(obstacles[i])) return false;
-    return true;
-  };
+  traffic.laneWindow = 500;   // two mapped lanes side by side can differ this much in length
   // same as Traffic.changeLane with a search window wide enough for two mapped lanes of slightly different length
   traffic.changeLane = function (v, nl, ds) {
     const path = this.paths[v.lane], np = this.paths[nl];

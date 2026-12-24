@@ -16,7 +16,7 @@ import { enter, distance, level } from './minds.js';
 
 export const priority = selector(
   sequence(
-    (sim, v) => v.wreck || v.jacked || v.mech?.drivable === false,
+    (sim, v) => v.wreck || v.jacked || v.vacant || v.mech?.drivable === false,
     (sim, v, m, t) => {
       m.cap = 0;
       enter(m, 'disabled', t);

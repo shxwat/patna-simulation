@@ -441,6 +441,8 @@ export async function buildRail(scene, ctx = {}) {
     const gapPhase = ((u - a) % 96 + 96) % 96;
     return gapPhase > 5;
   };
+  // hung boards keep to one side of the columns, so no post stands in front of the lettering
+  const hangAt = (q, w) => Math.min(q.w / 2 - w / 2 - 0.35, w / 2 + 0.35);
   const furnitureColl = (x, z, hw, hl, yaw, top) => addOBB(x, z, hw, hl, yaw, top);
   for (const plat of platforms) {
     await yieldBuild();
@@ -487,7 +489,11 @@ export async function buildRail(scene, ctx = {}) {
           const yaw = Math.atan2(q.tx, q.tz);
           gs.box(q.cx, q.cz, H.PLAT, SHED_RIDGE - 0.15, 0.16, 0.04, q.nx, q.nz, 0x8c8f86);
           gs.box(q.cx, q.cz, H.PLAT, SHED_RIDGE - 0.15, 0.03, 0.15, q.nx, q.nz, 0x8c8f86);
-          gs.box(q.cx, q.cz, H.PLAT, H.PLAT + 1.2, 0.2, 0.2, q.nx, q.nz, 0x2d2f2c);   // painted base
+          // tiled plinth: maroon skirting, cream cladding, a hazard band and a stone cap
+          gs.box(q.cx, q.cz, H.PLAT, H.PLAT + 0.16, 0.25, 0.25, q.nx, q.nz, 0x6b2f28);
+          gs.box(q.cx, q.cz, H.PLAT + 0.16, H.PLAT + 1.08, 0.23, 0.23, q.nx, q.nz, 0xbfb29a);
+          for (let b = 0; b < 4; b++) gs.box(q.cx, q.cz, H.PLAT + 0.66 + b * 0.09, H.PLAT + 0.75 + b * 0.09, 0.234, 0.234, q.nx, q.nz, b & 1 ? 0x1c1c1a : 0xe2b21a, ['bottom', 'top']);
+          gs.box(q.cx, q.cz, H.PLAT + 1.08, H.PLAT + 1.13, 0.26, 0.26, q.nx, q.nz, 0x8a8377);
           for (const side of [-1, 1]) {
             const e = [q.cx + q.nx * side * (q.w / 2 - 0.15), SHED_EAVE - 0.18, q.cz + q.nz * side * (q.w / 2 - 0.15)];
             gs.beam([q.cx, SHED_RIDGE - 0.18, q.cz], e, 0.12, 0.3, 0x7d817a);
@@ -509,13 +515,15 @@ export async function buildRail(scene, ctx = {}) {
           const k = Math.round(q.s / 9);
           if (k % 7 === 3) {   // platform number board hanging across the platform, both faces
             const y = SHED_EAVE - 1.1, cell = atlas.cells['pf' + plat.refs[k % plat.refs.length]] || atlas.cells.pf1;
-            sign(q.cx + q.tx * 0.6, q.cz + q.tz * 0.6, y, 1.9, 0.95, q.tx, q.tz, cell, 'signs', true);
-            gs.beam([q.cx + q.tx * 0.6 - q.nx * 0.8, y + 0.47, q.cz + q.tz * 0.6 - q.nz * 0.8], [q.cx + q.tx * 0.6 - q.nx * 0.8, SHED_EAVE + 0.2, q.cz + q.tz * 0.6 - q.nz * 0.8], 0.02, 0.02, 0x333333);
-            gs.beam([q.cx + q.tx * 0.6 + q.nx * 0.8, y + 0.47, q.cz + q.tz * 0.6 + q.nz * 0.8], [q.cx + q.tx * 0.6 + q.nx * 0.8, SHED_EAVE + 0.2, q.cz + q.tz * 0.6 + q.nz * 0.8], 0.02, 0.02, 0x333333);
+            const o = hangAt(q, 1.9), bx = q.cx + q.tx * 0.6 + q.nx * o, bz = q.cz + q.tz * 0.6 + q.nz * o;
+            sign(bx, bz, y, 1.9, 0.95, q.tx, q.tz, cell, 'signs', true);
+            for (const e of [-0.8, 0.8]) gs.beam([bx + q.nx * e, y + 0.97, bz + q.nz * e], [bx + q.nx * e, SHED_EAVE + 0.2, bz + q.nz * e], 0.02, 0.02, 0x333333);
           } else if (k % 7 === 5) {   // LED train indicator facing along the platform
             const y = SHED_EAVE - 1.3;
-            gs.box(q.cx - q.tx * 0.08, q.cz - q.tz * 0.08, y - 0.05, y + 1.05, 1.15, 0.06, q.nx, q.nz, 0x1a1a1a, []);
-            sign(q.cx, q.cz, y, 2.2, 1.0, q.tx, q.tz, atlas.cells['led' + (k % 6)], 'led', true);
+            const o = hangAt(q, 2.3), bx = q.cx + q.tx * 0.5 + q.nx * o, bz = q.cz + q.tz * 0.5 + q.nz * o;
+            gs.box(bx, bz, y - 0.05, y + 1.05, 1.15, 0.06, q.nx, q.nz, 0x1a1a1a, []);
+            for (const e of [-1, 1]) sign(bx + q.tx * 0.07 * e, bz + q.tz * 0.07 * e, y, 2.2, 1.0, q.tx * e, q.tz * e, atlas.cells['led' + (k % 6)], 'led');
+            for (const e of [-0.9, 0.9]) gs.beam([bx + q.nx * e, y + 1.05, bz + q.nz * e], [bx + q.nx * e, SHED_EAVE + 0.2, bz + q.nz * e], 0.025, 0.025, 0x333333);
           } else if (k % 7 === 1) {
             sign(q.cx + q.nx * 0.2, q.cz + q.nz * 0.2, H.PLAT + 3.0, 0.9, 0.45, q.nx, q.nz, atlas.cells.clock, 'led', true, true);
             gs.box(q.cx + q.nx * 0.3, q.cz + q.nz * 0.3, H.PLAT + 3.6, H.PLAT + 3.75, 0.12, 0.06, q.nx, q.nz, 0xe8e8e8, []);   // CCTV
@@ -557,13 +565,13 @@ export async function buildRail(scene, ctx = {}) {
         // station name board on two posts near the coping (yellow, Hindi / English)
         const ox = q.ex + q.nx * 2.2, oz = q.ez + q.nz * 2.2;
         const g = B.get('steel', ox, oz);
-        for (const o of [-1.2, 1.2]) g.tube([ox + q.tx * o, H.PLAT, oz + q.tz * o], [ox + q.tx * o, H.PLAT + 2.9, oz + q.tz * o], 0.04, 0x2b2b2b, 6);
+        for (const o of [-1.49, 1.49]) g.tube([ox + q.tx * o, H.PLAT, oz + q.tz * o], [ox + q.tx * o, H.PLAT + 3.48, oz + q.tz * o], 0.045, 0x2b2b2b, 8);
         sign(ox, oz, H.PLAT + 2.0, 2.8, 1.4, q.nx, q.nz, atlas.cells.name, 'signs', true);
-        furnitureColl(ox, oz, 0.1, 1.3, Math.atan2(q.tx, q.tz), H.PLAT + 3);
+        furnitureColl(ox, oz, 0.1, 1.55, Math.atan2(q.tx, q.tz), H.PLAT + 3.5);
       }
       if (k3 % 70 === 35) {
         const ox = q.ex + q.nx * 2.2, oz = q.ez + q.nz * 2.2;
-        B.get('steel', ox, oz).tube([ox, H.PLAT, oz], [ox, H.PLAT + 1.6, oz], 0.03, 0x2b2b2b, 6);
+        B.get('steel', ox, oz).tube([ox, H.PLAT, oz], [ox, H.PLAT + 1.4, oz], 0.03, 0x2b2b2b, 6);
         sign(ox, oz, H.PLAT + 1.4, 0.9, 0.45, q.nx, q.nz, atlas.cells.warn, 'signs', true);
       }
     }
@@ -589,16 +597,33 @@ export async function buildRail(scene, ctx = {}) {
     // three-seat perforated steel bench on two legs, facing the track (n)
     const g = B.get('steel', x, z);
     const y = H.PLAT;
-    g.box(x, z, y + 0.42, y + 0.46, 0.9, 0.22, tx, tz, 0x7f8a8f, []);
-    g.box(x - nx * 0.22, z - nz * 0.22, y + 0.46, y + 0.85, 0.9, 0.02, tx, tz, 0x7f8a8f, []);
-    for (const o of [-0.75, 0.75]) g.box(x + tx * o, z + tz * o, y, y + 0.42, 0.03, 0.2, tx, tz, 0x2f3336);
-    for (const o of [-0.3, 0.3]) g.box(x + tx * o, z + tz * o, y + 0.46, y + 0.62, 0.02, 0.2, tx, tz, 0x2f3336);
+    const at = (o, d, h) => [x + tx * o + nx * d, y + h, z + tz * o + nz * d];
+    for (const o of [-0.6, 0, 0.6]) {   // three seats, each a pan and a raked back
+      g.box(...at(o, 0.02, 0).filter((_, i) => i !== 1), y + 0.42, y + 0.445, 0.28, 0.22, tx, tz, 0xa9b1b4, []);
+      g.quad(at(o - 0.28, -0.2, 0.47), at(o + 0.28, -0.2, 0.47), at(o + 0.28, -0.29, 0.88), at(o - 0.28, -0.29, 0.88), 0xa9b1b4);
+      g.quad(at(o + 0.28, -0.22, 0.47), at(o - 0.28, -0.22, 0.47), at(o - 0.28, -0.31, 0.88), at(o + 0.28, -0.31, 0.88), 0x8f979a);
+      for (let k = 1; k < 5; k++) g.beam(at(o - 0.22, -0.2 - k * 0.018 + 0.004, 0.47 + k * 0.082), at(o + 0.22, -0.2 - k * 0.018 + 0.004, 0.47 + k * 0.082), 0.006, 0.02, 0x6d7578);
+    }
+    g.beam(at(-0.92, -0.08, 0.39), at(0.92, -0.08, 0.39), 0.06, 0.05, 0x6d7376);
+    for (const o of [-0.7, 0.7]) { g.beam(at(o, -0.08, 0.4), at(o, -0.08, 0.02), 0.06, 0.06, 0x6d7376); g.beam(at(o, -0.32, 0.02), at(o, 0.24, 0.02), 0.06, 0.035, 0x6d7376); }
+    for (const o of [-0.9, -0.3, 0.3, 0.9]) {
+      g.beam(at(o, -0.22, 0.64), at(o, 0.18, 0.64), 0.045, 0.025, 0x8f979a);
+      g.beam(at(o, 0.16, 0.64), at(o, 0.1, 0.43), 0.03, 0.03, 0x8f979a);
+    }
     addOBB(x, z, 0.25, 0.92, Math.atan2(tx, tz), y + 0.9);
   }
   function bins(x, z, tx, tz) {
     const g = B.get('steel', x, z), y = H.PLAT;
-    g.box(x, z, y + 0.9, y + 1.0, 0.45, 0.04, tx, tz, 0x2f3336);
-    for (const [o, c] of [[-0.25, 0x1f7a3a], [0.25, 0x1b4f9a]]) g.tube([x + tx * o, y, z + tz * o], [x + tx * o, y + 0.75, z + tz * o], 0.18, c, 8, true);
+    // a pair of swinging litter bins in a steel frame: green for wet waste, blue for dry
+    for (const o of [-0.5, 0, 0.5]) g.beam([x + tx * o, y, z + tz * o], [x + tx * o, y + 0.98, z + tz * o], 0.035, 0.035, 0x8b9194);
+    g.beam([x - tx * 0.52, y + 0.98, z - tz * 0.52], [x + tx * 0.52, y + 0.98, z + tz * 0.52], 0.04, 0.04, 0x8b9194);
+    for (const [o, c, lid] of [[-0.25, 0x2c6b41, 0x1f4d30], [0.25, 0x2c5288, 0x1f3b63]]) {
+      const cx = x + tx * o, cz = z + tz * o;
+      g.tube([cx, y + 0.2, cz], [cx, y + 0.76, cz], 0.185, c, 16, true);
+      g.tube([cx, y + 0.76, cz], [cx, y + 0.8, cz], 0.198, lid, 16, true);
+      g.tube([cx, y + 0.2, cz], [cx, y + 0.23, cz], 0.192, lid, 16, true);
+      g.box(cx, cz, y + 0.4, y + 0.56, 0.08, 0.188, tx, tz, 0xd9d9d2, ['bottom', 'top']);
+    }
     addOBB(x, z, 0.25, 0.5, Math.atan2(tx, tz), y + 1);
   }
   function waterBooth(q) {

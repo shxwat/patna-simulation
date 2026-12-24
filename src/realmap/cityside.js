@@ -1,3 +1,4 @@
+import { heritage } from './heritage.js';
 import { delivery } from '../core/delivery.js';
 // The city side of the real JP Ganga Path, from the outer parapet down and inland:
 //  - building specs and landmark tints (PMCH, Collectorate, NIT Patna, Science College), Golghar footprint
@@ -13,6 +14,7 @@ import { rng, merge, box, paint, cyl } from '../core/geo.js';
 import { splatMaterial, soilWeights } from '../render/ground-pbr.js';   // [rx-ground]
 import { shrubGeometry, foliageMaterial } from './trees.js';   // [rx-ground]
 import { addGolghar } from '../world/patna-props.js';
+import { smoothShell, weatherDome, domeLawn, openRing } from './golghar-finish.js';
 import { maidanOutline, patchLandmarks, dropParkDetections, GOLGHAR_PARK } from './landmark-patch.js';
 import { signTexture } from '../core/tex.js';
 import { grillTexture } from '../world/city-atlas.js';
@@ -21,6 +23,8 @@ import { streetClear } from './network.js';
 import { specFor, centroid, areaOf } from './houses.js';
 import { gandhiMaidan } from './maidan.js';
 import { maidanLandmarks } from './maidan-landmarks.js';
+import { kurjiDigha } from './kurji-digha.js';
+import { underpassCut, slopeAround } from './kurji-underpass.js';
 import { boringRoad } from './boring-road.js';
 import { stoneLook } from './road-look.js';
 
@@ -177,6 +181,14 @@ export function buildCitySide(scene, W, { cws, index, land, terrain, allB, stree
     const j = i + 1;
     if (wb.b[i] === 1 || wb.b[j] === 1) continue;
     const c = chunk(wb.x[i], wb.z[i]), k0 = c.P.length / 3;
+    if (underpassCut(wb, i)) {   // the planted face stops round the mouth of an underpass
+      slopeAround(wb, i, 'city', (...q) => {
+        const n = c.P.length / 3, [a, b, d] = q, up = (b[2] - a[2]) * (d[0] - a[0]) - (b[0] - a[0]) * (d[2] - a[2]) > 0;
+        for (const [x, y, z, s] of q) { c.P.push(x, y + .06, z); c.N.push(wb.nx[i] * .45, 1, wb.nz[i] * .45); c.Rl.push(s); }
+        c.I.push(...(up ? [n, n + 1, n + 2, n, n + 2, n + 3] : [n, n + 2, n + 1, n, n + 3, n + 2]));
+      });
+      continue;
+    }
     const ACROSS = 6;
     for (const s of [i, j]) for (let a = 0; a <= ACROSS; a++) {
       const t = a / ACROSS, u = PARAPET + 0.15 + t * EMB * 2, y = -0.4 - t * (EMB - 0.1) + 0.06;
@@ -326,13 +338,17 @@ export function cityLandmarks(scene, W, { allB, index, land, terrain, courtModel
       const a = k * Math.PI * 2 / 8 + .25;
       W.lampPos.push([x + 22.8 * Math.cos(a), gy + 3.85, z + 22.8 * Math.sin(a), 1.0, gy]);
     }
-    W.addOBB(x, z, 16, 16);
+    // The round plinth as a fan of eight boxes, a sixteen-sided figure. One square box stood 4 m clear of it at the corners.
+    for (let k = 0; k < 8; k++) W.addOBB(x, z, 18.05 * Math.cos(Math.PI / 16), 18.05 * Math.sin(Math.PI / 16), k * Math.PI / 8);
+    openRing(golgharModel, W, x, z, gy);
   } else addGolghar(scene, W, GOLGHAR, terrain.at(GOLGHAR.x, GOLGHAR.z) + .045);
   golgharPark(scene, W, terrain);
   gandhiMaidan(scene, W, terrain, low);
   gandhiStatue(scene, W, terrain);
   stats.boringRoad = boringRoad(scene, W, terrain, { low });   // G V Mall, Nath Tower, Harilal's, college gates, hoardings, booths, carts
   stats.maidanLandmarks = maidanLandmarks(scene, W, terrain);   // Sabhyata Dwar, Biscomaun, Gyan Bhawan, Bapu Sabhagar, SK Memorial Hall, Kargil Chowk
+  stats.kurjiDigha = kurjiDigha(scene, W, terrain, { low });   // divider, church, hospital gate, numbered gates and earth lanes to the river
+  if (W.houses?.plaster) heritage(scene, W, terrain, W.houses.plaster);   // Secretariat tower, Patna Museum, Harmandir Sahib
   if (stupaModel) {
     const { x, z } = STUPA;
     placeLandmark(stupaModel, x, z);
@@ -380,7 +396,7 @@ function minRect(pts) {
 // the mapped outline, open where the mapped paths cross it, the main gate by the ticket counter on the
 // Golghar Road side, and the fountain pool where OSM has it. Its trees are planted with the district foliage
 // (marine-drive/world.js) so they share the impostor and near-LOD pools.
-const GOLGHAR_GATE = [84.4, -119.2], GOLGHAR_TICKETS = [73.5, -114.4];
+const GOLGHAR_GATE = [77.2, -118.7], GOLGHAR_TICKETS = [73.5, -114.4];
 const GOLGHAR_FOUNTAIN = [[-15.9, -102.3], [-30.1, -108.1], [-41.7, -80.2], [-27.5, -74.4]];
 function golgharPark(scene, W, terrain) {
   const brick = [], rp = [], rn = [], ru = [], ri = [];
@@ -431,9 +447,13 @@ function golgharPark(scene, W, terrain) {
     gp.push(paint(box(0.5, 0.45, 6.0, gate.x, gy + 3.85, gate.z, gate.yaw), 0xb9a47e));
     scene.add(new THREE.Mesh(merge(gp), mas));
     for (const s of [-1, 1]) W.addOBB(gate.x + sx * s * 2.6, gate.z + sz * s * 2.6, 0.4, 0.4, gate.yaw);
-    const t = signTexture(['गोलघर', 'GOLGHAR'], { hwy: true, w: 512, h: 160, bg: '#6b2f22', font: 'bold 56px "Kohinoor Devanagari", Arial, sans-serif' });
-    const sg = new THREE.PlaneGeometry(4.4, 1.35); sg.rotateY(gate.yaw + Math.PI / 2); sg.translate(gate.x, gy + 4.75, gate.z);
-    scene.add(new THREE.Mesh(sg, new THREE.MeshStandardMaterial({ map: t, roughness: 0.75, side: THREE.DoubleSide })));
+    const t = signTexture(['गोलघर', 'GOLGHAR'], { hwy: true, w: 512, h: 158, inset: .1, bg: '#6b2f22', font: (i) => `bold ${i ? 44 : 60}px "Kohinoor Devanagari", Arial, sans-serif` });
+    // a board on each face of the gate, so that neither side reads backwards
+    const boards = [Math.PI / 2, -Math.PI / 2].map((turn) => {
+      const out = gate.yaw + turn;
+      return new THREE.PlaneGeometry(4.4, 1.35).rotateY(out).translate(gate.x + Math.sin(out) * .03, gy + 4.75, gate.z + Math.cos(out) * .03);
+    });
+    scene.add(new THREE.Mesh(merge(boards), new THREE.MeshStandardMaterial({ map: t, roughness: 0.75 })));
   }
 }
 
@@ -666,6 +686,13 @@ export async function loadCityLandmark(file, name) {
           o.material.roughness = .91;
         }
       }
+      if (isGolghar && o.material.name === 'weathered_lime') {
+        const shell = smoothShell(o.geometry);
+        o.geometry.dispose(); o.geometry = shell;
+        o.material.vertexColors = false;
+        weatherDome(o.material);
+      }
+      if (isGolghar && o.material.name === 'park_grass') { o.material.dispose(); o.material = domeLawn(); }
     });
     return scene;
   } catch (error) {

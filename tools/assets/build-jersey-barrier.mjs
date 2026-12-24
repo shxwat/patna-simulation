@@ -75,7 +75,7 @@ function geometryArrays() {
     for (let i = 0; i < PROFILE.length; i++) {
       const a = PROFILE[i], b = PROFILE[(i + 1) % PROFILE.length];
       addFace(
-        [[center[0], center[1], z], [a[0], a[1], z], [b[0], b[1], z]],
+        sign > 0 ? [[center[0], center[1], z], [a[0], a[1], z], [b[0], b[1], z]] : [[center[0], center[1], z], [b[0], b[1], z], [a[0], a[1], z]],
         [[0, 0.5], [0, 0], [0, 1]],
         [0, 0, sign],
       );

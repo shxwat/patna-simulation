@@ -22,6 +22,8 @@ export class DistrictOverview {
     // Only materialise matrices for a district within skyline range. A full
     // pair of citywide instance buffers would retain tens of MB on low GPUs.
     const geometry = new THREE.BoxGeometry(1,1,1);
+    // The shared building material multiplies by a vertex colour. Without the attribute WebGL supplies black.
+    geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(geometry.attributes.position.count*3).fill(1),3));
     const matrix = new THREE.Matrix4(), color = new THREE.Color(0xafa69a);
     for (const [field, r] of [['proxy',this.records], ['coarse',clusters]]) {
       const groups = new Map();

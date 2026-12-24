@@ -9,6 +9,14 @@ import { viewportPoint } from '../core/game-viewport.js';
 
 const STICK = 62;   // px the thumb travels for full deflection
 
+const icon = (path) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="${path}"/></svg>`;
+const ICONS = {
+  left: icon('M2 12 12 3v5h10v8H12v5Z'), right: icon('M22 12 12 3v5H2v8h10v5Z'), hazard: icon('M12 2.5 23 21.5H1ZM12 7.4 5.2 19.2h13.6Z'),
+  camera: icon('M8.6 4.5h6.8L17 7h3.5A1.5 1.5 0 0 1 22 8.5V18a1.5 1.5 0 0 1-1.5 1.5h-17A1.5 1.5 0 0 1 2 18V8.5A1.5 1.5 0 0 1 3.5 7H7ZM12 8.7a4.3 4.3 0 1 0 0 8.6 4.3 4.3 0 0 0 0-8.6Zm0 2a2.3 2.3 0 1 1 0 4.6 2.3 2.3 0 0 1 0-4.6Z'),
+  horn: icon('M2 9.5h3.5L14 4.5v15l-8.5-5H2ZM16.5 8.2a5 5 0 0 1 0 7.6l-1.2-1.5a3 3 0 0 0 0-4.6ZM19 5.2a9 9 0 0 1 0 13.6l-1.3-1.5a7 7 0 0 0 0-10.6Z'),
+  pause: icon('M6 4h4.2v16H6ZM13.8 4H18v16h-4.2Z'),
+};
+
 export function createTouch({ enabled, press, onFirstTouch }) {
   const state = { active: false, x: 0, y: 0, gas: 0, brake: 0, hand: false, crouch: false };
   let root = null, mode = 'car', stick = null, knob = null, base = null, visible = false, labels = {};
@@ -46,7 +54,7 @@ export function createTouch({ enabled, press, onFirstTouch }) {
           <circle cx="60" cy="60" r="51" fill="none" stroke="#171d25" stroke-width="13"/>
           <path d="M10 48L46 50H74L110 48V58L75 67L66 110H54L45 67L10 58Z" fill="#abb4bb" stroke="#202833" stroke-width="3"/>
           <circle cx="60" cy="60" r="20" fill="#19212c" stroke="#707882" stroke-width="2"/>
-          <path d="M60 2V16" stroke="#ffb341" stroke-width="6"/>
+          <path d="M60 2V16" stroke="#7fd6ff" stroke-width="6"/>
         </svg>
         <span>Hold</span>
       </button>
@@ -58,20 +66,20 @@ export function createTouch({ enabled, press, onFirstTouch }) {
         <button data-hold="jump" class="big">Jump</button>
       </div>
       <div class="signals" role="group" aria-label="Turn signals">
-        <button type="button" data-tap="KeyQ" aria-label="Left indicator">←</button>
-        <button type="button" data-tap="KeyX" aria-label="Hazard lights">△</button>
-        <button type="button" data-tap="KeyE" aria-label="Right indicator">→</button>
+        <button type="button" data-tap="KeyQ" aria-label="Left indicator">${ICONS.left}</button>
+        <button type="button" data-tap="KeyX" aria-label="Hazard lights">${ICONS.hazard}</button>
+        <button type="button" data-tap="KeyE" aria-label="Right indicator">${ICONS.right}</button>
       </div>
       <div class="taps">
         <button data-tap="KeyF">Get out</button>
-        <button data-tap="KeyC">Cam</button>
-        <button data-tap="KeyH">Horn</button>
-        <button data-tap="Pause">Pause</button>
+        <button data-tap="KeyC" aria-label="Change camera">${ICONS.camera}</button>
+        <button data-tap="KeyH" aria-label="Horn">${ICONS.horn}</button>
+        <button data-tap="Pause" aria-label="Pause">${ICONS.pause}</button>
       </div>`;
     document.body.append(root);
     document.body.classList.add('touch');
     base = root.querySelector('.base'); knob = base.firstElementChild;
-    labels = { jump: root.querySelector('[data-hold="jump"]'), brake: root.querySelector('[data-hold="brake"]'), hand: root.querySelector('[data-hold="hand"]') };
+    labels = { use: root.querySelector('[data-tap="KeyF"]'), jump: root.querySelector('[data-hold="jump"]'), brake: root.querySelector('[data-hold="brake"]'), hand: root.querySelector('[data-hold="hand"]') };
     wheel = root.querySelector('.wheel');
     wheel.addEventListener('pointerdown', event => {
       if (grip || mode === 'foot') return;
@@ -182,6 +190,13 @@ export function createTouch({ enabled, press, onFirstTouch }) {
     state,
     reset,
     setMode(next) { if (next !== mode) { reset(); mode = next; state.crouch = false; relabel(); } },
+    // what the two on-foot buttons do right now, when it is not the usual thing
+    setActions(use, jump) {
+      if (!root || mode !== 'foot') return;
+      const a = use || 'Get in', b = jump || 'Jump';
+      if (labels.use.textContent !== a) labels.use.textContent = a;
+      if (labels.jump.textContent !== b) labels.jump.textContent = b;
+    },
     show(value) { visible = value; root?.classList.toggle('hidden', !visible); if (!visible) reset(); },
   };
 }

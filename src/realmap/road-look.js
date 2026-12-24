@@ -94,14 +94,25 @@ vec2 asphaltCoords(vec2 p) {
   vec2 phase = mat2(.37, -.19, .23, .43) * p;
   return (p + .24 * sin(phase)) / 1.96;
 }
+// The aerial scan is stretched over 27-43 m, so close up its own chippings would magnify into pale blotches
+// centimetres wide. The mip bias keeps the cured patches and tyre marks and leaves the grain to the close scan.
+#define RX_MACRO_BIAS 3.2
 vec3 bitumen(vec3 scan, float macroTone, vec2 metres) {
   float stone = dot(scan, vec3(.25, .65, .10));
   float resolved = 1. - smoothstep(.025, .16, length(fwidth(metres)));
   float grit = clamp((stone - .052) * 6., -.22, .24);
-  vec3 base = mix(vec3(stone), scan, .18) * vec3(.97, 1.04, 1.12);
+  // Sun, tyres and dust have bleached it: a warm matt grey, never the blue-black of fresh bitumen.
+  vec3 base = mix(vec3(stone), scan, .18) * vec3(1.6, 1.53, 1.42);
   return base * mix(.71, 1.36, smoothstep(.055, .23, macroTone)) * (1. + grit * resolved);
 }
 `;
+
+// Between its chippings a dry road is full of small dark pits: it does not mirror the sky at a low angle the
+// way the smooth surface of the lighting model would. A film of water brings that shine back.
+// A lamp's glint on wet tarmac breaks up in its grain: it is held below the white a mirror would give.
+const DRY_MATT = `reflectedLight.indirectSpecular = wetSky(reflectedLight.indirectSpecular) * mix(.22, 1., max(uWetW, wPud));
+  reflectedLight.directSpecular *= mix(.4, 1., max(uWetW, wPud));
+  reflectedLight.directSpecular /= 1. + 9. * uRoadLampLevel * max(reflectedLight.directSpecular.r, max(reflectedLight.directSpecular.g, reflectedLight.directSpecular.b));`;
 
 // ---------------------------------------------------------------- asphalt
 // mode 'gp': the Ganga Path carriageway, uv = (0..1 across from the median edge over 11 m, s / 24)
@@ -110,7 +121,9 @@ vec3 bitumen(vec3 scan, float macroTone, vec2 metres) {
 export function asphaltLook(opts = {}) {
   const { mode = 'gp', low = false, base = {} } = opts;
   const { asphalt: pbr, macro } = T();
-  const mat = new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0.04, envMapIntensity: 0.42, vertexColors: true, ...base });
+  const mat = new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0.04, envMapIntensity: 0.42, vertexColors: true,
+    // ramps and decks run 1-2 cm under the carriageway they join: keep them behind it far down the road too
+    ...(mode === 'gp' ? {} : { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }), ...base });
   const junctions = Array.from({ length: 24 }, () => new THREE.Vector4(0, 0, 0, 0));
   const u = {
     rxAD: { value: pbr.map }, rxAN: { value: pbr.nor }, rxAR: { value: pbr.rough },
@@ -119,7 +132,7 @@ export function asphaltLook(opts = {}) {
   };
   mat.userData.junctions = junctions; mat.userData.drift = u.rxDrift.value;   // drift = (x, z, radius, strength)
   const M = mode === 'gp' ? 1 : mode === 'deck' ? 2 : 0;
-  inject(mat, 'asphalt' + M + (low ? 'L' : ''), {
+  inject(mat, 'asphalt-b' + M + (low ? 'L' : ''), {
     // [wet] reflective when wet (screen-effects.js WET_MASK), mirror in puddles; only the road top, never a face turned from the sky
     last: 'gl_FragColor.a = normalize(rxWN).y > .7 ? 2.0 + wPud : 1.0;',
     uniforms: { ...u, ...WU },
@@ -134,7 +147,7 @@ export function asphaltLook(opts = {}) {
       vec2 P = rxPW.xz;
       vec2 tuv = asphaltCoords(P);
       vec3 ad = texture2D(rxAD, tuv).rgb;
-      float macroTone = dot(texture2D(rxMD, P / 43.).rgb, vec3(.25, .65, .10));
+      float macroTone = dot(texture2D(rxMD, P / 43., RX_MACRO_BIAS).rgb, vec3(.25, .65, .10));
       // The close scan supplies aggregate and the aerial scan supplies cured patches and tyre wear.
       vec3 col = bitumen(ad, macroTone, P);
       float deckJoint = 0.;
@@ -255,7 +268,7 @@ export function asphaltLook(opts = {}) {
       }
       col *= mix(.76, 1., ao) * (1. - deckJoint * .36);
       // [wet] water darkens tarmac and collects in gutters & ruts
-      col *= 1. - rxWet * mix(.38, .25, sandA);
+      col *= 1. - rxWet * mix(.56, .3, sandA);
       float wLow = -.08, wPud = 0., wHalo = 0.;
       #if RX_MODE == 1
         wLow = (1. - smoothstep(0., 1.7, Wd - A)) * .5 + (1. - smoothstep(0., .9, A)) * .3 + trk * .2 - max(paintW, paintY) * .12 - .1;
@@ -272,7 +285,7 @@ export function asphaltLook(opts = {}) {
       { float rr = texture2D(rxAR, tuv).r;
         float r = rr - trk * .12 - oil * .2;
         r = mix(r, .48, max(paintW, paintY)); r = mix(r, .96, max(sandA, dustF * .4));
-        roughnessFactor = mix(clamp(r, .32, 1.), mix(.22, .52, sandA), rxWet);
+        roughnessFactor = mix(clamp(r + .1, .62, 1.), mix(.36, .58, sandA), rxWet);
         roughnessFactor = mix(roughnessFactor, roughnessFactor * .58, wHalo);
         roughnessFactor = mix(roughnessFactor, .04, wPud); }
     `,
@@ -289,6 +302,7 @@ export function asphaltLook(opts = {}) {
     `,
     ao: /* glsl */`
       reflectedLight.indirectDiffuse *= ao; reflectedLight.indirectSpecular *= ao;
+      ${DRY_MATT}
     `,
   });
   return lampSurface(mat, 'rxPW');
@@ -300,7 +314,7 @@ export function asphaltLook(opts = {}) {
 export function concreteLook(base = {}, { formwork = 1, tint = 1 } = {}) {
   const pbr = T().concrete;
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, metalness: 0.02, envMapIntensity: 0.45, ...base });
-  inject(mat, 'concrete2', {
+  inject(mat, 'concrete3', {
     uniforms: { rxCD: { value: pbr.map }, rxCN: { value: pbr.nor }, rxCR: { value: pbr.rough }, uWetW: WU.uWetW },
     decl: `uniform sampler2D rxCD, rxCN, rxCR; uniform float uWetW;`,
     color: /* glsl */`
@@ -323,6 +337,17 @@ export function concreteLook(base = {}, { formwork = 1, tint = 1 } = {}) {
       vec2 panels = abs(mod(cu + vec2(2.0, 1.2), vec2(4.0, 2.4)) - vec2(2.0, 1.2));
       float seams = rxCov(min(panels.x, panels.y), .035, max(fwidth(cu.x), fwidth(cu.y)) + .001);
       col *= 1. - form * .15 - soffit * seams * .22;
+      // Every monsoon washes the dirt off the deck: broad grey sheets and thin black runs down the walls, white lime
+      // where water comes through a joint underneath, and soot over the traffic.
+      float broad = rxN(cu * .19 + 3.7), sheet = rxN(vec2(hz * .55, rxPW.y * .10 + 9.)), thin = rxN(vec2(hz * 3.1, rxPW.y * .16)) * .6 + rxN(vec2(hz * 8.3, rxPW.y * .35 + 4.)) * .4;
+      float far = 1. - smoothstep(90., 260., rxDist) * .5;
+      float runs = smoothstep(.52, .80, thin) * (.35 + .65 * smoothstep(.35, .7, sheet));
+      col *= 1. - vert * far * (.30 * runs + .20 * smoothstep(.45, .85, sheet));
+      col = mix(col, vec3(.175, .155, .125) * (.8 + .4 * castTone), vert * far * .22 * smoothstep(.4, .8, broad));
+      float damp = soffit * smoothstep(.50, .78, rxN(cu * .42) * .6 + rxN(cu * 1.6) * .4);
+      col = mix(col, vec3(.052, .050, .047), damp * .42 * far);
+      float lime = soffit * (1. - smoothstep(.04, .34, min(panels.x, panels.y) + (rxN(cu * 2.3) - .4) * .35)) * smoothstep(.62, .8, rxN(cu * .33 + 21.));
+      col = mix(col, vec3(.40, .39, .36), lime * .5 * far);
       // Subtle grounded base contact darkening (0..0.38m) without muddy streaks
       float baseG = rxUV.x > .5 && rxUV.x < 1.5 ? 1. - smoothstep(0., .38, rxUV.y) : 0.;
       col *= 1. - baseG * .24;
@@ -622,7 +647,7 @@ export function streetLook({ low = false, base = {}, coverage } = {}) {
     rxRoadCoverage: { value: coverage.texture }, rxRoadOrigin: { value: coverage.origin },
     rxRoadExtent: { value: coverage.extent }, rxRoadTile: { value: coverage.size },
   } : {};
-  inject(mat, 'street6' + (low ? 'L' : '') + (coverage ? 'Fallback' : ''), {
+  inject(mat, 'street9' + (low ? 'L' : '') + (coverage ? 'Fallback' : ''), {
     last: 'gl_FragColor.a = normalize(rxWN).y > .7 ? 1.85 + wPud : 1.0;',
     uniforms: { rxAD: { value: asp.map }, rxAN: { value: asp.nor }, rxAR: { value: asp.rough }, rxCD: { value: conc.map }, rxCN: { value: conc.nor }, rxMD: { value: macro.map }, ...WU, ...maskUniforms },
     decl: `${BITUMEN}
@@ -631,15 +656,16 @@ export function streetLook({ low = false, base = {}, coverage } = {}) {
       ${WET_DECL}\n${WET_GLSL}`,
     color: /* glsl */`
       float rxDist = length(vViewPosition);
-      vec2 P = rxPW.xz, asphaltUV = asphaltCoords(P);
       // Vertical kerbs need a height coordinate. Project along the long
       // axis and keep the phase fixed to the street across tile boundaries.
       bool kerbSide = abs(rxWN.y) < .7;
       bool alongZ = abs(rxWN.x) > abs(rxWN.z);
-      vec2 footUV = (kerbSide ? vec2(alongZ ? P.y : P.x, rxPW.y) : P) / 2.6;
+      // The top of the stone (it leans) is level: across it the height hardly changes, the way to the road does.
+      vec2 P = !kerbSide ? rxPW.xz : (alongZ ? rxPW.zy : rxPW.xy) + vec2(0., rxWN.y > .4 ? (alongZ ? rxPW.x : rxPW.z) : 0.), asphaltUV = asphaltCoords(P);
+      vec2 footUV = P / 2.6;
       vec2 footDx = dFdx(footUV), footDy = dFdy(footUV);
       vec2 roadDx = dFdx(asphaltUV), roadDy = dFdy(asphaltUV);
-      ${coverage ? `vec2 cell = floor(P / rxRoadTile) - rxRoadOrigin;
+      ${coverage ? `vec2 cell = floor(rxPW.xz / rxRoadTile) - rxRoadOrigin;
         if (all(greaterThanEqual(cell, vec2(0.))) && all(lessThan(cell, rxRoadExtent)) &&
             texture2D(rxRoadCoverage, (cell + .5) / rxRoadExtent).r > .5) discard;` : ''}
       float lum = dot(diffuseColor.rgb, vec3(.3, .59, .11));
@@ -650,7 +676,7 @@ export function streetLook({ low = false, base = {}, coverage } = {}) {
       float isShoulder = step(3.5, rxUV.x) * (1. - max(isPaint, isFoot));
       float isDirt = step(.095, diffuseColor.r - diffuseColor.b) * (1. - max(isPaint, isFoot));
       vec3 aggregate = texture2D(rxAD, asphaltUV).rgb;
-      float macros = dot(texture2D(rxMD, P / 27.).rgb, vec3(.25, .65, .10));
+      float macros = dot(texture2D(rxMD, P / 27., RX_MACRO_BIAS).rgb, vec3(.25, .65, .10));
       vec3 roadCol = bitumen(aggregate, macros, P);
       roadCol *= mix(vec3(.89, .91, .94), vec3(1.12, 1.1, 1.07), smoothstep(.021, .056, lum));
       vec3 dust = vec3(.22, .18, .13) * mix(.76, 1.16, smoothstep(.06, .23, macros));
@@ -682,20 +708,31 @@ export function streetLook({ low = false, base = {}, coverage } = {}) {
           col += vec3(.061,.052,.039)*fleck*deposits;
           finish = .06*deposits;
         } else if (isFoot > .5 && rxWN.y > .7) {
-          vec2 block = P / vec2(.36, .18);
+          // 24 x 12 cm interlocking pavers: sun-faded red and grey, sand in the joints, some sunk or lost to the
+          // earth below, all under the dust that never gets washed off.
+          const vec2 PAVER = vec2(.24, .12);
+          vec2 block = P / PAVER;
           block.x += .5 * mod(floor(block.y), 2.);
-          vec2 edge = (.5 - abs(fract(block) - .5)) * vec2(.36, .18);
+          vec2 blockId = floor(block);
+          vec2 edge = (.5 - abs(fract(block) - .5)) * PAVER;
           // Integrate each joint separately. Rounded lips catch sunlight
           // on opposite sides without introducing triangles at the seams.
           vec2 jointWidth = max((abs(footDx) + abs(footDy)) * 2.6, vec2(.001));
-          float joint = max(rxCov(edge.x,.004,jointWidth.x), rxCov(edge.y,.004,jointWidth.y));
-          vec2 lip = 1. - smoothstep(vec2(.002),vec2(.011) + jointWidth * .5,edge);
-          bevel = sign(fract(block)-.5) * lip * .16 * detail * (1.-smoothstep(.005,.032,jointWidth));
-          float fade = detail * (1. - smoothstep(.035, .105, pixel));
-          float tint = rxH(floor(block));
-          col *= mix(vec3(1.), mix(vec3(.77,.49,.36), vec3(1.09,1.04,.98), smoothstep(.1,.59,tint))
-            * (1. - .54 * joint), fade);
-          finish = joint * fade * .1;
+          float joint = max(rxCov(edge.x,.0035,jointWidth.x), rxCov(edge.y,.0035,jointWidth.y));
+          vec2 lip = 1. - smoothstep(vec2(.002),vec2(.009) + jointWidth * .5,edge);
+          bevel = sign(fract(block)-.5) * lip * .16 * detail * (1.-smoothstep(.004,.024,jointWidth));
+          float fade = detail * (1. - smoothstep(.03, .09, pixel));
+          float tint = rxH(blockId);
+          float film = rxN(P * .23 + 4.) * .6 + rxN(P * 1.7) * .4;
+          float broken = smoothstep(.70, .80, rxN(P * .41 + 31.)) * step(.42, rxH(blockId + 5.));
+          vec3 faded = mix(vec3(.80,.55,.44), vec3(.99,.96,.90), smoothstep(.28,.5,tint)) * (.90 + .2 * rxH(blockId + 11.));
+          col *= mix(vec3(.93,.84,.77), faded, fade);
+          col = mix(col, dust * .74, joint * fade * .62);
+          vec3 silty = dust * (1.02 + .45 * grit);
+          col = mix(col, silty, broken * fade * .92);
+          col = mix(col, silty * 1.12, detail * smoothstep(.36, .86, film + grit * .14) * .52);
+          bevel *= 1. - broken;
+          finish = joint * fade * .1 + .05 * broken;
         } else if (isFoot > .5) {
           // Faded kerb paint on vertical faces only. Keep the worn concrete grain.
           float alongKerb = footUV.x * 2.6;
@@ -711,19 +748,37 @@ export function streetLook({ low = false, base = {}, coverage } = {}) {
             float grain = (1.-smoothstep(.006,.048,pixel))*grit;
             col *= 1. + detail*(grain*.32 + (wear-.5)*.38);
             col = mix(col, dust, local*detail*wear*wear*.18);
+            // Fine silt lies over every Patna street in drifts, thicker on the lanes than on the main roads.
+            float drift = rxN(P*.17+9.)*.55 + rxN(P*.83)*.3 + rxN(P*3.1)*.15;
+            float film = smoothstep(.30,.82,drift + grit*.12);
+            col = mix(col, dust*(.86+.3*grit), detail*film*mix(.26,.50,local));
+            // Fatigue cracking: a net of small plates where the base has given way under the wheels.
+            float tired = smoothstep(.70,.84,rxN(P*.13+57.)*.8 + rxN(P*1.9)*.2) * (1.-smoothstep(9.,26.,rxDist));
+            if (tired > .01) {
+              vec2 plate;
+              float gap = rxCell(P*8.5 + .9*vec2(rxN(P*5.),rxN(P*5.+13.)), plate);
+              float open = tired * (1.-smoothstep(.012,.05+pixel*6.,gap)) * smoothstep(.2,.55,rxN(P*3.3+7.));
+              col *= (1. - .5*open) * (1. + .10*tired*(rxH(plate)-.5));
+              finish = .05*tired;
+            }
           }
+          // Hand-laid tar repairs: rounded, ragged pours. The road direction is unknown here, so a square cut
+          // would sit askew and leave a triangle wherever the kerb crops it.
           vec2 grid = mat2(.96,.28,-.28,.96) * P / 5.;
           vec2 id = floor(grid);
           float seed = rxH(id);
-          vec2 extent = vec2(.38,.54) + vec2(rxH(id + 8.), rxH(id + 21.)) * vec2(.82,1.1);
-          vec2 delta = abs((fract(grid) - .5) * 5.) - extent;
-          float sd = max(delta.x, delta.y) + grit * .085 + (macros - .12) * .19;
+          vec2 extent = vec2(.42,.55) + vec2(rxH(id + 8.), rxH(id + 21.)) * vec2(.7,.95);
+          vec2 inPatch = (fract(grid) - .5) * 5.;
+          inPatch += .42 * vec2(rxN(P*1.15 + 3.) - .5, rxN(P*1.15 + 17.) - .5) + .16 * vec2(rxN(P*3.9) - .5, rxN(P*3.9 + 7.) - .5);
+          float corner = min(extent.x, extent.y) * .82;
+          vec2 delta = abs(inPatch) - extent + corner;
+          float sd = length(max(delta, 0.)) + min(max(delta.x, delta.y), 0.) - corner + grit * .07 + (macros - .12) * .19;
           float mask = detail * smoothstep(.78,.86,seed);
           float repairMask = mask * (1. - smoothstep(-pixel,pixel,sd));
           float seam = mask * rxCov(sd,.022,pixel);
           col = mix(col, roadCol * .65, repairMask * .82);
           col *= 1. - seam * .48;
-          finish = -.11 * repairMask - .13 * seam;
+          finish += -.11 * repairMask - .13 * seam;
           // Fine tar seams follow a distorted contour of the underlying
           // asphalt scan. Fade the subpixel strands before they shimmer.
           if (pixel < .06 && isPaint < .5 && repairMask < .1) {
@@ -750,11 +805,22 @@ export function streetLook({ low = false, base = {}, coverage } = {}) {
           float chips = isPaint * (1. - smoothstep(.008,.045,pixel)) * smoothstep(.18,.46,grit);
           col = mix(col, roadCol, chips * .86);
         }
+        // Paan spat along the footpath and gutter: dark dried centres with a thin red halo. Not on a kerb side, where
+        // one drew a red block from top to bottom.
+        if ((isFoot > .5 || isShoulder > .5) && !kerbSide && rxDist < 30.) {
+          vec2 spitCell = floor(P / 1.3);
+          float spat = step(.74, rxH(spitCell + 41.));
+          vec2 spit = P - (spitCell + .22 + .56 * vec2(rxH(spitCell + 3.), rxH(spitCell + 71.))) * 1.3;
+          float blot = length(spit) * (1. + .8 * (rxN(P * 31.) - .5));
+          float size = .035 + .055 * rxH(spitCell + 23.);
+          float stain = spat * (1. - smoothstep(size * .55, size + pixel, blot)) * (1. - smoothstep(14., 30., rxDist));
+          col = mix(col, col * vec3(.62, .22, .16), stain * .8);
+        }
       }
       `}
       float wPud = 0., wHalo = 0.;
-      if (uWetP > .02 && isFoot < .5) wetPuddle(P, -.06 + .08 * rxN(P * .15), wPud, wHalo);
-      col *= 1. - uWetW * mix(.36, .24, isFoot) - wHalo * .14;
+      if (uWetP > .02 && isFoot < .5 && !kerbSide) wetPuddle(P, -.06 + .08 * rxN(P * .15), wPud, wHalo);
+      col *= 1. - uWetW * mix(.5, .28, isFoot) - wHalo * .14;
       col = mix(col, col * .38, wPud);
       diffuseColor.rgb = col;
     `,
@@ -762,10 +828,11 @@ export function streetLook({ low = false, base = {}, coverage } = {}) {
       float rr = .86;
       if (isFoot < .5) rr = textureGrad(rxAR, asphaltUV, roadDx, roadDy).r;
       rr = mix(rr, .48, isPaint);
-      ${low ? '' : 'rr = clamp(rr + finish, .26, 1.);'}
-      roughnessFactor = mix(rr, rr * .56, uWetW);
+      ${low ? '' : 'rr = clamp(rr + finish, .55, 1.);'}
+      roughnessFactor = mix(max(rr, .62), rr * .62, uWetW);
       roughnessFactor = mix(roughnessFactor, .04, wPud);
     `,
+    ao: DRY_MATT,
     normal: low ? '' : /* glsl */`
       if (rxDist < 135.) {
         vec2 grainNormal;
@@ -781,5 +848,18 @@ export function streetLook({ low = false, base = {}, coverage } = {}) {
       }
     `,
   });
+  // The kerb stone lies in the paving around it (street-surface.js, known by its leaning normal). Its depth is taken
+  // nearer by the share of the way that a stone 3 cm higher would be, more than the paving may stray from the ground
+  // (FOLD there): that beats the paving at any distance and hides nothing that stands on it. One amount for all of a
+  // long triangle, or its end behind the camera would upset the rest.
+  // The layers of the carriageway are cut to a 10 cm grid and overlap by a hair: the higher one (paint over dust over
+  // asphalt) wins by some millimetres, or the edge of a white line breaks up into flickering teeth.
+  const look = mat.onBeforeCompile;
+  mat.onBeforeCompile = (sh, r) => {
+    look.call(mat, sh, r);
+    sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+      float over = normal.y > .5 && normal.y < .75 ? .03 : abs(uv.x - 6.) < .5 ? 0. : .001 * (uv.x - 1.);
+      gl_Position.z += projectionMatrix[3][2] * over / max(.3, cameraPosition.y - (modelMatrix * vec4(transformed, 1.)).y);`);
+  };
   return lampSurface(mat, 'rxPW');
 }

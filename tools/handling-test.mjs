@@ -12,11 +12,12 @@ const THREE_URL = new URL('../lib/three.module.min.js', import.meta.url).href;
 registerHooks({ resolve: (spec, ctx, next) => spec === 'three' ? { url: THREE_URL, shortCircuit: true } : next(spec, ctx) });
 const { TYPES } = await import('../src/vehicles/vehicles.js');
 const { dynamicsFor, sideslip, driverControls } = await import('../src/vehicles/vehicle-dynamics.js');
+const { specFor } = await import('../src/vehicles/vehicle-specs.js');
 const { advanceRigid } = await import('../src/vehicles/rigid-body.js');
 const { LAYOUTS, layoutCar } = await import('./fixtures/vehicle-layouts.mjs');
 
 const dt = 1 / 60, flat = { heightAt: () => 0 };
-const makeCar = (variant) => layoutCar(variant, dynamicsFor, { P: TYPES[LAYOUTS[variant][0]], steer: 0, pedal: 0, reverseTime: 0, driven: true });
+const makeCar = (variant) => layoutCar(variant, dynamicsFor, { P: TYPES[LAYOUTS[variant][0]], spec: specFor(LAYOUTS[variant][0], variant), steer: 0, pedal: 0, reverseTime: 0, driven: true });
 // One tick of the PlayerVehicle 6-DOF path (player.js) minus world contact.
 function tick(c, { up = 0, down = 0, steer = 0, hand = false, grip = 1 } = {}) {
   const P = c.P, m = c.dyn.mass;
@@ -27,7 +28,7 @@ function tick(c, { up = 0, down = 0, steer = 0, hand = false, grip = 1 } = {}) {
   c.steer += (steer - c.steer) * (1 - Math.exp(-dt * rate));
   c.reverseTime = down && !up && !hand && forward < .08 ? c.reverseTime + dt : 0;
   const reversing = c.reverseTime >= .30;
-  const ctl = driverControls(P, m, { throttle: up, brake: down, hand, reversing, forward, lateral, pedal: c.pedal, steer: c.steer, vmax: P.maxV, offRoad: false, aquaK: 1, driven: true });
+  const ctl = driverControls(P, m, { throttle: up, brake: down, hand, reversing, forward, lateral, pedal: c.pedal, steer: c.steer, spec: c.spec, offRoad: false, aquaK: 1, driven: true });
   ctl.grip = grip;
   const o = advanceRigid(c, flat, dt, ctl);
   c.x += c.vx * dt; c.z += c.vz * dt;
@@ -67,7 +68,7 @@ function run(variant) {
   out['stop m'] = (c.z - z0).toFixed(1);
   out['dive deg'] = pitchMax.toFixed(1);
   // steady circle: full lock at 60 km/h (or 85% of a slower top speed) held -> lateral g reached
-  const pace = Math.min(60, .85 * c.P.maxV * 3.6);
+  const pace = Math.min(60, .85 * c.spec.top);
   c = makeCar(variant); cruise(c, pace);
   const dry = circle(c, 1);
   out['circle km/h'] = pace.toFixed(0);

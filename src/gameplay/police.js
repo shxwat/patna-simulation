@@ -9,9 +9,13 @@ const UNITS = [0, 1, 2, 2, 3, 4];
 const REASONS = {
   checkpoint: 'Checkpoint damage', speeding: 'Checkpoint speeding', collision: 'Dangerous collision',
   vehicle: 'Vehicle theft', patrol: 'Patrol collision', pedestrian: 'Pedestrian hit', fight: 'Assault',
-  pursuit: 'Prolonged pursuit', red: 'Red light violation',
+  blast: 'Explosion', pursuit: 'Prolonged pursuit', red: 'Red light violation',
 };
 const STOP_SECONDS = 3.8;
+// A patrol parked at the end of its road sends the officer this far on foot.
+const DISMOUNT = 14, DISMOUNT_PARKED = 40;
+// How far an officer on foot follows a runner before giving up, and how far off a crime is seen by one.
+const FOOT_CHASE = 48, EYES = 36;
 const LABELS = ['', 'Dispatch', 'Pursuit', 'Pursuit', 'Priority pursuit', 'Priority pursuit'];
 
 export class Police {
@@ -35,7 +39,7 @@ export class Police {
     traffic.patrols = this.active;
     for (const jeep of world?.parked || []) if (jeep.checkpointJeep && jeep.model) {
       this.markBolero(jeep.model);
-      jeep.seat = this.seatDriver(jeep.model);
+      jeep.seat = this.seatDriver(jeep.model, true);
     }
     this.reason = '';
     this.chaseTime = 0;
@@ -60,7 +64,7 @@ export class Police {
     if (unit.service !== 'patrol' || unit.playerChase || !unit.active ||
         unit.job || unit.person || unit.progress || !unit.path) return;
     unit.playerChase = true;
-    unit.stuck = 0;
+    unit.stuck = unit.halt = 0;
     unit.accel = Math.min(0, unit.accel || 0);
     this.active.push(unit);
   }
@@ -80,6 +84,57 @@ export class Police {
     if (this.peak>=3 || reason==='patrol') this.arrest?.preload();
     if (!before) this.nextDispatch = this.time + 1.4;
     this.status = LABELS[this.level];
+  }
+
+  officerSees(at) {
+    const near = (o) => Math.abs(o.y - at.y) < 1.6 && Math.hypot(o.x - at.x, o.z - at.z) < EYES && this.canReach(o, at);
+    for (const u of this.active) if (near(u)) return true;
+    for (const u of this.traffic.living?.dispatch.pool || []) if (u.active && !u.medical && near(u)) return true;
+    for (const post of this.world?.cityPosts || []) {
+      const p = post.agent;
+      if (p && !p.away && p.hp > 0 && p.mode === 'stand' && near(p)) return true;
+    }
+    return false;
+  }
+
+  // Something done on foot in the street. An officer who sees it acts at once. Otherwise somebody who saw it has
+  // to ring the control room, which takes them a few seconds, and with nobody about there is no complaint.
+  complaint(reason, at, minimum = 1) {
+    if (this.detained) return;
+    if (this.level || this.officerSees(at)) { this.report(reason, minimum); return; }
+    const call = this.call;
+    if (call) { call.minimum = Math.max(call.minimum, minimum); call.at = Math.min(call.at, this.time + 2.5); return; }
+    const caller = this.witness(at);
+    if (caller) this.call = { reason, minimum, x: at.x, y: at.y, z: at.z, caller, at: this.time + 5 + 3 * caller.ph };
+  }
+
+  witness(at) {
+    let best = null, least = 26;
+    for (const p of this.traffic.people?.() || []) {
+      if (p.mode === 'down' || p.mode === 'getup' || p.mode === 'fight' || p.away || p.service || p.hp <= 0 || Math.abs(p.y - at.y) > 2) continue;
+      const d = Math.hypot(p.x - at.x, p.z - at.z);
+      // Someone a few steps off, rather than the person it is happening to.
+      if (d > 1.8 && d < least) { best = p; least = d; }
+    }
+    return best;
+  }
+
+  ring() {
+    const call = this.call, p = call.caller, street = this.traffic.living?.crowd.street;
+    if (p.mode === 'down' || p.hp <= 0 || p.away) {
+      // They never got through. Someone else has to.
+      call.caller = this.witness(call);
+      if (!call.caller) this.call = null; else call.at = this.time + 4;
+      return;
+    }
+    if (!call.dialled && p.mode === 'stand' && call.at - this.time < 3.5) {
+      call.dialled = true;
+      p.act = 'phoneI'; p.nextAct = (street?.t || 0) + 6;
+      street?.say(p, 'police', .8, true);
+    }
+    if (this.time < call.at) return;
+    this.call = null;
+    this.report(call.reason, call.minimum);
   }
 
   // Build in bounded slices while driving. Even an immediate alert has
@@ -156,12 +211,12 @@ export class Police {
     return labels;
   }
 
-  seatDriver(model) {
+  seatDriver(model, uniform = false) {
     const driver = occupants(model.variant,model.type,model.dims,this.units.length)[0];
     const seat = driver && new THREE.Group();
     if (driver) {
       seat.position.set(driver.x,driver.y,driver.z); seat.scale.setScalar(driver.scale);
-      for (const mesh of seatedPerson(driver.who,'drive')) seat.add(mesh.clone());
+      for (const mesh of seatedPerson(uniform ? 'police' : driver.who,'drive')) seat.add(mesh.clone());
       model.body.add(seat);
     }
     return seat;
@@ -173,8 +228,7 @@ export class Police {
     const model = new PlayerVehicle(this.scene,'suv',medical ? 'Innova' : 'Bolero',{ traffic:true, patrol:true, detailed:false, paint:pcol });
     const { W,H,L } = model.dims;
     const mount = new THREE.Mesh(new THREE.BoxGeometry(W*.66,.075,.24),new THREE.MeshStandardMaterial({color:0x161c21,roughness:.46}));
-    const roof = new THREE.Box3().setFromObject(model.body).max.y;
-    mount.position.set(0,Math.min(H+.09,roof)+.045,-L*.14);
+    mount.position.set(0,H+.035,-L*.14);   // resting on the roof skin, between the rails of the carrier
     const lights = [];
     const lamp = new THREE.BoxGeometry(W*.265,.115,.192);
     for (const [side,color] of [[-1,0xf71a28],[1,0x2558ff]]) {
@@ -187,7 +241,7 @@ export class Police {
       fitAmbulance(model);
       mount.position.set(0,2.055,-.32);
     } else this.markBolero(model);
-    const seat = this.seatDriver(model);
+    const seat = this.seatDriver(model, !medical);
     model.group.visible = false;
     const unit = { service, type: model.type, variant: model.variant, model, seat, lights, pcol, dims:model.dims, speed:0, v:{}, active:false, distance:0 };
     if (service==='player') this.units.push(unit);
@@ -207,7 +261,7 @@ export class Police {
           Math.hypot(pose.x-camera.position.x,pose.z-camera.position.z)<88) continue;
       if (!this.traffic.roomAt({...pose,dims},[...solids,...this.active],2)) continue;
       const unit = this.units.find(u=>!u.active) ?? this.createUnit();
-      Object.assign(unit,pose,{path,s,active:true,speed:13,distance:0,accel:0,braking:false,steer:0,stuck:0});
+      Object.assign(unit,pose,{path,s,active:true,speed:13,distance:0,accel:0,braking:false,steer:0,stuck:0,halt:0,open:false,surveyAt:0});
       unit.model.group.visible = true;
       this.active.push(unit);
       return;
@@ -254,8 +308,23 @@ export class Police {
     return true;
   }
 
+  // A patrol cannot leave the road. Once it has stood still there, its officer covers more ground,
+  // and a suspect that officer cannot get to is out of contact. The long sight test runs four times a second.
+  survey(unit, focus, dt) {
+    unit.halt = unit.speed < .5 ? (unit.halt || 0) + dt : 0;
+    if (unit.halt < 2) { unit.open = false; unit.surveyAt = 0; return; }
+    if (this.time < unit.surveyAt) return;
+    unit.surveyAt = this.time + .25;
+    unit.open = Math.hypot(focus.x-unit.x, focus.z-unit.z) < DISMOUNT_PARKED && this.canReach(unit, focus);
+  }
+
+  inReach(unit, focus, d) {
+    return d < DISMOUNT ? this.canReach(unit, focus) : unit.open && d < DISMOUNT_PARKED;
+  }
+
   update(dt, focus, carMode, solids, camera) {
     this.time += dt;
+    if (this.call) this.ring();
     if (this.pathIndex < this.traffic.paths.length) this.indexRoutes(this.level ? 1600 : 500);
     if (!this.level) {
       if (!this.detained && this.status) this.clear();
@@ -272,8 +341,7 @@ export class Police {
       this.dispatch(route,solids,camera,focus);
       this.nextDispatch = this.time + Math.max(2,5-this.level*.5);
     }
-    let near = null, nearest = Infinity, contact = null;
-    const dismountRange = 14;
+    let near = null, nearest = Infinity, contact = null, seen = false;
     const stopSpeed = Math.abs(focus.speed) < (carMode ? 1.75 : .75);
     const deployed = this.arrest?.source;
     const block = this.obstacles;
@@ -286,6 +354,7 @@ export class Police {
       // A patrol stranded on an old route should not occupy a dispatch
       // slot forever. Only recycle a stalled car outside the player's view.
       u.stuck = u.speed < .5 && d > 85 ? u.stuck + dt : 0;
+      this.survey(u, focus, dt);
       if (d > 390 || (u.path.open && u.s >= u.path.len-1) ||
           (u.stuck > 8 && !this.traffic.inView(u))) {
         this.retire(u);
@@ -309,7 +378,7 @@ export class Police {
         target = Math.min(target,Math.sqrt(8*safe));
       }
       if (!u.path.straight(u.s)) target = Math.min(target,9.5);
-      if (stopSpeed && d<dismountRange && this.canReach(u,focus)) target=0;
+      if (stopSpeed && this.inReach(u,focus,d)) target=0;
       // The patrol stays parked while its driver is outside, even if
       // the pursuit controller changes lanes or the suspect starts rolling.
       if (deployed === u) u.speed = u.accel = target = 0;
@@ -327,12 +396,13 @@ export class Police {
       } else { u.speed=0; u.accel=0; }
       u.braking = u.speed < oldSpeed-.045 || target < 1;
       u.model.showTraffic(u,this.traffic.night);
-      const pulse=Math.floor(this.time*12)%12, strong=1.5+this.traffic.night*3;
-      u.lights[0].emissiveIntensity = pulse===0 || pulse===2 ? strong : .15;
-      u.lights[1].emissiveIntensity = pulse===6 || pulse===8 ? strong : .15;
+      const pulse=Math.floor(this.time*12)%12, strong=1.5+this.traffic.night*3, dim=u.condition?.blown?0:.15;   // a burnt-out patrol has a dead light bar
+      u.lights[0].emissiveIntensity = dim && (pulse===0 || pulse===2) ? strong : dim;
+      u.lights[1].emissiveIntensity = dim && (pulse===6 || pulse===8) ? strong : dim;
       if (Math.abs(focus.y-u.y)<2) {
         if (d<nearest) { nearest=d; near=u; }
-        if ((!contact || this.arrest?.source===u) && stopSpeed && u.speed<.65 && d<dismountRange && this.canReach(u,focus)) contact=u;
+        if (d<53+9*this.level && (u.halt<4 || u.open || deployed===u)) seen=true;
+        if ((!contact || this.arrest?.source===u) && stopSpeed && u.speed<.65 && this.inReach(u,focus,d)) contact=u;
       }
     }
 
@@ -340,7 +410,7 @@ export class Police {
     // route in Arrest, since a ray from the seat hits its own shell.
     const post = this.alertPost;
     const postInRange = stopSpeed && post && Math.abs(post.y-focus.y)<1.6 &&
-      Math.hypot(post.x-focus.x,post.z-focus.z)<dismountRange;
+      Math.hypot(post.x-focus.x,post.z-focus.z)<DISMOUNT;
     if (postInRange && this.arrest?.source===post) contact=null;
     let atPost = postInRange && !contact ? post : null;
     if(stopSpeed && !contact && !atPost) {
@@ -358,7 +428,7 @@ export class Police {
     if (deployed && deployed !== (contact || atPost) &&
         (this.active.includes(deployed) || deployed === post || deployed.av) &&
         Math.abs(focus.speed) < (carMode ? 4 : 2) &&
-        Math.hypot(deployed.x-focus.x,deployed.z-focus.z) < dismountRange+2 &&
+        Math.hypot(deployed.x-focus.x,deployed.z-focus.z) < (deployed.open ? DISMOUNT_PARKED : DISMOUNT)+2 &&
         Math.abs(deployed.y-focus.y)<1.6 && !this.arrest.jobs.active) {
       this.contactGap = (this.contactGap || 0) + dt;
       if (this.contactGap < .65) {
@@ -366,12 +436,20 @@ export class Police {
         return null;
       }
     } else this.contactGap = 0;
-    const inContact = atPost || nearest < 53+9*this.level;
+    const chased = !carMode && !stopSpeed && !this.citation && this.footChase(dt, focus, near, nearest);
+    const inContact = atPost || seen || chased;
     if (inContact && carMode && focus.speed > 8 && this.level < 5) {
       this.chaseTime += dt;
       if (this.chaseTime >= 18 + this.level * 6) this.report('pursuit');
     } else this.chaseTime = Math.max(0, this.chaseTime - dt);
-    if (atPost || contact) {
+    if (chased === 'caught') {
+      this.hold = STOP_SECONDS;
+      return this.bust();
+    }
+    if (chased) {
+      this.hold = 0;
+      this.status = 'Foot chase';
+    } else if (atPost || contact) {
       this.hold = (this.hold ?? 0)+dt;
       this.status = 'Police stop';
       const ready = (this.citation && atPost) || !this.arrest ? this.hold >= STOP_SECONDS
@@ -381,18 +459,7 @@ export class Police {
           this.clear();
           return 'ticket';
         }
-        this.level=0;
-        this.approach=null;
-        this.status='Busted';
-        this.nearest=null;
-        this.releaseAt=this.time+2.5;
-        this.arrest?.detain(this);
-        for (const unit of this.active) {
-          unit.speed=0;unit.accel=0;unit.braking=true;
-          unit.model.showTraffic(unit,this.traffic.night);
-          for (const light of unit.lights) light.emissiveIntensity=.55;
-        }
-        return 'detained';
+        return this.bust();
       }
     } else {
       if (this.arrest?.source) this.arrest.reset();
@@ -411,6 +478,36 @@ export class Police {
     return null;
   }
 
+  bust() {
+    this.level=0;
+    this.approach=null;
+    this.status='Busted';
+    this.nearest=null;
+    this.releaseAt=this.time+2.5;
+    this.arrest?.detain(this);
+    for (const unit of this.active) {
+      unit.speed=0;unit.accel=0;unit.braking=true;
+      unit.model.showTraffic(unit,this.traffic.night);
+      for (const light of unit.lights) light.emissiveIntensity=unit.condition?.blown?0:.55;
+    }
+    return 'detained';
+  }
+
+  // A suspect on foot who runs is run after. The officer who is out keeps going, and a patrol standing close by
+  // lets its officer out. Returns true while somebody is on their heels, 'caught' when they have them.
+  footChase(dt, focus, near, nearest) {
+    const arrest = this.arrest;
+    if (!arrest?.pursue) return false;
+    if (arrest.source && !arrest.car) {
+      if (arrest.chaseGap(focus) > FOOT_CHASE) { arrest.reset(); return false; }
+      const caught = arrest.pursue(dt, focus);
+      if (caught === 'lost') { arrest.reset(); this.lostFoot = this.time + 12; return false; }
+      return caught ? 'caught' : true;
+    }
+    if (arrest.source || arrest.jobs.active || !near || nearest > 30 || near.speed > .65 || this.time < (this.lostFoot || 0) || !this.inReach(near, focus, nearest)) return false;
+    return arrest.begin(near, null);
+  }
+
   get detail() {
     if (this.detained && this.arrest?.jobs.active?.arrest) return 'In custody';
     if (this.detained) return 'Release in ' + Math.ceil(this.releaseAt - this.time) + 's';
@@ -418,6 +515,7 @@ export class Police {
     if (this.status === 'Police stop' && !this.citation && this.arrest) return this.arrest.reach ? 'Hands up' : 'Officer approaching';
     if (this.status === 'Police stop' && this.citation && this.arrest?.source) return 'Traffic stop · Officer approaching';
     if (this.status === 'Police stop') return (this.citation ? 'Traffic ticket · ' : 'Detention · ') + Math.ceil(STOP_SECONDS - this.hold) + 's';
+    if (this.status === 'Foot chase') return 'Officer on foot behind you';
     if (this.status === 'Searching') return 'Next star clears in ' + Math.ceil(this.searchSeconds - this.charge) + 's';
     const n = this.active.length;
     return n ? n + (n === 1 ? ' patrol' : ' patrols') + ' responding' : 'Control room alerted';
@@ -425,6 +523,7 @@ export class Police {
 
   clear() {
     this.arrest?.reset();
+    this.call=null;
     this.contactGap=0;
     while (this.active.length) this.retire(this.active.at(-1));
     this.releaseAt=0; this.approach=null; this.alertPost=null;

@@ -17,11 +17,11 @@
 
 - **Marine Drive** follows 21 km of J.P. Ganga Path. Drive past the riverside stalls and ghats, then turn into the city. Open the map with **M** to plan your route.
 - **Patna Junction** shares the same world. Park near the forecourt, explore the platforms on foot or watch trains arrive as the light changes.
-- **Naya Shehar** follows Raghu from Patna Junction to Digha. Meet Mamaji, ride to Marine Drive for chai and take your first delivery orders. Continue resumes your scene in this browser. Free roam opens after Act 1.
+- **Naya Shehar**, the story mode, is hidden for now. Play opens straight into free roam. Continue returns you to your last safe spot on foot.
 
 ## Playing
 
-After Act 1, you can explore on foot. Walk up to a vehicle and press **F** or tap **Get in**. Each vehicle has a fictional PS registration that stays with it when you take the wheel.
+You start on foot. Walk up to a vehicle and press **F** or tap **Get in**. Each vehicle has a fictional PS registration that stays with it when you take the wheel.
 
 | Action | Keyboard and mouse | Touch |
 | --- | --- | --- |
@@ -29,7 +29,8 @@ After Act 1, you can explore on foot. Walk up to a vehicle and press **F** or ta
 | Walk | **W A S D**, **Shift** to sprint, **Space** to jump | Left stick and Jump |
 | Enter or leave a vehicle | **F** beside a vehicle or while seated | Get in / Get out |
 | Look around and change view | Mouse, **C** to cycle, **V** for first person | Drag to look, tap Cam |
-| Map and progress | **M** and **Esc** → Progress & Garage | Map and Pause → Progress & Garage |
+| Map and progress | **M** and **Esc** → Garage | Map and Pause → Garage |
+| Repair (paint stays the same) | Drive into any garage on the map (**M** → Auto repair) | Same |
 | Horn and handbrake | **H** and **Space** | Horn and Handbrake |
 | Pause and graphics settings | **Esc** | Pause |
 
@@ -43,7 +44,7 @@ With [permission to work locally](CONTRIBUTING.md), start a static server from t
 python3 -m http.server 5330 --bind 127.0.0.1
 ```
 
-Open [localhost:5330](http://localhost:5330/) and select **New Game**. **Continue** resumes your saved scene or the last safe on-foot position after the chapter. The browser loads ES modules and workers over HTTP. Opening the HTML file directly skips that server and can prevent the game from starting.
+Open [localhost:5330](http://localhost:5330/) and select **Play**. **Continue** resumes your last safe on-foot position. The browser loads ES modules and workers over HTTP. Opening the HTML file directly skips that server and can prevent the game from starting.
 
 Running the game requires no npm install or build step. The [development tools](REFERENCE.md#testing-and-benchmarks) use Node.js and Chromium for automated checks.
 

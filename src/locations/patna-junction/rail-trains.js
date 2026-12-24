@@ -105,11 +105,11 @@ function endWall(g, profile, z, zs, col) {
   const cx = 0, cy = profile[0][1] + 1.2;
   for (let i = 1; i < full.length; i++) {
     const a = [full[i - 1][0], full[i - 1][1], z], b = [full[i][0], full[i][1], z], c = [cx, cy, z];
-    if (zs > 0) g.tri(a, c, b, col, [0, 0], [0, 0], [0, 0], [0, 0, 1]); else g.tri(a, b, c, col, [0, 0], [0, 0], [0, 0], [0, 0, -1]);
+    if (zs > 0) g.tri(a, b, c, col, [0, 0], [0, 0], [0, 0], [0, 0, 1]); else g.tri(a, c, b, col, [0, 0], [0, 0], [0, 0], [0, 0, -1]);
   }
   // bottom closing triangle
   const a = [full[0][0], full[0][1], z], b = [full[full.length - 1][0], full[full.length - 1][1], z], c = [cx, cy, z];
-  if (zs > 0) g.tri(b, c, a, col, [0, 0], [0, 0], [0, 0], [0, 0, 1]); else g.tri(b, a, c, col, [0, 0], [0, 0], [0, 0], [0, 0, -1]);
+  if (zs > 0) g.tri(b, a, c, col, [0, 0], [0, 0], [0, 0], [0, 0, 1]); else g.tri(b, c, a, col, [0, 0], [0, 0], [0, 0], [0, 0, -1]);
 }
 
 const COACH_PROFILE = [[1.60, 1.12], [1.62, 1.45], [1.62, 3.28], [1.57, 3.52], [1.44, 3.73], [1.2, 3.88], [0.8, 3.98], [0.4, 4.02], [0, 4.04]];
@@ -134,12 +134,25 @@ function coachChassis() {
   }
   // ends: gangway bellows, CBC couplers, buffers
   for (const s of [-1, 1]) {
-    const z = s * (L / 2 + 0.22);
-    g.box(0, z, 1.2, 3.35, 0.24, 0.62, 0, 1, 0x161616, []);
+    // rubber vestibule: ribs around a bellows that meets the next coach's half way
+    const reach = (COACH_PITCH - L) / 2 - 0.01;
+    g.box(0, s * (L / 2 + reach / 2), 1.2, 3.35, reach / 2, 0.6, 0, 1, 0x141415, []);
+    for (let k = 0; k < 5; k++) g.box(0, s * (L / 2 + 0.06 + k * (reach - 0.12) / 4), 1.14, 3.43, 0.028, 0.68, 0, 1, k % 4 ? 0x222325 : 0x3a3c3f, []);
+    for (const u of [-1, 1]) {
+      g.box(u * 1.18, s * (L / 2 + 0.02), 1.2, 3.3, 0.02, 0.05, 0, 1, 0x3d4043, []);          // corner posts
+      for (let k = 0; k < 6; k++) g.box(u * 1.38, s * (L / 2 + 0.05), 1.35 + k * 0.33, 1.375 + k * 0.33, 0.05, 0.15, 0, 1, 0x9a9da0, []);   // ladder rungs
+      g.beam([u * 0.86, 1.32, s * L / 2], [u * 0.86, 0.98, s * (L / 2 + reach)], 0.06, 0.06, 0x101112);   // jumper cables
+      g.box(u * 0.98, s * (L / 2 + 0.12), 1.0, 1.32, 0.12, 0.17, 0, 1, 0x8a1c1c, []);
+    }
     g.box(0, s * (L / 2 + 0.55), 0.85, 1.05, 0.35, 0.12, 0, 1, 0x222222, []);
   }
   // roof AC packages at both ends
-  for (const s of [-1, 1]) g.box(0, s * (L / 2 - 2.0), 3.95, 4.28, 1.35, 1.05, 0, 1, 0x8e9396, ['bottom']);
+  for (const s of [-1, 1]) {
+    const z = s * (L / 2 - 2.0);
+    g.box(0, z, 3.8, 4.13, 1.35, 0.98, 0, 1, 0x767c80, ['bottom']);
+    g.box(0, z, 4.13, 4.17, 1.2, 0.8, 0, 1, 0x868c90, ['bottom']);
+    for (const f of [-0.6, 0.6]) g.box(0, z + f, 4.17, 4.19, 0.38, 0.38, 0, 1, 0x2d3032, ['bottom']);   // fan grilles
+  }
   // end walls
   for (const s of [-1, 1]) endWall(g, COACH_PROFILE, s * L / 2, s, 0x5a5d60);
   return g.toGeometry();

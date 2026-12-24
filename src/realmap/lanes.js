@@ -76,6 +76,73 @@ export class OpenLane {
   straight(s) { return !this.turn[Math.min(this.n - 1, Math.floor(this.wrap(s) / STEP))]; }
 }
 
+// Street lanes interpolate their height between the mapped vertices of a way. Terrain, a merging ramp or an
+// approach can stand well above or below that line between two vertices, which left cars hanging over the road or
+// sunk into it. Fit those stretches to the surface the player drives on, using the lane's own level so a road under
+// a flyover stays under it. Returns the runs [from, to] (samples) that lie inside an embankment, where no fit exists.
+const FIT = .1, BURIED = 1.2, HEADROOM = 3;
+export function fitLane(lane, heightAt, surfaceAt, stride = 8) {
+  const { n, x, z, y, pitch } = lane, spans = [], buried = [];
+  const off = (i) => heightAt(x[i], z[i], y[i]) + .045 - y[i];
+  for (let i = 0; i < n + stride - 1; i += stride) {
+    const k = Math.min(i, n - 1);
+    if (Math.abs(off(k)) <= FIT) continue;
+    const a = Math.max(0, k - stride), b = Math.min(n - 1, k + stride), last = spans.at(-1);
+    if (last && a <= last[1] + 6) last[1] = b; else spans.push([a, b]);
+  }
+  for (const [a, b] of spans) {
+    // Average over about one wheelbase: the edge of a ramp is a step at one point, not under a whole car.
+    const R = 3, lo = Math.max(0, a - R), hi = Math.min(n - 1, b + R), level = [];
+    for (let i = lo; i <= hi; i++) {
+      const h = surfaceAt(x[i], z[i], y[i]), d = h - y[i];
+      if (d > BURIED) { const run = buried.at(-1); if (run && i <= run[1] + 1) run[1] = i; else buried.push([i, i]); }
+      level.push(Math.abs(d) > BURIED ? y[i] : h);
+    }
+    for (let i = a; i <= b; i++) {
+      let sum = 0, count = 0;
+      for (let k = Math.max(lo, i - R); k <= Math.min(hi, i + R); k++) { sum += level[k - lo]; count++; }
+      y[i] = sum / count;
+    }
+    for (let i = Math.max(0, a - 2); i <= Math.min(n - 1, b + 2); i++) {
+      const p = Math.max(0, i - 2), q = Math.min(n - 1, i + 2);
+      pitch[i] = -Math.atan2(y[q] - y[p], (q - p) * STEP);
+    }
+  }
+  // A street drawn level through the foot of a ramp finds its own ground below the ramp and looks fine from there,
+  // while the car on it is inside the slope. Look for a road just overhead as well.
+  let from = -1;
+  for (let i = 0; i < n + stride; i += stride) {
+    const over = i < n ? heightAt(x[i], z[i], y[i] + HEADROOM / 2) - y[i] : 0;
+    if (over > .25 && over < HEADROOM) { if (from < 0) from = i; continue; }
+    if (from >= 0 && i - from > stride) buried.push([Math.max(0, from - stride), Math.min(n - 1, i)]);
+    from = -1;
+  }
+  buried.sort((a, b) => a[0] - b[0]);
+  return buried.reduce((runs, run) => {
+    const last = runs.at(-1);
+    if (last && run[0] <= last[1] + 1) last[1] = Math.max(last[1], run[1]); else runs.push(run);
+    return runs;
+  }, []);
+}
+
+// The stretches of a lane outside the buried runs, long enough to carry traffic.
+export function openStretches(lane, buried, minimum = 65) {
+  if (!buried.length) return [lane];
+  const out = [], runs = [...buried, [lane.n, lane.n]];
+  let from = 0;
+  for (const [a, b] of runs) {
+    if ((a - 1 - from) * STEP >= minimum) {
+      const pts = [];
+      for (let i = from; i < a; i++) pts.push([lane.x[i], lane.z[i], lane.y[i]]);
+      const piece = new OpenLane(pts, lane.name, false);
+      for (const key of ['localSpeed', 'parallel', 'curbLane', 'general']) if (lane[key] !== undefined) piece[key] = lane[key];
+      out.push(piece);
+    }
+    from = b + 1;
+  }
+  return out;
+}
+
 // points [x, z, y] along a polyline with heights (a deck or a decoded link) from s0 to s1 (backwards if s1 < s0),
 // shifted `left` metres to the left of the direction of travel (keep-left lanes on two-way roads)
 export function polyPoints(w, s0, s1, left = 0, step = 2) {

@@ -7,6 +7,7 @@ import { streetWidth } from '../../realmap/network.js';
 // drawMinimap each frame with the current heading, position and traffic.
 export function installMinimap(W, { osm, river, allB, streets, links, RB, cws, index, ghatZones }) {
   const mapCanvas = document.createElement('canvas');
+  let landCells;
   {
     // land raster as an image whose pixel x axis = world x (north) and y axis = world z (east)
     const Lw = osm.land.w,
@@ -41,6 +42,86 @@ export function installMinimap(W, { osm, river, allB, streets, links, RB, cws, i
       }
     g.putImageData(id, 0, 0);
     river.paintMinimap(g, osm.land); // [real-river]
+    landCells = new Uint32Array(g.getImageData(0, 0, Lh, Lw).data.buffer);
+  }
+  // The land cells are as wide as a road, so a river bank drawn from them is a staircase. Around the player they
+  // are redrawn finer: every colour is blurred by itself, and each fine pixel takes the one that weighs most there.
+  const FINE = 6,
+    CELLS = Math.ceil(490 / osm.land.cell),
+    SIDE = CELLS * FINE,
+    PAD = 3,
+    ROW = CELLS + PAD * 2,
+    near = document.createElement('canvas'),
+    nearAt = { x: Infinity, z: Infinity, i: 0, j: 0 };
+  near.width = near.height = SIDE;
+  const picture = near.getContext('2d').createImageData(SIDE, SIDE),
+    pixels = new Uint32Array(picture.data.buffer),
+    weights = new Float32Array(SIDE * SIDE),
+    cells = new Uint32Array(ROW * ROW),
+    rows = new Float32Array(ROW * ROW),
+    share = new Float32Array(ROW * ROW);
+  function drawNear(px, pz) {
+    const { cell, x0, z0, w: Lw, h: Lh } = osm.land;
+    nearAt.x = px;
+    nearAt.z = pz;
+    nearAt.i = Math.round((px - x0) / cell - CELLS / 2);
+    nearAt.j = Math.round((pz - z0) / cell - CELLS / 2);
+    for (let j = 0, o = 0; j < ROW; j++)
+      for (let i = 0; i < ROW; i++, o++) {
+        const ci = nearAt.i + i - PAD,
+          cj = nearAt.j + j - PAD;
+        cells[o] = ci < 0 || cj < 0 || ci >= Lh || cj >= Lw ? 0xff302b2b : landCells[cj * Lh + ci];
+      }
+    weights.fill(0);
+    for (const colour of new Set(cells)) {
+      const has = (o) => cells[o] === colour;
+      rows.fill(0);
+      share.fill(0);
+      for (let j = 1; j < ROW - 1; j++)
+        for (let i = 1; i < ROW - 1; i++) {
+          const o = j * ROW + i;
+          if (!has(o)) continue;
+          // a stream one cell wide would drown in its banks: it counts for more
+          const l = has(o - 1),
+            r = has(o + 1),
+            u = has(o - ROW),
+            d = has(o + ROW);
+          const thin = !((u && ((l && has(o - ROW - 1)) || (r && has(o - ROW + 1)))) || (d && ((l && has(o + ROW - 1)) || (r && has(o + ROW + 1)))));
+          const w = thin ? 0.14 : 1 / 16;
+          rows[o] += w * 6;
+          rows[o - 1] += w * 4;
+          rows[o + 1] += w * 4;
+          if (i > 1) rows[o - 2] += w;
+          if (i < ROW - 2) rows[o + 2] += w;
+        }
+      for (let o = ROW * 2; o < ROW * (ROW - 2); o++)
+        share[o] = (rows[o - ROW * 2] + rows[o + ROW * 2] + (rows[o - ROW] + rows[o + ROW]) * 4 + rows[o] * 6) / 16;
+      // between four neighbouring cells the share is blended; most of the map has one colour there
+      for (let j = PAD - 1; j < PAD + CELLS; j++)
+        for (let i = PAD - 1; i < PAD + CELLS; i++) {
+          const o = j * ROW + i,
+            a = share[o],
+            b = share[o + 1],
+            c = share[o + ROW],
+            d = share[o + ROW + 1];
+          if (a + b + c + d === 0) continue;
+          const left = (i - PAD) * FINE + FINE / 2,
+            top = (j - PAD) * FINE + FINE / 2;
+          for (let y = Math.max(0, top); y < Math.min(SIDE, top + FINE); y++) {
+            const fy = (y - top + 0.5) / FINE;
+            for (let x = Math.max(0, left); x < Math.min(SIDE, left + FINE); x++) {
+              const fx = (x - left + 0.5) / FINE,
+                w = (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy,
+                k = y * SIDE + x;
+              if (w > weights[k]) {
+                weights[k] = w;
+                pixels[k] = colour;
+              }
+            }
+          }
+        }
+    }
+    near.getContext('2d').putImageData(picture, 0, 0);
   }
   const bGrid = new SpatialGrid(100);
   for (const b of allB) {
@@ -85,6 +166,7 @@ export function installMinimap(W, { osm, river, allB, streets, links, RB, cws, i
   const mapByWidth = new Map(),
     mapSeen = new Set(),
     mapQuery = {};
+  let nameTurned = false;
   W.drawMinimap = (g, S, px, pz, heading, traffic, parked) => {
     const sc = 0.6;
     g.save();
@@ -99,10 +181,12 @@ export function installMinimap(W, { osm, river, allB, streets, links, RB, cws, i
     g.scale(-sc, -sc);
     g.translate(-px, -pz);
     g.imageSmoothingEnabled = true;
-    g.drawImage(mapCanvas, osm.land.x0, osm.land.z0, osm.land.x1 - osm.land.x0, osm.land.z1 - osm.land.z0);
+    if (Math.max(Math.abs(px - nearAt.x), Math.abs(pz - nearAt.z)) > 50) drawNear(px, pz);
+    const { x0, z0, cell } = osm.land;
+    g.drawImage(near, x0 + nearAt.i * cell, z0 + nearAt.j * cell, CELLS * cell, CELLS * cell);
     // one path per street width and one for all buildings: a stroke or fill per segment was most of the cost
     const reach = S / 2 / sc + 14;
-    g.strokeStyle = '#4a4a50';
+    g.strokeStyle = '#666b75';
     g.lineCap = 'round';
     for (const list of mapByWidth.values()) list.length = 0;
     mapSeen.clear();
@@ -136,7 +220,7 @@ export function installMinimap(W, { osm, river, allB, streets, links, RB, cws, i
         g.closePath();
       }
     g.fill();
-    g.strokeStyle = '#6a6d76';
+    g.strokeStyle = '#a4abb6';
     g.lineWidth = CW_OUT - CW_IN;
     for (let ci = 0; ci < cws.length; ci++) {
       const c = cws[ci],
@@ -151,7 +235,7 @@ export function installMinimap(W, { osm, river, allB, streets, links, RB, cws, i
       }
       g.stroke();
     }
-    g.strokeStyle = '#5e6068';
+    g.strokeStyle = '#8b929d';
     mapSeen.clear();
     for (const [ax, az, bx, bz, width] of mappedRoads.around(px, pz, reach, mapSeen)) {
       g.lineWidth = width;
@@ -179,6 +263,16 @@ export function installMinimap(W, { osm, river, allB, streets, links, RB, cws, i
     g.restore();
     g.save();
     g.translate(S / 2, S / 2);
+    // what the camera looks at, then the player
+    const sight = g.createRadialGradient(0, 0, 4, 0, 0, 46);
+    sight.addColorStop(0, 'rgba(255,255,255,.42)');
+    sight.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = sight;
+    g.beginPath();
+    g.moveTo(0, 0);
+    g.arc(0, 0, 46, -Math.PI / 2 - 0.46, -Math.PI / 2 + 0.46);
+    g.closePath();
+    g.fill();
     g.fillStyle = '#ffffff';
     g.strokeStyle = '#000';
     g.lineWidth = 1.5;
@@ -195,10 +289,15 @@ export function installMinimap(W, { osm, river, allB, streets, links, RB, cws, i
     g.save();
     g.translate(S / 2, S / 2);
     g.rotate(heading - Math.PI / 2);
+    g.translate(0, -S / 2 + 14);
+    // in the lower half the words would stand on their heads; the wide margin keeps them still along the river road
+    if (nameTurned ? Math.sin(heading) > 0.3 : Math.sin(heading) < -0.5) nameTurned = !nameTurned;
+    if (nameTurned) g.rotate(Math.PI);
     g.fillStyle = '#7fd0ff';
-    g.font = 'bold 11px system-ui';
+    g.font = '600 11px Hind, system-ui';
     g.textAlign = 'center';
-    g.fillText('N · GANGA', 0, -S / 2 + 16);
+    g.textBaseline = 'middle';
+    g.fillText('N · GANGA', 0, 1);
     g.restore();
   };
 }

@@ -2,8 +2,7 @@ import { delivery } from '../core/delivery.js';
 import { loadModels } from '../core/model-pack.js';
 import { officerBlink } from './officer-face.js';
 import * as THREE from 'three';
-
-const paletteMaterials = new WeakMap();
+import { CLOTHES, cutHair, dressedMaterial, tuckShirt } from './clothes.js';
 
 export async function loadPedestrianCast(root, loader, loadMotion, { adults = false, group = 'all' } = {}) {
   const folder = new URL(adults ? 'assets/pedestrians/adults/' : 'assets/pedestrians/', root);
@@ -20,7 +19,7 @@ export async function loadPedestrianCast(root, loader, loadMotion, { adults = fa
     loadModels(folder, entries.map(e => e.id), loader, release?.models, false, files),
   ]);
   const sharedTextures = new Map();
-  return models.flatMap((result, i) => {
+  const cast = models.flatMap((result, i) => {
     const { id, role, gender, palettes } = entries[i];
     if (result.status !== 'fulfilled' || !motion[id]?.clips?.idle || !motion[id]?.gaits?.walk) {
       console.warn('[pedestrians] skipped incomplete asset', id);
@@ -48,8 +47,11 @@ export async function loadPedestrianCast(root, loader, loadMotion, { adults = fa
       if (material.alphaTest > 0) material.alphaToCoverage = true;
       if (material.name === 'NPC_Skin') configureSkin(material);
     });
-    return [{ name: id, root: model, role, gender, palettes, pedestrian: true, adults, ...motion[id] }];
+    const clothes = CLOTHES[id];
+    return [{ name: id, root: model, role, gender, palettes: clothes?.palettes || palettes, clothes, pedestrian: true, adults, ...motion[id] }];
   });
+  cutHair(cast); tuckShirt(cast);
+  return cast;
 }
 
 function configureSkin(material) {
@@ -67,19 +69,13 @@ function configureSkin(material) {
 }
 
 export function applyWardrobe(avatar, palette) {
-  if (!avatar.wardrobe || avatar.palette === palette) return;
+  if (!avatar.outfit || avatar.palette === palette || !palette) return;
   avatar.palette = palette;
-  let materials = paletteMaterials.get(avatar.wardrobeBase);
-  if (!materials) paletteMaterials.set(avatar.wardrobeBase, materials = new Map());
-  if (!materials.has(palette)) {
-    const material = avatar.wardrobeBase.clone();
-    if (palette) material.color.multiply(new THREE.Color(palette));
-    materials.set(palette, material);
-  }
-  avatar.wardrobe.material = materials.get(palette);
+  for (const { mesh, base, cloth } of avatar.outfit) mesh.material = dressedMaterial(base, cloth, palette);
 }
 
-export function selectAppearance(person, cast, legacyCount, roll) {
+// `turn`: the next choice for somebody who would stand beside their own double.
+export function selectAppearance(person, cast, legacyCount, roll, turn = 0) {
   if (!cast.length || person.zone === 'kid' || person.s < .81 || person.exDriver) return;
   const rawRole = person.role === 'student' ? 'everyday' : person.role;
   const role = rawRole || (person.zone === 'keeper' ? 'vendor' : person.zone === 'jog' ? 'everyday'
@@ -94,21 +90,24 @@ export function selectAppearance(person, cast, legacyCount, roll) {
   if (!eligible.length) eligible = cast.filter((model) => model.role === role);
   if (!eligible.length) eligible = cast.filter((model) => model.role !== 'police');
   if (!eligible.length) return;
-  const model = eligible[Math.floor(person.ph * eligible.length) % eligible.length];
-  const index = Math.min(model.palettes.length - 1, Math.floor(roll * 11) % model.palettes.length);
+  // Two bodies would carry every ordinary man in the city: shop and office people are out on the street as well.
+  if (!rawRole && !officer) {
+    const street = cast.filter((model) => model.gender === gender && model.role !== 'police' && !model.checkpoint && ((role === 'elder') === (model.role === 'elder') || model.name === 'patna-saree-shopper'));
+    if (role !== 'vendor' && street.length > eligible.length) eligible = street;
+  }
+  const model = eligible[(Math.floor(person.ph * eligible.length) + turn) % eligible.length];
+  const index = (Math.floor(roll * 977) + turn * 7) % model.palettes.length;
   person.visualTpl = model.templateIndex ?? (legacyCount + cast.indexOf(model));
-  person.role = model.role;
+  person.role = model.role === 'police' ? model.role : role;
   person.palette = model.palettes[index];
   person.appearance = model.name + '-' + (index + 1);
   if (model.role === 'elder') person.v = Math.min(person.v, 1.12);
 }
 
-const stanceJoints = [['LeftUpLeg',-.115],['LeftFoot',.115],['LeftArm',-.045],
-  ['RightUpLeg',.115],['RightFoot',-.115],['RightArm',.045]];
+const stanceJoints = [['LeftArm',-.045],['RightArm',.045]];   // the feet are brought together by people/stance.js
 const axis = new THREE.Vector3(), delta = new THREE.Quaternion(), parentWorld = new THREE.Quaternion();
 function dutyStance(avatar, strength) {
-  // The civilian idle is very wide. Narrow it in the character's frame
-  // before foot planting, counter-rotating the ankles to keep soles flat.
+  // The civilian idle holds the arms well away from the body.
   for (const [part, amount] of stanceJoints) {
     const joint = avatar.bones[part];
     joint.parent.getWorldQuaternion(parentWorld);

@@ -35,10 +35,10 @@ try {
   assert.ok(await reload.isVisible());
   await laptop.check();
   assert.equal(await reload.count(),0);
-  // Going back to Auto on this simulated desktop selects High.
+  // Auto on this simulated desktop selects Balanced, the preset already running with laptop mode on.
   await page.locator('#pause [data-value="auto"]').click();
-  assert.ok(await laptop.isDisabled());
-  assert.ok(await reload.isVisible());
+  assert.ok(await laptop.isEnabled());
+  assert.equal(await reload.count(),0);
   await page.locator('#pause [data-value="balanced"]').click();
   assert.ok(await laptop.isEnabled());
   assert.equal(await reload.count(),0);

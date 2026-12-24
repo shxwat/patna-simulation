@@ -1,3 +1,4 @@
+import { waveMaterial } from '../env/city-life.js';
 import * as THREE from 'three';
 import { box, cyl, merge, paint, rng } from '../core/geo.js';
 import { cityFrame } from '../locations/geography.js';
@@ -21,6 +22,29 @@ export function frontageBlocked(world, x, z, pad) {
       if (frontage[k >>> 3] & (1 << (k & 7))) return true;
     }
   return false;
+}
+
+// The same for a stall or a parked bike, which also keep clear of the electric poles that stand on the footpath.
+export const spotBlocked = (world, x, z, pad) => frontageBlocked(world, x, z, pad) || !!world.houses?.poleNear?.(x, z, pad);
+
+// Traffic lanes cut across corners and forecourts that no street polygon covers. Mark them in the same raster, so
+// that no stall, parked bike or boundary wall is put where the cars drive.
+export function reserveLanes(world) {
+  const { frontage, land } = world.osm;
+  if (!frontage) return;
+  const marked = world.osm.frontage = frontage.slice();
+  const width = land.w * 4, height = land.h * 4, size = land.cell / 4, r = 1.15 / size;
+  for (const lane of [...world.baileyRoad?.routes ?? [], ...world.cityStreetActivity?.routes ?? []]) {
+    for (let p = 0; p < lane.n; p += 2) {
+      const x = lane.x[p], z = lane.z[p];
+      if (Math.abs(lane.y[p] - world.terrainAt(x, z)) > 2) continue;   // a deck above the ground
+      const col = (z - land.z0) / size, row = (land.x1 - x) / size;
+      for (let i = Math.max(0, Math.floor(row - r)); i < height && i <= row + r; i++)
+        for (let j = Math.max(0, Math.floor(col - r)); j < width && j <= col + r; j++) {
+          const k = i * width + j; marked[k >>> 3] |= 1 << (k & 7);
+        }
+    }
+  }
 }
 
 export function marketSpawn(world) {
@@ -111,11 +135,32 @@ function counter(model, variant, low) {
       add(box(.46,.009,.32,-.24,y+.027,z),pick());
     }
   } else if(model==='bags'){
-    for(let i=0;i<4;i++){
-      const z=(i-1.5)*.5,h=.5+.24*R();
-      add(box(.34,h,.45,-.17,.83+h/2,z),pick());
-      add(box(.13,.055,.21,-.17,.87+h,z),0x2f2c28);
-      for(const side of [-1,1]) add(box(.018,h,.036,-.35,.83+h/2,z+side*.12),0x443934);
+    // School bags and duffels, stuffed with paper so they stand: a rounded body, a front pocket, straps and a loop.
+    const n=new THREE.Vector3();
+    const stuffed=(w,h,d,x,y,z,color)=>{
+      const g=new THREE.BoxGeometry(2,2,2,low?3:5,low?4:6,low?3:5), p=g.attributes.position;
+      for(let i=0;i<p.count;i++){
+        const a=p.getX(i),b=p.getY(i),c=p.getZ(i);
+        const l=Math.pow(Math.abs(a)**5+Math.abs(b)**5+Math.abs(c)**5,.2), sag=1+.07*(1-b);
+        p.setXYZ(i,x+a/l*w/2*sag,y+b/l*h/2,z+c/l*d/2*sag);
+        // the rounded body's own normal: the box faces would leave hard seams
+        n.set((a/l)**3/w,(b/l)**3/h,(c/l)**3/d).normalize(); g.attributes.normal.setXYZ(i,n.x,n.y,n.z);
+      }
+      add(g,color);
+    };
+    for(let i=0;i<5;i++){
+      const z=(i-2)*.41, h=.37+.1*R(), color=pick(), dark=new THREE.Color(color).multiplyScalar(.45);
+      stuffed(.24,h,.33,-.2,.825+h/2,z,color);
+      stuffed(.1,h*.42,.25,-.33,.835+h*.25,z,dark);
+      add(box(.012,.016,.21,-.322,.825+h*.72,z),0xc9b98a);
+      if(!low) add(new THREE.TorusGeometry(.045,.011,4,8,Math.PI).rotateY(Math.PI/2).translate(-.17,.82+h,z),0x2f2c28);
+      if(i%2===0) stuffed(.27,.26,.52,.27,.955,z*.9,pick());
+    }
+    for(const z of [-.8,.8]){   // two hang from the rail, away from the bulb
+      const h=.36+.08*R(), color=pick();
+      stuffed(.17,h,.28,.42,2.02-h/2,z,color);
+      stuffed(.08,h*.4,.2,.33,1.97-h*.72,z,new THREE.Color(color).multiplyScalar(.45));
+      if(!low) add(box(.012,.2,.02,.42,2.1,z),0x2f2c28);
     }
   } else if (model==='cloth') {
     for (let i=0;i<7;i++) {
@@ -128,16 +173,28 @@ function counter(model, variant, low) {
       if (!low) add(box(.012,.043,.022,-.514,y,z+.12),0xf1cb79);
     }
   } else {
+    // Cane baskets of one crop each: [colour, second colour, length, width, how many]
+    const crops=[[0xc4301f,0xd2542a,.92,1,17],[0xb08a55,0x9a7444,1.3,.84,19],[0xe08a1e,0xd4731a,.96,1,16],[0x8c3a52,0x6f2a44,.95,1.02,18],[0x7f9f3a,0x93ab4c,1.05,.98,17],[0x4e2348,0x3a1a3a,1.45,.8,17]];
+    const tone=new THREE.Color(), other=new THREE.Color();
     for (let i=0;i<4;i++) {
       const z = (i-1.5)*.5;
-      add(cyl(.25,.18,.17,12,-.18,.91,z),0xa87b42);
-      const hue=[0xd4462d,0x699238,0xd89625,0x7a3943][(i+variant)%4];
-      for (let j=0;j<(low?7:15);j++) {
-        const r=.17*Math.sqrt(j/15), a=j*2.4;
-        add(new THREE.IcosahedronGeometry(.077,0).translate(-.18+r*Math.cos(a),1.1-r*.63,z+r*Math.sin(a)),hue);
+      add(cyl(.215,.185,.075,18,-.18,.862,z),0x8a6234);
+      add(cyl(.25,.215,.075,18,-.18,.937,z),0xa87b42);
+      add(new THREE.TorusGeometry(.248,.014,5,18).rotateX(Math.PI/2).translate(-.18,.975,z),0x7c5428);
+      const [hue,ripe,long,wide,full]=crops[(i+variant*2)%crops.length];
+      for (let j=0,n=low?9:full;j<n;j++) {
+        const r=.185*Math.sqrt(j/n), a=j*2.4, s=.062*(.9+.2*R());
+        const g=low?new THREE.IcosahedronGeometry(1,1):new THREE.SphereGeometry(1,9,6), p=g.attributes.position.array;
+        g.attributes.normal.array.set(p);   // rounded: the unit ball's own normals, with no flat faces
+        g.scale(s*wide,s*wide*.94,s*long).rotateZ((R()-.5)*.8).rotateY(R()*6.283).translate(-.18+r*Math.cos(a),1.055-r*.52,z+r*Math.sin(a));
+        add(g,tone.set(hue).lerp(other.set(ripe),R()).multiplyScalar(.86+.28*R()).getHex());
       }
     }
-    for (let i=0;i<3;i++) add(box(.33,.14,.55,.27,.89+i*.15,.5),0x33594a);
+    for (let i=0;i<3;i++) {   // slatted crates behind
+      const y=.83+i*.155;
+      add(box(.3,.13,.52,.27,y+.07,.5),0x241d15);
+      for (const h of [.025,.07,.115]) add(box(.33,.034,.55,.27,y+h,.5),0x9a7a4e);
+    }
   }
   return merge(parts);
 }
@@ -164,6 +221,20 @@ export function installMarket(scene,W,spots,quality) {
     W.sceneryRow([mesh],group.map(st=>new THREE.Vector3(st.x,st.y+1,st.z)),quality.low?85:145);
     W.marketStalls.push(...group);
   }
+  // one bulb on a wire under every canopy
+  if (!W.marketStalls.length) return;
+  const glass = new THREE.MeshStandardMaterial({ color:0xfff0d0, emissive:0xffc98a, emissiveIntensity:0, vertexColors:true });
+  const bulbs = new THREE.InstancedMesh(paint(new THREE.SphereGeometry(.045,8,6).translate(-.2,1.93,0),0xffffff),glass,W.marketStalls.length);
+  const o = new THREE.Object3D();
+  W.marketStalls.forEach((st,i) => {
+    o.position.set(st.x,st.y,st.z); o.rotation.y = st.th + (st.side < 0 ? Math.PI : 0); o.updateMatrix();
+    bulbs.setMatrixAt(i,o.matrix);
+    const p = new THREE.Vector3(-.2,1.93,0).applyMatrix4(o.matrix);
+    W.lampPos.push(Object.assign([p.x,p.y,p.z,.3],{ stall:true }));
+  });
+  bulbs.name = 'Patna stall bulbs'; scene.add(bulbs);
+  W.nightSet.push((n) => { glass.emissiveIntensity = n * 3; }); waveMaterial(glass, { thela:true });
+  W.sceneryRow([bulbs],W.marketStalls.map(st=>new THREE.Vector3(st.x,st.y+1,st.z)),quality.low?85:145);
 }
 
 export function addTextiles(W,roads,spots,quality) {
@@ -175,7 +246,7 @@ export function addTextiles(W,roads,spots,quality) {
     for (let s=4;s<length-3;s+=quality.low?18:9) for (const side of [-1,1]) {
       const distance=streetWidth(road)/2+2.15;
       const x=ax+dx*s+dz*side*distance, z=az+dz*s-dx*side*distance;
-      if (!inBazaar(x,z) || W.streetCls(x,z,1.45)>=0 || frontageBlocked(W,x,z,1.35)
+      if (!inBazaar(x,z) || W.streetCls(x,z,1.45)>=0 || spotBlocked(W,x,z,1.35)
           || W.overheadAt(x,z)!=null || W.landClassAt(x,z)===1 ||
           spots.some(st=>(st.x-x)**2+(st.z-z)**2<4.5**2)) continue;
       const y=W.terrainAt(x,z);

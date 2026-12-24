@@ -30,6 +30,7 @@ export function buildFlyovers(raised, T, onNight = null) {
   const muralMaterials = {};
   const textureLoader = new THREE.TextureLoader();
   let muralIndex = 0;
+  const columns = [];
   const decks = new SpatialGrid(40), deckSegs = [];
   const lamps = [];
   const barrierPlacements = [];
@@ -94,8 +95,8 @@ export function buildFlyovers(raised, T, onNight = null) {
               }
               mural = T.get(x, z, key);
             }
-            pier(T.get(x, z, 'conc'), x, z, yaw, GROUND, capTop, wallC, pierC,
-              { height: 1.2, cap: hw * 0.8, pads: hw * 0.55, r: 0.9, mural });
+            columns.push(pier(T.get(x, z, 'conc'), x, z, yaw, GROUND, capTop, wallC, pierC,
+              { height: 1.2, cap: hw * 0.8, pads: hw * 0.55, r: 0.9, mural }));
           }
         }
       }
@@ -142,5 +143,5 @@ export function buildFlyovers(raised, T, onNight = null) {
     lampMeshes.push(mPole, mHead);
   }
   const barrierMeshes = jerseyBarrierMeshes(barrierPlacements, 'yellowBlack');
-  return { decks, deckSegs, deckAt, muralMaterials, lampMeshes, lampPos, barrierMeshes };
+  return { decks, deckSegs, deckAt, muralMaterials, lampMeshes, lampPos, barrierMeshes, columns };
 }

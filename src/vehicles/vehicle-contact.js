@@ -145,13 +145,22 @@ function record(c, other, speed, sign, t) {
 }
 // Parked records and some props have no machine behind them: they never move.
 export const massOf = (c) =>
-  c.dyn?.mass ?? (c.type === 'bike' ? 220 : c.type && TYPES[c.type] ? dynamicsFor(c.type, c.variant).mass : Infinity);
+  c.dyn?.mass ?? (c.type && TYPES[c.type] ? dynamicsFor(c.type, c.variant).mass : Infinity);
 // Parked street cars knocked loose. Traffic slides them until they rest.
 export const loose = new Set();
 function knock(c, v) {
   if (c.rigid || c.wreck) return;
   c.wreck = { vx: v.x, vz: v.z, w: 0, t: 0 };
   if (c.parked) loose.add(c);
+}
+
+// A blast throws a vehicle by its own mass. Lane traffic leaves its controller like any other wreck.
+export function shove(c, ix, iz) {
+  const m = massOf(c), x = ix / m, z = iz / m;
+  if (!Number.isFinite(m) || Math.hypot(x, z) < .4) return;
+  if (c.rigid || c.vx !== undefined && c.lane === undefined && !c.parked) { c.vx = (c.vx || 0) + x; c.vz = (c.vz || 0) + z; }
+  else if (c.wreck) { c.wreck.vx += x; c.wreck.vz += z; }
+  else knock(c, { x: (c.vx || 0) + x, z: (c.vz || 0) + z });
 }
 
 // The normal impulse that leaves the contact point separating at `e` times the

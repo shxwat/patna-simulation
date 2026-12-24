@@ -2,12 +2,21 @@
 // (?q=low, ?shake=0), which is what the capture and check tools rely on.
 const KEY = 'gangapath.settings.v1';
 const DEFAULTS = { quality: 'auto', laptop: null, ao: true, bloom: 1, grain: true, shake: 1, sensitivity: 1, volume: 0.8, sound: true, estimatedBuildings: true };
+const RANGES = { bloom: [0, 1.6], shake: [0, 1], sensitivity: [.3, 2.2], volume: [0, 1] };
+const QUALITIES = ['auto', 'low', 'balanced', 'high', 'ultra'];
 
 function store() {
   try { const s = window.localStorage; s.getItem(KEY); return s; } catch { return null; }
 }
 function read() {
-  try { return { ...DEFAULTS, ...JSON.parse(store()?.getItem(KEY) || '{}') }; } catch { return { ...DEFAULTS }; }
+  let saved = null;
+  try { saved = JSON.parse(store()?.getItem(KEY) || '{}'); } catch { /* unreadable: start from the defaults */ }
+  const out = { ...DEFAULTS, ...(saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {}) };
+  // A hand-edited or half-written value would otherwise reach the audio graph or camera as NaN and stop the boot.
+  for (const [key, [min, max]] of Object.entries(RANGES)) out[key] = typeof out[key] === 'number' ? Math.max(min, Math.min(max, out[key])) : DEFAULTS[key];
+  for (const key of ['ao', 'grain', 'sound', 'estimatedBuildings']) if (typeof out[key] !== 'boolean') out[key] = DEFAULTS[key];
+  if (!QUALITIES.includes(out.quality)) out.quality = DEFAULTS.quality;
+  return out;
 }
 
 export const settings = read();

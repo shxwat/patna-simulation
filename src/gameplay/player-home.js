@@ -14,7 +14,9 @@ const HALF_W = WIDTH / 2, HALF_D = DEPTH / 2;
 const DOOR_W = 1.94, DOOR_H = 2.39;
 const VEHICLE_X = 5.7, VEHICLE_Z = 2.2;
 
-export function buildPlayerHome(scene, world, location) {
+// `light` is the ceiling light of a home that already exists. A second home borrows it: a new light would change the
+// number of lights, and with it every lit shader in the city would have to be compiled again.
+export function buildPlayerHome(scene, world, location, light = null) {
   const site = SITES[location];
   if (!site) return null;
   const { x, z, yaw } = site;
@@ -147,9 +149,13 @@ export function buildPlayerHome(scene, world, location) {
     decor(.16, .024, .48, Math.sin(a) * .28, 2.75, -.77 + Math.cos(a) * .28, darkWood, a);
   }
   box(.21, .085, .2, .02, 2.91, 1.78, lamp);
-  const light = new THREE.PointLight(0xffdfb6, 18, 4.8, 2);
-  light.position.set(.15, 2.62, 1.57);
-  room.add(light);
+  const [lightX, lightZ] = toWorld(.15, 1.57), lightAt = new THREE.Vector3(lightX, ground + 2.62, lightZ);
+  if (!light) {
+    light = new THREE.PointLight(0xffdfb6, 18, 4.8, 2);
+    light.name = 'Home ceiling light';
+    light.position.copy(lightAt);
+    scene.add(light);
+  }
 
   if (location === 'compact') {
     // Link the lot to the city end of the existing PMCH ramp. The compact
@@ -238,7 +244,7 @@ export function buildPlayerHome(scene, world, location) {
   const [carX, carZ] = toWorld(VEHICLE_X, VEHICLE_Z);
   const [footX, footZ] = toWorld(0, -.58);
   return {
-    indoors, pavedAt, toWorld,
+    indoors, pavedAt, toWorld, light, lightAt,
     foot: { x: footX, y: ground + FLOOR, z: footZ, yaw },
     parking: { x: carX, y: world.groundAt(carX, carZ), z: carZ, yaw },
   };

@@ -30,7 +30,7 @@ export function createCameraRig({
   sun,
   state,
 }) {
-  let cockpitArms;
+  let cockpitArms, linedCar;
   const v3 = new THREE.Vector3(),
     look = new THREE.Vector3();
   const shadowX = new THREE.Vector3(),
@@ -78,8 +78,18 @@ export function createCameraRig({
     }
     // the boom shortens fast but continuously, and lengthens slowly, so a passing lamp post does not make it jump
     const arm = camS.arm ?? 1;
-    camS.arm = THREE.MathUtils.damp(arm, usable, usable < arm ? 26 : 7, dt);
+    camS.arm = THREE.MathUtils.damp(arm, usable, usable < arm ? (camS.boxed ? 60 : 26) : 7, dt);
     desired.lerp(focus, 1 - camS.arm);
+  }
+  // True when no building stands on the line from a roadside lens to its subject.
+  function cineClear(x, y, z, px, py, pz) {
+    if (!world.buildingAt) return true;
+    const steps = Math.ceil(Math.hypot(px - x, pz - z) / 1.5);
+    for (let i = 0; i <= steps; i++) {
+      const k = i / steps, bx = x + (px - x) * k, bz = z + (pz - z) * k, b = world.buildingAt(bx, bz);
+      if (b && y + (py + 1.2 - y) * k < world.heightAt(bx, bz, py) + b.h) return false;
+    }
+    return true;
   }
   // The eye and hood follow the interpolated chassis, including inverted poses.
   // Keep the external chase camera level for a clear view of a rollover.
@@ -124,10 +134,11 @@ export function createCameraRig({
       if (camS.idle > 1.6 && walker.speed > 0.5 && inputCache.mz > 0)
         camS.yaw += angleDelta(walker.yaw, camS.yaw + camS.uYaw) * Math.min(1, dt * 1.4);
       // a carjack: swing round to a three-quarter view from behind and outside the door, so the door
-      // opening, the driver being dragged out and where he lands are not hidden behind the player
+      // opening, the driver being dragged out and where he lands are not hidden behind the player.
+      // The same turn frees a lens squeezed against the body after walking round a bus or van
       if (
-        interaction?.occupied &&
-        interaction.pv &&
+        interaction?.pv &&
+        (interaction.occupied || (!interaction.exiting && camS.arm < 0.5 && camS.idle > 1)) &&
         interaction.door &&
         ['align', 'reach', 'open', 'vacate'].includes(interaction.phase)
       ) {
@@ -177,9 +188,12 @@ export function createCameraRig({
     const riding = mode === 'car' && car.type === 'bike';
     if (riding && !walker.helmet) walker.helmet = wearHelmet(walker.av, 0x292b30);
     if (walker.helmet) walker.helmet.visible = riding;
-    const showArms = first && mode === 'car' && !!car.interior && !interactions.active;
-    if (showArms) cockpitArms ??= new CockpitArms(walker.av);
+    const showArms = first && mode === 'car' && !interactions.active;
+    if (showArms) cockpitArms ??= new CockpitArms(walker.av, camera);
     cockpitArms?.show(showArms);
+    const lined = first && mode === 'car' ? car : null;
+    if (linedCar && linedCar !== lined) linedCar.liner?.show(false);
+    (linedCar = lined)?.liner?.show(true);
     const near = first ? 0.095 : 0.38;
     if (camera.near !== near) {
       camera.near = near;
@@ -260,9 +274,15 @@ export function createCameraRig({
           ? Math.sin(walker.phase * 4 * Math.PI) * Math.min(0.027, spd * 0.009) * motionAmount
           : 0;
       v3.set(px - fx * dist + fz * shoulder, py + h + footRise, pz - fz * dist - fx * shoulder);
-      const gh = world.heightAt(v3.x, v3.z, py) + 0.5;
+      // Below the Ganga Path the ground beside the lane is the road overhead: there the camera stays at the lane's level.
+      const under = py < -5.4 ? world.underpass : null, roofed = !!under?.roofed(px, pz);
+      camS.boxed = roofed || !!under?.open(px, pz);   // walls close by on both sides: the boom shortens at once
+      let floor = roofed ? py : Math.max(world.heightAt(v3.x, v3.z, py), world.tower?.floorAt(v3.x, v3.z, py) ?? -Infinity);
+      if (!roofed && floor > py + 3 && camS.boxed) floor = py;
+      const gh = floor + 0.5;
       camS.gh = camS.gh === undefined ? gh : camS.gh + (gh - camS.gh) * Math.min(1, dt * 4);
       if (v3.y < camS.gh) v3.y = camS.gh;
+      if (under && (roofed || under.roofed(v3.x, v3.z))) v3.y = Math.min(v3.y, -5.8);   // under its ceiling
       if (!camS.init) {
         camS.pos.copy(v3);
         camS.init = true;
@@ -362,21 +382,32 @@ export function createCameraRig({
       fov = 55;
     } else {
       const c = camS.cine;
-      if (!c || Math.hypot(c.x - px, c.z - pz) > 95 || c.t > 9) {
-        const side = [16.5, -14.5, 0, 21][(Math.random() * 4) | 0];
-        const ahead = 50 + Math.random() * 30;
-        const height = side === 0 ? 10 : side === 21 ? 2.2 : 1.4;
+      // A roadside lens in the city can be inside a house or behind one. Look again when the view closes.
+      camS.cineHidden = c && REAL && !cineClear(c.x, c.y, c.z, px, py, pz) ? (camS.cineHidden || 0) + dt : 0;
+      if (!c || Math.hypot(c.x - px, c.z - pz) > 95 || c.t > 9 || camS.cineHidden > 0.6) {
+        camS.cineHidden = 0;
         if (REAL) {
           const heading = tgt.yaw,
             tx = Math.sin(heading),
             tz = Math.cos(heading);
-          const x = px + tx * ahead + tz * side,
-            z = pz + tz * ahead - tx * side;
-          const base = world.heightAt(x, z, py);
-          camS.cine = { x, y: Math.max(base, py - 2) + height, z, t: 0 };
+          let shot;
+          // Prefer the long lens; come closer, then higher over the road, until the subject is in view.
+          for (let n = 0; n < 16; n++) {
+            const side = [16.5, -14.5, 0, 21][n < 8 ? (Math.random() * 4) | 0 : 2] * (n < 4 ? 1 : 0.5);
+            const ahead = (50 + Math.random() * 30) * (n < 4 ? 1 : n < 8 ? 0.45 : n < 12 ? 0.25 : -0.2);
+            const height = side === 0 ? 10 : n < 4 && side === 21 ? 2.2 : 1.4 + (n >= 4 ? 1.2 : 0);
+            const x = px + tx * ahead + tz * side,
+              z = pz + tz * ahead - tx * side,
+              y = Math.max(world.heightAt(x, z, py), py - 2) + height;
+            shot = { x, y, z, t: 0 };
+            if (cineClear(x, y, z, px, py, pz)) { camS.cineHidden = 0; break; }
+            camS.cineHidden = -3;   // nothing better here: hold this one a while instead of cutting again at once
+          }
+          camS.cine = shot;
         } else {
+          const side = [16.5, -14.5, 0, 21][(Math.random() * 4) | 0];
           const dir = Math.cos(car.yaw) >= 0 ? 1 : -1;
-          camS.cine = { x: side, y: height, z: pz + dir * ahead, t: 0 };
+          camS.cine = { x: side, y: side === 0 ? 10 : side === 21 ? 2.2 : 1.4, z: pz + dir * (50 + Math.random() * 30), t: 0 };
         }
       }
       camS.cine.t += dt;
@@ -412,6 +443,11 @@ export function createCameraRig({
       mode === 'car' && car.impact > 3 ? Math.min(0.16, car.impact * 0.009) : 0
     );
     camera.position.y += camS.bump * motionAmount;
+    if (camS.quake > .004) {
+      const q = camS.quake * motionAmount;
+      camera.position.x += Math.sin(t * 47) * q * .13; camera.position.y += Math.sin(t * 61 + 1) * q * .2; camera.rotateZ(Math.sin(t * 39) * q * .022);
+      camS.quake *= Math.exp(-dt * 3.6);
+    }
     if (career?.intro && mode === 'car') {
       const k = career.intro / 1.7,
         angle = car.yaw + k * 1.45;
@@ -445,6 +481,8 @@ export function createCameraRig({
     updateSunShadow,
     hideArms() {
       cockpitArms?.show(false);
+      linedCar?.liner?.show(false);   // a scene's own camera sees the car from outside
+      linedCar = undefined;
     },
   };
 }

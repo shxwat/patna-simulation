@@ -1,5 +1,6 @@
 import { inRepairBay } from '../gameplay/vehicle-condition.js';
 import { createGuide } from './route-guide.js';
+import { trapFocus } from './focus.js';
 // Full-screen pause map (M, or click the minimap). Drawn from the baked OpenStreetMap corridor in
 // assets/osm/ (frame: x = metres north toward the Ganga, z = metres east).
 // Static layers are painted once into an overview canvas plus lazily rendered detail tiles; labels,
@@ -87,35 +88,45 @@ const CSS = `
 #fmap{position:fixed;inset:0;z-index:24;background:#0d1117;color:#fff;font-family:var(--body);user-select:none;-webkit-user-select:none;touch-action:none}
 #fmap canvas{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair}
 #fmap canvas.drag{cursor:grabbing}
-#fmap .fm-panel{position:absolute;background:rgba(9,12,17,.86);border:1px solid #252d39;backdrop-filter:blur(6px)}
-#fmap .fm-head{left:26px;top:22px;padding:12px 18px 13px;border-left:3px solid var(--acc)}
-#fmap .fm-kick{font:700 10.5px var(--body);letter-spacing:.34em;color:var(--acc);text-transform:uppercase}
-#fmap .fm-title{font:900 italic 26px/1.05 var(--disp);margin-top:5px;letter-spacing:-.01em}
-#fmap .fm-title span{color:#8f9aa8;font-size:15px;letter-spacing:.02em}
-#fmap .fm-sub{font:600 12px var(--body);color:#cfd6df;margin-top:6px;letter-spacing:.04em}
+#fmap .fm-panel{position:absolute;background:var(--glass);border:1px solid var(--rim);border-radius:16px;box-shadow:var(--lit);backdrop-filter:var(--frost);-webkit-backdrop-filter:var(--frost)}
+#fmap .fm-head{left:26px;top:22px;padding:16px 20px 13px}
+#fmap .fm-kick{font:600 13px/1.2 var(--body);color:var(--mute)}
+#fmap .fm-title{font:600 40px/.9 var(--disp);margin-top:5px}
+#fmap .fm-title span{color:var(--mute);font-weight:400;font-size:21px}
+#fmap .fm-sub{font:500 14px/1.3 var(--body);color:#dbe4eb;margin-top:4px}
 #fmap .fm-sub b{color:#fff}
-#fmap .fm-note{font:500 11px var(--body);color:#8f9aa8;margin-top:5px;max-width:330px;line-height:1.4}
-#fmap button{font:700 11px var(--body);letter-spacing:.14em;text-transform:uppercase;color:#e6ebf1;background:rgba(9,12,17,.88);border:1px solid #2c3544;padding:9px 13px;cursor:pointer;border-radius:2px}
-#fmap button:hover{border-color:var(--acc);color:#fff}
-#fmap button b{display:inline-block;margin-left:8px;padding:1px 6px;border:1px solid #4a5564;border-radius:3px;font-size:10px;letter-spacing:0}
+#fmap .fm-note{font:500 12.5px/1.4 var(--body);color:var(--mute);margin-top:4px;max-width:330px}
+#fmap button{font:600 14px/1.2 var(--body);color:var(--ink);background:var(--glass);border:1px solid var(--rim);box-shadow:var(--lit);backdrop-filter:var(--frost);-webkit-backdrop-filter:var(--frost);padding:12px 16px 9px;cursor:pointer;border-radius:12px}
+#fmap button:hover{background:rgba(255,255,255,.94);color:#0c151c}
+#fmap button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+#fmap button b{display:inline-block;margin-left:8px;padding:2px 6px 0;border:1px solid currentColor;opacity:.65;border-radius:5px;font-size:11px}
 #fmap .fm-close{position:absolute;right:26px;top:22px}
-#fmap .fm-compass{right:26px;top:72px;width:54px;height:54px;border-radius:50%;display:grid;place-items:center}
+#fmap .fm-compass{right:26px;top:80px;width:54px;height:54px;border-radius:50%;display:grid;place-items:center}
 #fmap .fm-tools{position:absolute;left:26px;bottom:24px;display:flex;gap:6px;flex-wrap:wrap}
-#fmap .fm-tools .z{width:36px;padding:9px 0;font-size:15px;letter-spacing:0}
-#fmap .fm-legend{right:26px;bottom:44px;padding:12px 14px 10px;font:600 11px var(--body);color:#cfd6df;display:grid;grid-template-columns:auto auto;gap:6px 18px}
+#fmap .fm-tools .z{width:36px;padding:12px 0 9px;font-size:16px}
+#fmap .fm-legend{right:26px;bottom:44px;padding:16px 18px 12px;font:500 13px/1.2 var(--body);color:#dbe4eb;display:grid;grid-template-columns:auto auto;gap:6px 18px}
 #fmap .fm-legend div{display:flex;align-items:center;gap:9px;white-space:nowrap}
-#fmap .fm-legend h4{grid-column:1/-1;margin:0 0 2px;font:700 10px var(--body);letter-spacing:.3em;color:#8f9aa8;text-transform:uppercase}
+#fmap .fm-legend h4{grid-column:1/-1;margin:0 0 2px;font:500 22px/1 var(--disp);color:#fff}
 #fmap .sw{width:24px;height:9px;flex:none;border-radius:1px}
 #fmap .sw.line{height:5px;box-shadow:0 0 0 1.5px #0b0e13}
 #fmap .sw.dot{width:11px;height:11px;border-radius:50%;margin:0 6px 0 7px}
-#fmap .fm-credit{position:absolute;right:26px;bottom:18px;font:500 10px var(--body);color:#7f8a98;letter-spacing:.03em}
+#fmap .fm-credit{position:absolute;right:26px;bottom:18px;font:500 11px var(--body);color:#a3b1bd}
 #fmap .fm-credit a{color:#9fb0c2;text-decoration:none}
-#fmap .fm-keys{position:absolute;left:50%;top:22px;padding:8px 14px;background:rgba(9,12,17,.78);border:1px solid #252d39;transform:translateX(-50%);font:600 11px var(--body);letter-spacing:.12em;color:#9aa6b4;text-transform:uppercase;white-space:nowrap;text-shadow:0 1px 0 #000}
+#fmap .fm-keys{position:absolute;left:50%;top:22px;padding:12px 18px 9px;background:var(--glass);border:1px solid var(--rim);border-radius:12px;backdrop-filter:var(--frost);-webkit-backdrop-filter:var(--frost);transform:translateX(-50%);font:500 13px var(--body);color:var(--mute);white-space:nowrap}
 #fmap .fm-keys b{color:#fff}
 #fmap .fm-touch{display:none}
-#fmap .fm-load{position:absolute;inset:0;display:grid;place-items:center;font:700 13px var(--body);letter-spacing:.3em;color:#8f9aa8}
-#wpDist{position:absolute;left:226px;bottom:30px;padding:7px 12px 8px;background:rgba(9,12,17,.82);border-left:3px solid ${PAL.wp};font:800 15px var(--body);letter-spacing:.06em;text-shadow:0 1px 0 #000}
-#wpDist small{display:block;font:700 9.5px var(--body);letter-spacing:.3em;color:${PAL.wp};margin-bottom:2px}
+#fmap .fm-load{position:absolute;inset:0;display:grid;place-items:center;font:500 26px var(--disp);color:var(--mute)}
+#wpDist{position:absolute;left:236px;bottom:30px;padding:10px 14px 6px;background:var(--glass-hud);border-radius:12px;box-shadow:inset 0 0 0 1px var(--rim);font:600 24px/1 var(--disp)}
+#wpDist small{display:block;font:600 12px/1.2 var(--body);color:${PAL.wp};margin-bottom:2px}
+/* The centred key hints need about 620px between the place card and Close: wrap them there on narrower windows. */
+@media (max-width:1300px){
+  #fmap .fm-keys{left:360px;right:150px;width:fit-content;margin:auto;transform:none;white-space:normal;text-align:center;line-height:1.7}
+  #fmap .fm-credit{bottom:6px}
+}
+@media (max-width:920px){
+  #fmap .fm-legend{bottom:72px}
+  #fmap .fm-credit{font-size:9px}
+}
 @media (max-width:740px), (max-height:520px){
   #fmap{--ml:calc(10px + var(--safe-left));--mr:calc(10px + var(--safe-right));--mt:calc(10px + var(--safe-top));--mb:calc(10px + var(--safe-bottom))}
   #fmap .fm-head{left:var(--ml);right:calc(82px + var(--mr));top:var(--mt);padding:7px 10px}
@@ -133,13 +144,13 @@ const CSS = `
 `;
 const HTML = `
 <canvas></canvas>
-<div class="fm-load hidden">LOADING MAP…</div>
+<div class="fm-load hidden">Loading map…</div>
 <div class="fm-panel fm-head"><div class="fm-kick">Paused · Map</div><div class="fm-title">PATNA <span>J.P. Ganga Path · Marine Drive</span></div>
   <div class="fm-sub">Near <b class="fm-zone"></b><span class="fm-wp"></span></div><div class="fm-note"></div>
   <div class="fm-touch">Drag to pan · Pinch to zoom · Tap to pin</div></div>
 <button class="fm-close" data-a="close">Close<b>M</b></button>
-<div class="fm-panel fm-compass" title="North"><svg width="40" height="40" viewBox="-20 -20 40 40"><path d="M0-15 6 4 0 0-6 4Z" fill="#ffb04a"/><path d="M0 15 6 4 0 0-6 4Z" fill="#3a4350"/><text y="-4" x="0" font-size="0">N</text></svg></div>
-<div class="fm-tools"><button data-a="me">Centre on me<b>C</b></button><button class="z" data-a="in">+</button><button class="z" data-a="out">−</button><button data-a="repair">Auto repair</button><button data-a="clear" class="fm-clear">Clear waypoint<b>⌫</b></button></div>
+<div class="fm-panel fm-compass" title="North"><svg width="40" height="40" viewBox="-20 -20 40 40"><path d="M0-15 6 4 0 0-6 4Z" fill="#fff"/><path d="M0 15 6 4 0 0-6 4Z" fill="#3a4350"/><text y="-4" x="0" font-size="0">N</text></svg></div>
+<div class="fm-tools"><button data-a="me">Centre on me<b>C</b></button><button class="z" data-a="in" aria-label="Zoom in">+</button><button class="z" data-a="out" aria-label="Zoom out">−</button><button data-a="repair">Auto repair</button><button data-a="clear" class="fm-clear">Clear waypoint<b>⌫</b></button></div>
 <div class="fm-keys"><b>Drag</b> pan · <b>Wheel</b> zoom · <b>Click</b> set waypoint · <b>Right-click</b> clear · <b>Esc</b> resume</div>
 <div class="fm-panel fm-legend">
   <h4>Legend</h4>
@@ -683,14 +694,41 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
     c.strokeStyle = PAL.wp; c.lineWidth = 4; c.stroke();
     c.restore();
   }
-  const garage = world.playerHome?.parking;
+  // The bay at home and the drive-in garages. "Auto repair" leads to the closest one.
+  const garages = [world.playerHome?.parking, ...(world.sprayGarages?.list || [])].filter(Boolean);
+  const garage = garages.length > 0;
+  const nearestGarage = (p) => garages.reduce((a, b) => (Math.hypot(b.x - p.x, b.z - p.z) < Math.hypot(a.x - p.x, a.z - p.z) ? b : a));
+  const inGarage = (car) => garages.some((g) => (g.id ? world.sprayGarages.inside(g, car) : inRepairBay(car, g)));
   $('[data-a="repair"]').hidden = !garage;
   function drawMarkers() {
-    if(garage){
-      const r=toReal(garage.x,garage.z);
-      g.save();g.translate(sx(r.z),sy(r.x));
-      g.fillStyle='#102c34';g.fillRect(-34,-10,68,20);
-      g.fillStyle='#ffbf53';g.font='bold 11px system-ui';g.textAlign='center';g.fillText('REPAIR',0,4);g.restore();
+    const near = Math.abs(sx(1000) - sx(0)) > 90;   // names appear once a kilometre is 90 px wide
+    for (const place of garages) {
+      const r = toReal(place.x, place.z);
+      g.save(); g.translate(sx(r.z), sy(r.x));
+      g.beginPath(); g.arc(0, 0, 9.5, 0, Math.PI * 2); g.fillStyle = 'rgba(12,26,36,.92)'; g.fill();
+      g.lineWidth = 1.6; g.strokeStyle = '#7fd6ff'; g.stroke();
+      // a spray gun
+      g.fillStyle = '#fff'; g.fillRect(-5, -4, 7.5, 3); g.fillRect(-3.6, -1.5, 2.6, 6);
+      ['#ff2f86', '#ffd21f', '#37d65a'].forEach((c, i) => { g.fillStyle = c; g.fillRect(3.6, -5.4 + i * 2.2, 2.6, 1.5); });
+      if (near) {
+        const text = place.name ? place.name + ' garage' : 'Home garage';
+        g.font = '700 11px Hind,system-ui,sans-serif'; g.textAlign = 'center';
+        g.lineWidth = 3.5; g.strokeStyle = '#0b1218'; g.strokeText(text, 0, 23); g.fillStyle = '#d7f1ff'; g.fillText(text, 0, 23);
+      }
+      g.restore();
+    }
+    if (world.tower) {
+      const e = world.tower.entrance, r = toReal(e.x, e.z), x = sx(r.z), y = sy(r.x);
+      g.save(); g.translate(x, y);
+      // a little canopy, then the name once there is room for it
+      g.fillStyle = '#0b0e13'; g.beginPath(); g.arc(0, 0, 11, 0, Math.PI * 2); g.fill();
+      ['#f47b20', '#ffffff', '#12a04a'].forEach((c, i) => { g.fillStyle = c; g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, 8.5, Math.PI + i * Math.PI / 3, Math.PI + (i + 1) * Math.PI / 3); g.fill(); });
+      g.strokeStyle = '#ffffff'; g.lineWidth = 1; g.beginPath(); g.moveTo(-8, 0); g.lineTo(0, 8); g.lineTo(8, 0); g.stroke();
+      if (view.k > 0.12) {
+        g.font = 'bold 11px system-ui'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.lineWidth = 3.5; g.lineJoin = 'round';
+        g.strokeStyle = '#0b0e13'; g.strokeText('Biscomaun · Parachute', 16, 0); g.fillStyle = '#ffd7a8'; g.fillText('Biscomaun · Parachute', 16, 0);
+      }
+      g.restore();
     }
     const p = player(), px = sx(p.z), py = sy(p.x);
     if (M.waypoint) {
@@ -709,8 +747,8 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
       g.beginPath(); g.arc(x, y, 5, Math.PI / 2, Math.PI * 1.5); g.fillStyle = PAL.police[flash]; g.fill();
       g.beginPath(); g.arc(x, y, 5, -Math.PI / 2, Math.PI / 2); g.fillStyle = PAL.police[1 - flash]; g.fill();
     }
-    g.beginPath(); g.arc(px, py, 17, 0, Math.PI * 2); g.fillStyle = 'rgba(255,176,74,.16)'; g.fill();
-    g.lineWidth = 1.5; g.strokeStyle = 'rgba(255,176,74,.7)'; g.stroke();
+    g.beginPath(); g.arc(px, py, 17, 0, Math.PI * 2); g.fillStyle = 'rgba(127,214,255,.18)'; g.fill();
+    g.lineWidth = 1.5; g.strokeStyle = 'rgba(127,214,255,.8)'; g.stroke();
     arrow(g, px, py, Math.PI / 2 - p.yaw, 1.1);
   }
   function drawScale() {
@@ -754,9 +792,9 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
     if (!M.waypoint || (!real && !D)) { wpEl.classList.add('hidden'); root.querySelector('.fm-wp').textContent = ''; return; }
     const p = player(), d = Math.hypot(M.waypoint.x - p.x, M.waypoint.z - p.z);
     const repair = M.waypoint.repair;
-    const arrived = repair ? inRepairBay(getFocus(), garage) : d < 25;
+    const arrived = repair ? inGarage(getFocus()) : d < 25;
     if (!M.waypoint.mission && arrived && !M.open) {
-      hud.toast?.(repair ? 'PS Auto Repair · Stop in the bay for service' : 'Waypoint reached');
+      hud.toast?.(repair ? 'Garage' : 'Waypoint reached');
       clearWaypoint();
       return;
     }
@@ -823,7 +861,7 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
     const a = e.target.closest('button')?.dataset.a; if (!a) return;
     if (a === 'repair' && garage && D) {
       if(M.waypoint?.mission){hud.toast('Finish the active objective first');return;}
-      const p=toReal(garage.x,garage.z);
+      const place=nearestGarage(getFocus()), p=toReal(place.x,place.z);
       setWaypoint(p.x, p.z, false, true); close();return;
     }
     if (a === 'close') close(); else if (a === 'me') centreOnMe(); else if (a === 'in') zoomAt(1.6); else if (a === 'out') zoomAt(1 / 1.6); else if (a === 'clear') clearWaypoint();
@@ -851,6 +889,8 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
   }
   M.toggle = () => (M.open ? close() : open());
   M.openMap = open; M.close = close;
+  root.setAttribute('role', 'dialog'); root.setAttribute('aria-label', 'City map');
+  trapFocus(root, () => M.open);
 
   // Called from the game step. Returns true while the map is open (the sim is paused).
   M.step = (once, keys) => {

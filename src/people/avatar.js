@@ -1,6 +1,7 @@
 import { animatePortrait } from '../pedestrians/portraits.js';
 import { NEAR_SCAN, FAR_SCAN } from '../pedestrians/scan-review.js';
 import { ScanContacts } from '../pedestrians/scan-contacts.js';
+import { clothOf } from '../pedestrians/clothes.js';
 import * as THREE from 'three';
 import * as SkeletonUtils from '../../lib/addons/SkeletonUtils.js';
 
@@ -15,6 +16,12 @@ const Y = new THREE.Vector3(0, 1, 0);
 const relaxedFinger = new THREE.Quaternion();
 const _emA = new THREE.Vector3(), _emB = new THREE.Vector3();
 const _emC = new THREE.Vector3(), _emD = new THREE.Vector3();
+// Hand directions as [out from the body, up, ahead].
+const HAND = {
+  up: [.05, 1, .06], down: [0, -1, .1], ahead: [0, .08, 1], aheadDown: [0, -.75, .7], aheadOut: [.55, .05, .8], back: [0, .1, -1],
+  upAhead: [-.1, .75, .65], acrossUp: [-.65, .7, .2], inward: [-1, 0, .1], out: [.75, 0, .6], backIn: [-.55, .3, -.75], capIn: [-.8, -.6, 0],
+};
+const ON_THE_MOVE = new Set(['raise', 'arms', 'cover', 'scold', 'wave', 'point', 'beckon', 'waveon', 'halt', 'pull']);
 const phoneGeo = new THREE.BoxGeometry(.068,.119,.012);
 const phoneMat = new THREE.MeshStandardMaterial({ color:0x262936,roughness:.43,metalness:.2 });
 const cupGeo = new THREE.CylinderGeometry(.033,.024,.071,12,1,true).translate(0,.027,0);
@@ -103,6 +110,26 @@ function soleOf(tpl) {
   return result;
 }
 
+// The clips carry their soles a few cm under the root. plantFeet lifts a posed avatar onto them; the baked tiers
+// (people-far.js, people-cards.js) raise the whole clip by this much, or a person would sink as they walk away.
+const STANDS = /^(idle2?|talkI?|phoneI?|fold|eat|agree|yes|no|headShake)$/;
+export function soleLift(tpl, key, root, mixer) {
+  const clip = tpl.clips[key], gait = tpl.gaits?.[key], soles = clip && (gait || STANDS.test(key)) && soleOf(tpl);
+  if (!soles) return 0;
+  const lifts = (tpl.soleLift ||= {});
+  if (lifts[key] === undefined) {
+    const bones = getBones(root), v = new THREE.Vector3(), n = gait ? 8 : 2; let low = Infinity;
+    root.position.y = 0; mixer.stopAllAction();
+    const action = mixer.clipAction(clip).reset().play();
+    for (let i = 0; i < n; i++) {
+      action.time = i / n * clip.duration; mixer.update(0); root.updateMatrixWorld(true);
+      for (const [name, p] of soles.flat()) if (bones[name]) low = Math.min(low, v.copy(p).applyMatrix4(bones[name].matrixWorld).y);
+    }
+    lifts[key] = low === Infinity ? 0 : THREE.MathUtils.clamp(-low, 0, .06);
+  }
+  return lifts[key];
+}
+
 // SkeletonUtils.clone gives every skinned mesh of a person its own copy of the same skeleton: body and
 // hair then each compute and upload the same bone matrices every frame. Meshes bound to the same bones with
 // the same inverses share one skeleton (the renderer updates a skeleton once per frame).
@@ -155,6 +182,7 @@ export class Avatar {
     shareSkeleton(this.meshes);
     this.wardrobe = this.meshes.find((mesh) => mesh.material.name === 'NPC_Wardrobe');
     this.wardrobeBase = this.wardrobe?.material;
+    if (tpl.pedestrian) this.outfit = this.meshes.map((mesh) => ({ mesh, base: mesh.material, cloth: clothOf(tpl, mesh.material.name) })).filter((part) => part.cloth || part.mesh === this.wardrobe);
     if (tpl.scan) {
       this.scanNear = this.root.getObjectByName(NEAR_SCAN);
       this.scanFar = this.root.getObjectByName(FAR_SCAN);
@@ -461,6 +489,19 @@ export class Avatar {
     }
   }
 
+  // A gesture may be called off or replaced at any moment. The hands come down from where they are first.
+  easeGesture(asked, dt) {
+    const g = this.hands ||= { kind: null, t: 0, w: 0 };
+    let goal = 0;
+    g.t += dt;
+    if (asked?.kind && (g.w < .02 || g.kind === asked.kind)) {
+      if (g.w < .02 || g.kind !== asked.kind) { g.kind = asked.kind; g.t = asked.elapsed; }
+      goal = THREE.MathUtils.smoothstep(Math.min(asked.elapsed, asked.duration - asked.elapsed), 0, .38);
+    }
+    g.w = Math.max(g.w - dt * 5, Math.min(g.w + dt * 6, goal));
+    if (g.w > 0) this.applyEmote(g.kind, g.t, g.w); else g.kind = null;
+  }
+
   applyEmote(kind, t, w) {
     if (!kind || w <= 0.01) return;
     const yaw = this.root.rotation.y, s = this.root.scale.x;
@@ -557,6 +598,64 @@ export class Avatar {
       reach(b[side + 'Arm'], b[side + 'ForeArm'], b[side + 'Hand'], _emB, p, w * 0.95);
 
       if (b.Spine) rotWorld(b.Spine, fwd, sg * 0.025 * w, false);
+    } else this.streetGesture(kind, t, w, fwd, lat);
+  }
+
+  // One arm by its hand: place from the shoulder (out from the body, up, ahead), where the fingers point and
+  // which way the palm looks, all in the person's own frame.
+  armTo(side, w, fwd, lat, out, up, ahead, fingers, palm, grip = 'open', from = side + 'Arm') {
+    const b = this.bones, sg = side === 'Left' ? 1 : -1, s = this.root.scale.x, hand = b[side + 'Hand'];
+    if (!b[side + 'Arm'] || !b[from] || !hand) return;
+    b[from].getWorldPosition(_emB).addScaledVector(lat, sg * out * s).addScaledVector(fwd, ahead * s);
+    _emB.y += up * s;
+    pole.copy(lat).multiplyScalar(sg * .62).addScaledVector(fwd, -.16).setY(-.7);
+    reach(b[side + 'Arm'], b[side + 'ForeArm'], hand, _emB, pole, w);
+    poseHand(b, side, grip === 'point' ? 'fist' : grip, w);
+    if (grip === 'point') for (let i = 1; i <= 3; i++) b[side + 'HandIndex' + i]?.quaternion.slerp(relaxedFinger, w);
+    if (!b[side + 'HandMiddle1'] || !b[side + 'HandIndex1'] || !b[side + 'HandPinky1']) return;
+    const along = upper.copy(lat).multiplyScalar(sg * fingers[0]).addScaledVector(fwd, fingers[2]);
+    along.y = fingers[1]; along.normalize();
+    const face = lower.copy(lat).multiplyScalar(sg * palm[0]).addScaledVector(fwd, palm[2]);
+    face.y = palm[1];
+    if (side === 'Right') face.cross(along); else face.crossVectors(along, face);
+    orientHand(hand, b[side + 'HandMiddle1'], b[side + 'HandIndex1'], b[side + 'HandPinky1'], along, face.normalize(), w);
+  }
+
+  // What people do with their hands when something happens in the street.
+  streetGesture(kind, t, w, fwd, lat) {
+    const beat = Math.sin(t * 9.4 + this.seed * 6), slow = Math.sin(t * 3.1 + this.seed * 6);
+    switch (kind) {
+      case 'raise':   // crossing: a flat hand up at the drivers
+        return this.armTo('Right', w, fwd, lat, .17, .33 + .015 * slow, .22, HAND.up, HAND.out);
+      case 'pull':   // a trolley case behind
+        return this.armTo('Left', w, fwd, lat, .07, -.50 + .008 * slow, -.17, HAND.down, HAND.back, 'fist');
+      case 'halt':
+        return this.armTo('Right', w, fwd, lat, .02, .10, .47, HAND.up, HAND.ahead);
+      case 'waveon':
+        return this.armTo('Left', w, fwd, lat, .30 - .13 * beat, .06 + .05 * beat, .30, HAND.acrossUp, HAND.back);
+      case 'beckon':
+        return this.armTo('Right', w, fwd, lat, .06, .10 + .02 * beat, .42, beat > 0 ? HAND.ahead : HAND.aheadDown, HAND.down);
+      case 'point':
+        return this.armTo('Right', w, fwd, lat, .02, .03 + .015 * slow, .50, HAND.ahead, HAND.down, 'point');
+      case 'scold':
+        if (this.bones.Spine1) rotWorld(this.bones.Spine1, lat, .06 * w, true);
+        return this.armTo('Right', w, fwd, lat, .05, .06 + .05 * beat, .36 + .04 * beat, HAND.upAhead, HAND.inward, 'point');
+      case 'what':
+        this.armTo('Left', w, fwd, lat, .17, -.17 + .03 * slow, .27, HAND.aheadOut, HAND.up);
+        return this.armTo('Right', w, fwd, lat, .17, -.17 + .03 * slow, .27, HAND.aheadOut, HAND.up);
+      case 'easy':
+        this.armTo('Left', w, fwd, lat, .05, -.03 + .012 * beat, .34, HAND.up, HAND.ahead);
+        return this.armTo('Right', w, fwd, lat, .05, -.03 - .012 * beat, .34, HAND.up, HAND.ahead);
+      case 'arms':
+        this.armTo('Left', w, fwd, lat, .16, .34 + .05 * beat, .14, HAND.up, HAND.ahead);
+        return this.armTo('Right', w, fwd, lat, .16, .34 - .05 * beat, .14, HAND.up, HAND.ahead);
+      case 'head':
+      case 'cover': {
+        const down = kind === 'cover', ahead = down ? .05 : .04, high = down ? .10 : .17;
+        if (down && this.bones.Head) rotWorld(this.bones.Head, lat, .5 * w, true);
+        this.armTo('Left', w, fwd, lat, .085, high, ahead, HAND.backIn, HAND.capIn, 'open', 'Head');
+        return this.armTo('Right', w, fwd, lat, .085, high, ahead, HAND.backIn, HAND.capIn, 'open', 'Head');
+      }
     }
   }
 
@@ -626,7 +725,7 @@ export class Avatar {
       if (action.enabled) action.paused = true;
     }
     // the UAL one-shots snap back to their first pose on the very last key
-    a.time = Math.min(t, c.duration * 0.97);
+    a.time = Math.min(t, c.duration - 0.034);   // the last frame leads back to the first
     if (this.hipSet) { this.bones.Hips.position.copy(this.hipFrom); this.hipSet = false; }
     this.mixer.update(0);
     if (this.clipPose) for (const [bone, pose] of this.clipPose) pose.copy(bone.quaternion);
@@ -634,7 +733,7 @@ export class Avatar {
     for (const f of this.feet) { f.weight = 0; f.planted = false; f.ok = false; }
   }
 
-  streetAction(kind, time) {
+  streetAction(kind, time, held = 1) {
     const hand = this.bones.RightHand;
     if (!hand) return;
     if (this.tpl.pedestrian && (kind === 'phone' || kind === 'phoneI' || kind === 'pace')) {
@@ -643,14 +742,14 @@ export class Avatar {
       return;
     }
     if (this.callPhone) this.callPhone.visible = false;
-    const selfie = kind === 'selfie', serving = kind === 'serve';
-    if (this.heldProp) this.heldProp.visible = selfie || serving;
-    if (!selfie && !serving) return;
+    const film = kind === 'film', selfie = kind === 'selfie' || film, serving = kind === 'serve', eating = kind === 'eat';
+    if (this.heldProp) this.heldProp.visible = selfie || serving || eating;
+    if (!selfie && !serving && !eating) return;
     if (!this.heldProp) {
       this.heldProp = new THREE.Mesh(phoneGeo,phoneMat);
       hand.add(this.heldProp);
     }
-    poseHand(this.bones, 'Right', selfie ? 'phone' : 'cup');
+    poseHand(this.bones, 'Right', selfie ? 'phone' : 'cup', film || eating ? held : 1);
     this.heldProp.position.set(0, .061, selfie ? .027 : .048);
     this.heldProp.geometry = selfie ? phoneGeo : cupGeo;
     this.heldProp.material = selfie ? phoneMat : cupMat;
@@ -662,6 +761,21 @@ export class Avatar {
       selfie ? .46 + .04*Math.sin(time*2.3) : .38 + .075*Math.sin(time*2.8));
     target.multiplyScalar(this.root.scale.x).applyAxisAngle(Y,this.root.rotation.y).add(current);
     pole.set(-.42,-.91,-.11).applyAxisAngle(Y,this.root.rotation.y);
+    if (eating) {
+      // a cup of tea at the chest, and a sip now and then
+      const yaw = this.root.rotation.y, beat = (time + this.seed * 3) % 5.2, up = THREE.MathUtils.smoothstep(beat, 3, 3.7) * (1 - THREE.MathUtils.smoothstep(beat, 4.4, 5.1));
+      const mix = (a, c) => a + (c - a) * up;
+      this.armTo('Right', held, _emC.set(Math.sin(yaw), 0, Math.cos(yaw)), _emD.set(Math.cos(yaw), 0, -Math.sin(yaw)),
+        mix(-.03, -.1), mix(-.27, .07), mix(.27, .2), [-.75, mix(.1, .45), .6], [-.5, 0, -.8], 'cup');
+      return;
+    }
+    if (film) {
+      // held up in front of the face, a little to the side, moving as they follow what happens
+      const yaw = this.root.rotation.y;
+      this.armTo('Right', held, _emC.set(Math.sin(yaw), 0, Math.cos(yaw)), _emD.set(Math.cos(yaw), 0, -Math.sin(yaw)),
+        -.09 + .02 * Math.sin(time * .9 + this.seed * 5), .19 + .012 * Math.sin(time * 1.7), .37, HAND.up, HAND.back, 'phone');
+      return;
+    }
     reach(arm,hinge,hand,target,pole);
   }
 
@@ -1033,7 +1147,13 @@ export class Avatar {
         if (tension) poseHand(this.bones, side, 'fist', tension);
       }
     }
-    this.streetAction(speed < .25 && !fighting && !this.pt && !landing && flinch < .02 ? act : null, this.mixer.time);
+    let doing = speed < .25 && !fighting && !this.pt && !landing && flinch < .02 ? act : null;
+    // the phone held up and the cup come up to their place, and go down again before the hand is free
+    const holds = doing === 'film' || doing === 'eat', swap = this.heldW > 0 && holds && doing !== this.heldAct;
+    if (holds && !swap) this.heldAct = doing;
+    this.heldW = THREE.MathUtils.clamp((this.heldW || 0) + (holds && !swap ? dt : -dt) * 3.4, 0, 1);
+    if (this.heldW > 0 && (!holds || swap) && (!doing || !/^(phone|phoneI|pace|serve|selfie)$/.test(doing))) doing = this.heldAct;
+    this.streetAction(doing, this.mixer.time, THREE.MathUtils.smoothstep(this.heldW, 0, 1));
     if (this.tpl.checkpoint || this.tpl.portrait) {
       const phase = motion.facePhase ?? this.seed;
       const t = this.gt + phase * 9;
@@ -1078,11 +1198,7 @@ export class Avatar {
     }
     this.yaw0 = this.root.rotation.y;
     this.bodyMotion(stance, flinch);
-    if (motion.gesture && !stance && !flinch && speed < .095) {
-      const { kind, elapsed, duration } = motion.gesture;
-      const w = THREE.MathUtils.smoothstep(Math.min(elapsed, duration - elapsed), 0, .38);
-      this.applyEmote(kind, elapsed, w);
-    }
+    this.easeGesture(!stance && !flinch && (speed < .095 || ON_THE_MOVE.has(motion.gesture?.kind)) ? motion.gesture : null, dt);
     // World-space limb queries update their own branches. The renderer updates the full rig.
     if (stance > 0.01) this.fightFeet(dt, stance);
     else {

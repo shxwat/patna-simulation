@@ -9,6 +9,7 @@ registerHooks({ resolve: (id, ctx, next) => (id === 'three' ? { url, shortCircui
 const { dynamicsFor, driverControls } = await import('../src/vehicles/vehicle-dynamics.js');
 const { advanceRigid } = await import('../src/vehicles/rigid-body.js');
 const { TYPES } = await import('../src/vehicles/vehicles.js');
+const { specFor } = await import('../src/vehicles/vehicle-specs.js');
 const { resolveVehicles, resolveStatic, kinetic, massOf, shellWidth } = await import('../src/vehicles/vehicle-contact.js');
 const { PhysicsEvents } = await import('../src/physics/events.js');
 const flat = { heightAt: () => 0 },
@@ -28,7 +29,7 @@ function car(variant) {
   for (let i = 0; i < 90; i++) advanceRigid(c, flat, dt, ctl);
   return c;
 }
-const free = (c) => driverControls(TYPES[c.type], c.dyn.mass, { throttle: 0, pedal: 0, steer: 0, brake: 0, hand: false, forward: 0, lateral: 0, vmax: 30, driven: true, aquaK: 1 });
+const free = (c) => driverControls(TYPES[c.type], c.dyn.mass, { throttle: 0, pedal: 0, steer: 0, brake: 0, hand: false, forward: 0, lateral: 0, spec: specFor(c.type, c.variant), driven: true, aquaK: 1 });
 function spinUp(c, wx, wy, wz) {
   const b = c.rigid;
   b.omega.set(wx, wy, wz);

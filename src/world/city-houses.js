@@ -395,7 +395,7 @@ export function houseMaterials(ground, { low = false } = {}) {
   facadePatch(wallMat, 'wall', { ground, storey: FH, plinth: PLINTH, surf: atlas.surf, low });
   patchWalls(wallMat, ground);
   const detailMat = facadePatch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), 'detail', { ground, storey: FH, plinth: PLINTH, low });
-  const grillMat = new THREE.MeshStandardMaterial({ map: grillTexture(), alphaTest: 0.45, alphaToCoverage: true, side: THREE.DoubleSide, color: 0x1f2422, roughness: 0.5, metalness: 0.45 });
+  const grillMat = new THREE.MeshStandardMaterial({ map: grillTexture(), alphaTest: 0.06, transparent: true, depthWrite: false, side: THREE.DoubleSide, color: 0x4b4a43, roughness: 0.6, metalness: 0.3 });   // blended: cut out, the thin bars broke into black dashes a street away
   const night = (n) => { wallMat.emissiveIntensity = n * 0.55; wallMat.userData.uRoomDay.value = 1 - n; };
   return { wallMat, detailMat, grillMat, night, atlas };
 }

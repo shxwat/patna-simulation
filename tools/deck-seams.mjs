@@ -1,6 +1,8 @@
 // Render a sliding 36 cm strip straddling the asphalt/barrier seam.
 // A short far plane prevents the ground or the second deck masking holes.
 import {launch,openPage} from './headless.mjs';
+// Straight down between two barrier blocks a stray pixel or two shows; a real seam opens hundreds of the 4,608.
+const HAIR=4;
 const {browser,context}=await launch({width:960,height:540});
 try {
   const {page,errors}=await openPage(context,'?capture&loc=marine-drive&at=rajpath-upper&mode=custom&time=day&q=high');
@@ -12,6 +14,12 @@ try {
     scene.background=new THREE.Color(0);
     for(const mesh of w.bridges.meshes) if(mesh.isMesh && !mesh.isInstancedMesh){
       const copy=new THREE.Mesh(mesh.geometry,m);
+      copy.matrix.copy(mesh.matrixWorld);copy.matrixAutoUpdate=false;
+      scene.add(copy);
+    } else if (mesh.isInstancedMesh && /barrier/i.test(mesh.name)) {
+      // the crash barrier stands on the seam and is half of the strip under test
+      const copy=new THREE.InstancedMesh(mesh.geometry,m,mesh.count);
+      copy.instanceMatrix=mesh.instanceMatrix;copy.frustumCulled=false;
       copy.matrix.copy(mesh.matrixWorld);copy.matrixAutoUpdate=false;
       scene.add(copy);
     }
@@ -68,6 +76,6 @@ try {
     return rows;
   },process.argv.includes('--all'));
   console.log({decks:rows.length,frames:rows.reduce((a,b)=>a+b.frames,0),gaps:rows.reduce((a,b)=>a+b.gaps,0),
-    failures:rows.filter(r=>r.gaps)},errors);
-  if(errors.length || !rows.some(d=>d.tier===2) || rows.some(d=>d.gaps))process.exitCode=1;
+    failures:rows.filter(r=>r.worst>HAIR)},errors);
+  if(errors.length || !rows.some(d=>d.tier===2) || rows.some(d=>d.worst>HAIR))process.exitCode=1;
 }finally{await browser.close()}

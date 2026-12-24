@@ -10,8 +10,8 @@ import { createLive, sampleHourly } from './live.js';
 
 // Linear lighting and exposure settings shared by the weather-driven render rig.
 export const PATNA_LIGHTING = Object.freeze({
-  skyFill: 0xbac5ce,
-  groundBounce: 0x7a6b59,
+  skyFill: 0xd8ccb9,
+  groundBounce: 0x8c7860,
   dayExposure: 0.96,
   duskExposure: 1.05,
   nightExposure: 1.02,
@@ -169,7 +169,7 @@ export function createEnvCore(opts = {}) {
   function sunsetHour() { const t = sunTimes(Date.now()); return istParts(t.sunset - 12 * 60000).hour; }
   const afternoonHour = () => sunsetHour() - 2.3;
   function applyPreset(name) {
-    if (name === 'monsoon') Object.assign(custom, { rain: .72, fog: 0, cloud: .95, wind: 6, temp: 27 });
+    if (name === 'monsoon' || name === 'rain') Object.assign(custom, { rain: .72, fog: 0, cloud: .95, wind: 6, temp: 27 });
     else if (name === 'storm') Object.assign(custom, { rain: 1, fog: 0, cloud: 1, wind: 11, temp: 26 });
     else if (name === 'fog') Object.assign(custom, { rain: 0, fog: .85, cloud: .5, wind: .8, temp: 12 });
     else Object.assign(custom, { rain: 0, fog: 0, cloud: .12, wind: 2.2, temp: 29 });

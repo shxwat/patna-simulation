@@ -7,7 +7,7 @@ import { launch, openPage } from './headless.mjs';
 
 const { browser, context } = await launch({ width: 640, height: 360 });
 const { page, errors } = await openPage(context, 'index.html?capture&q=low&live=0&time=day&traffic=0&s=6000');
-await page.waitForFunction('window.__step', { timeout: 180000 });
+await page.waitForFunction('window.__step', null, { timeout: 180000 });
 const result = await page.evaluate(() => {
   const g = window.__game, out = {}, eb = g.world.cws[0];
   const spread = (values) => { const mean = values.reduce((a, b) => a + b, 0) / values.length; return +Math.sqrt(values.reduce((a, b) => a + (b - mean) ** 2, 0) / values.length).toFixed(3); };

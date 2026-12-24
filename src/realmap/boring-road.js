@@ -5,23 +5,28 @@
 import * as THREE from 'three';
 import { gltfLoader } from '../core/asset-cache.js';
 import { STREET_WIDTHS, FOOTPATH } from './network.js';
+import { SpatialGrid } from './city.js';
 import { BORING_PLOTS } from './boring-road-plots.js';
+import { renameKitSigns } from './sign-art.js';
+import { boringChauraha } from './boring-chauraha.js';
 
 const URL_GLB = new URL('../../assets/models/boring-road/boring-road.glb', import.meta.url).href;
 const ROAD = /^boring road$/i;
+// Other bazaar streets carry the same kind of flex boards, limited to the ordinary (invented) shops.
+const BAZAAR = /^(fraser|dak ?bung|east |west |boring|bailey|ashok|kankarbagh|exhibition|rajendra|station road|nala road|bhootnath|buddha)/i;
 const VSIGNS = ['vsign_a', 'vsign_b', 'vsign_c', 'vsign_d', 'vsign_e'];
 const UNIPOLES = ['unipole_khan', 'unipole_pw', 'unipole_cc', 'unipole_planet', 'unipole_realty', 'unipole_hospital', 'unipole_mobile', 'unipole_jewel'];
 // emissive response at night: backlit flex and lit rooms; daytime stays unlit so the paint reads as printed
 const GLOW = { sign_lit: [0, 1.5, 0xffffff], window_lit: [0, .85, 0xffd9a0], lamp: [.1, 2.2, 0xffe2a8] };
 
-function corridor(streets) {
+function corridor(streets, name = ROAD) {
   const segs = [];
   for (const s of streets || []) {
-    if (!ROAD.test(s.name || '') || s.br) continue;
+    if (!name.test(s.name || '') || s.br || (name !== ROAD && (s.cls > 2 || /flyover|underpass/i.test(s.name)))) continue;
     const cls = Math.min(s.cls ?? 1, STREET_WIDTHS.length - 1);
     for (let i = 1; i < s.pts.length; i++) {
       const [ax, az] = s.pts[i - 1], [bx, bz] = s.pts[i], len = Math.hypot(bx - ax, bz - az);
-      if (len > .5) segs.push({ ax, az, bx, bz, len, tx: (bx - ax) / len, tz: (bz - az) / len, cls });
+      if (len > .5) segs.push({ ax, az, bx, bz, len, tx: (bx - ax) / len, tz: (bz - az) / len, cls, own: ROAD.test(s.name) });
     }
   }
   return segs;
@@ -65,6 +70,7 @@ function crossDistance(crossings, x, z) {
 export function boringRoad(scene, W, terrain, { low = false } = {}) {
   const segs = corridor(W.streets);
   if (!segs.length) return 0;
+  boringChauraha(scene, W, terrain, { low });
   const crossings = crossingSegments(W.streets, segs);
   const groundAt = (x, z) => terrain.at(x, z);
   const nearPlot = (x, z, pad) => BORING_PLOTS.some(P => Math.hypot(x - P.x, z - P.z) < Math.max(P.w, P.d) / 2 + pad);
@@ -138,11 +144,13 @@ export function boringRoad(scene, W, terrain, { low = false } = {}) {
   }
 
   lohiaPathChakra(W, kit, solid);
-  const frontage = frontageBoards(scene, W, terrain, segs, W.nightSet);
+  const frontage = frontageBoards(scene, W, terrain, corridor(W.streets, BAZAAR), W.nightSet);
 
   gltfLoader.loadAsync(URL_GLB).then(({ scene: root }) => {
     for (const args of solids) W.addOBB(...args);
     const glowing = new Set();
+    let signs = null;
+    root.traverse(o => { if (o.isMesh && o.material.name === 'sign_lit') o.material.map = signs ||= renameKitSigns(o.material.map, root.userData.signRects || {}); });
     root.traverse(o => {
       if (!o.isMesh) return;
       const m = o.material, g = GLOW[m.name];
@@ -256,35 +264,37 @@ function lohiaPathChakra(W, kit, solid) {
 }
 
 // --------------------------------------------------------------------------------------------------------------
-// Shop boards on the buildings that front Boring Road. Streamed tiles hand over their footprints; every bay of a
-// frontage gets its own flex board (a different real or ordinary shop), and some taller blocks a coaching banner
-// across their first floors. One InstancedMesh per tile: a per-instance atlas rect picks each board's artwork.
+// Coaching banners across the first floors of the taller blocks that front the bazaar streets (the shop boards below
+// them belong to the near house tiles, shop-front.js). Streamed tiles hand over their footprints. One InstancedMesh per tile: a per-instance atlas rect picks each board's artwork.
 const PLINTH = .45, FH = 3.1;
-const SHOPS = ['s_burger', 's_dominos', 's_chunilal', 's_vimal', 's_sevika', 's_jyoti', 's_kokomojo', 's_underground', 's_quality',
-  's_hdfc', 's_union', 's_mobile', 's_medical', 's_tailor', 's_stationery', 's_pw', 's_khan', 's_cc', 's_planet', 's_eduteria'];
 const BANNERS = ['h_khan', 'h_pw', 'h_cc', 'h_planet', 'h_mobile', 'h_jewel', 'h_hospital'];
+// The upper floors of Boring Road and its chauraha are let to coaching rooms, clinics and tailors, each with its own flex.
+const TENANTS = ['s_stationery', 's_pw', 's_medical', 's_khan', 's_tailor', 's_cc', 's_mobile', 's_planet', 's_eduteria', 's_union', 's_vimal', 's_hdfc', 's_jyoti', 's_sevika', 's_quality', 's_underground'];
+const nearChauraha = (x, z) => Math.hypot(x + 828, z + 2121) < 150;
+const COMMON_BANNERS = ['h_mobile', 'h_jewel', 'h_hospital'];
 const hash = (x, z) => { const h = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return h - Math.floor(h); };
 
 function frontageBoards(scene, W, terrain, segs, nightSet) {
   let source = null, rects = null, faceMat = null, frameMat = null, faceGeo = null, frameGeo = null;
   const pending = new Map();
+  const grid = new SpatialGrid(60), found = new Set();
+  for (const sg of segs) grid.addBox(Math.min(sg.ax, sg.bx) - 30, Math.min(sg.az, sg.bz) - 30, Math.max(sg.ax, sg.bx) + 30, Math.max(sg.az, sg.bz) + 30, sg);
   const near = (x, z) => {
     let best = null, bd = Infinity;
-    for (const sg of segs) {
+    found.clear();
+    for (const sg of grid.around(x, z, 0, found)) {
       const t = Math.max(0, Math.min(sg.len, (x - sg.ax) * sg.tx + (z - sg.az) * sg.tz));
       const px = sg.ax + sg.tx * t, pz = sg.az + sg.tz * t, d = Math.hypot(x - px, z - pz);
       if (d < bd) { bd = d; best = { sg, d, px, pz }; }
     }
     return best;
   };
-  const minX = Math.min(...segs.flatMap(s => [s.ax, s.bx])) - 60, maxX = Math.max(...segs.flatMap(s => [s.ax, s.bx])) + 60;
-  const minZ = Math.min(...segs.flatMap(s => [s.az, s.bz])) - 60, maxZ = Math.max(...segs.flatMap(s => [s.az, s.bz])) + 60;
 
   function build(tile, records) {
-    const boards = [];   // [x, y, z, yaw, w, h, rect]
+    const boards = [], arms = [];   // [x, y, z, yaw, w, h, rect]
     for (const b of records || []) {
       const p = b.pts;
-      if (!p?.length || p[0][0] < minX || p[0][0] > maxX || p[0][1] < minZ || p[0][1] > maxZ) continue;
+      if (!p?.length || !near(p[0][0], p[0][1])) continue;
       const floors = b.spec?.floors ?? Math.max(1, Math.round(((b.h || 4) - PLINTH) / FH));
       if (BORING_PLOTS.some(P => P.clear && Math.hypot(p[0][0] - P.x, p[0][1] - P.z) < P.clear + 6)) continue;
       for (let i = 0; i < p.length; i++) {
@@ -292,38 +302,62 @@ function frontageBoards(scene, W, terrain, segs, nightSet) {
         if (L < 3.4) continue;
         const ex = (bx - ax) / L, ez = (bz - az) / L, mx = (ax + bx) / 2, mz = (az + bz) / 2;
         const r = near(mx, mz);
-        if (!r || Math.abs(ex * r.sg.tx + ez * r.sg.tz) < .93) continue;   // parallel to the road
-        const reach = STREET_WIDTHS[r.sg.cls] / 2 + FOOTPATH[r.sg.cls] + 4.5;
+        if (!r) continue;
+        const busy = r.sg.own || nearChauraha(mx, mz);
+        if (Math.abs(ex * r.sg.tx + ez * r.sg.tz) < (busy ? .86 : .93)) continue;   // parallel to the road
+        const reach = STREET_WIDTHS[r.sg.cls] / 2 + FOOTPATH[r.sg.cls] + (busy ? 11 : 4.5);
         if (r.d > reach) continue;
         let nx = -ez, nz = ex;   // outward normal: toward the road
         if (nx * (r.px - mx) + nz * (r.pz - mz) < 0) { nx = -nx; nz = -nz; }
         const yaw = Math.atan2(nx, nz), ground = terrain.at(mx, mz);
-        const bays = Math.floor(L / 3.2);
-        for (let k = 0; k < bays; k++) {
-          const t = (k + .5) / bays - .5, x = mx + ex * L * t + nx * .14, z = mz + ez * L * t + nz * .14;
-          const id = SHOPS[Math.floor(hash(x, z) * SHOPS.length)];
-          boards.push([x, ground + PLINTH + 2.75, z, yaw, L / bays - .25, .95, rects[id]]);
+        const out = 1.14;
+        // Hung clear of the window shades, coolers and balconies on steel arms back to the wall.
+        const hang = (u, y, w, h, id, rows) => {
+          const x = mx + ex * u, z = mz + ez * u;
+          boards.push([x + nx * out, y, z + nz * out, yaw, w, h, rects[id]]);
+          for (const a of rows ? [-.42, 0, .42] : [-.4, .4]) for (const v of rows ? [-.2, .2] : [0])
+            arms.push([x + ex * w * a + nx * out / 2, y + w * v, z + ez * w * a + nz * out / 2, yaw + Math.PI / 2, out, .07]);
+        };
+        let banner = 0;
+        if (floors >= 3 && L >= 7 && hash(mx, mz) < (busy ? .6 : .35)) {
+          banner = Math.min(L * .8, 9);
+          const banners = r.sg.own ? BANNERS : COMMON_BANNERS;
+          hang(0, ground + PLINTH + FH + banner / 4 + .4, banner, banner / 2, banners[Math.floor(hash(mz, mx) * banners.length)], true);
         }
-        if (floors >= 3 && L >= 7 && hash(mx, mz) < .35) {
-          const w = Math.min(L * .8, 9), id = BANNERS[Math.floor(hash(mz, mx) * BANNERS.length)];
-          boards.push([mx + nx * .18, ground + PLINTH + FH + w / 4 + .4, mz + nz * .18, yaw, w, w / 2, rects[id]]);
+        if (busy && L >= 5) for (let f = 1; f < Math.min(floors, 5); f++) {
+          const bays = Math.floor(L / 4.3), y = ground + PLINTH + f * FH + .3;
+          for (let k = 0; k < bays; k++) {
+            const u = (k + .5 - bays / 2) * L / bays, q = hash(mx + k * 3.1, mz + f * 7.7), w = 2.7 + q * 2.4;
+            if (q > .62 - f * .09 || banner && Math.abs(u) < (banner + w) / 2 + .2 && y - .7 < ground + PLINTH + FH + banner / 2 + .5) continue;
+            hang(u, y, w, w / 4, TENANTS[Math.floor(hash(mz + k * 5.3, mx + f * 2.9) * TENANTS.length)], false);
+          }
         }
       }
     }
-    if (!boards.length) return;
+    tile.boringBoards = mount(boards, arms);
+  }
+  // [x, y, z, yaw, w, h, rect] boards and their steel arms as two draws
+  function mount(boards, arms) {
+    if (!boards.length) return null;
     const face = new THREE.InstancedMesh(faceGeo, faceMat, boards.length);
-    const frame = new THREE.InstancedMesh(frameGeo, frameMat, boards.length);
+    const frame = new THREE.InstancedMesh(frameGeo, frameMat, boards.length + arms.length);
     const rect = new Float32Array(boards.length * 4), o = new THREE.Object3D();
     boards.forEach(([x, y, z, yaw, w, h, r], i) => {
       o.position.set(x, y, z); o.rotation.set(0, yaw, 0); o.scale.set(w, h, 1); o.updateMatrix();
-      face.setMatrixAt(i, o.matrix); frame.setMatrixAt(i, o.matrix);
+      frame.setMatrixAt(i, o.matrix);
+      // the printed face and the steel sheet behind it are modelled in one plane: stand the face 3 cm proud of the sheet
+      o.position.x += Math.sin(yaw) * .03; o.position.z += Math.cos(yaw) * .03; o.updateMatrix(); face.setMatrixAt(i, o.matrix);
       rect.set(r || [0, 0, 0, 0], i * 4);
+    });
+    arms.forEach(([x, y, z, yaw, w, h], i) => {
+      o.position.set(x, y, z); o.rotation.set(0, yaw, 0); o.scale.set(w, h, 1); o.updateMatrix();
+      frame.setMatrixAt(boards.length + i, o.matrix);
     });
     face.geometry = faceGeo.clone();   // the rect attribute is per tile; positions/uv stay shared in memory terms
     face.geometry.setAttribute('aRect', new THREE.InstancedBufferAttribute(rect, 4));
     for (const m of [face, frame]) { m.computeBoundingSphere(); m.receiveShadow = true; m.name = 'Boring Road shop boards'; scene.add(m); }
     frame.castShadow = true;
-    tile.boringBoards = [face, frame];
+    return [face, frame];
   }
   function drop(tile) {
     for (const m of tile.boringBoards || []) { m.removeFromParent(); if (m.geometry !== frameGeo) m.geometry.dispose(); m.dispose(); }
@@ -365,6 +399,15 @@ function frontageBoards(scene, W, terrain, segs, nightSet) {
       };
       faceMat.customProgramCacheKey = () => 'boring-road-board';
       nightSet.push(night => { faceMat.emissiveIntensity = 1.5 * night; });
+      // The landmark models have plain party walls: each carries a painted hoarding, as such walls do.
+      const walls = [];
+      BORING_PLOTS.filter((P) => P.clear).forEach((P, i) => {
+        for (const side of [-1, 1]) {
+          const nx = Math.cos(P.yaw) * side, nz = -Math.sin(P.yaw) * side, w = Math.min(P.d * .72, 12), out = P.w / 2 + .14;
+          walls.push([P.x + nx * out, terrain.at(P.x, P.z) + P.h * .56, P.z + nz * out, Math.atan2(nx, nz), w, w / 2, rects[BANNERS[(i * 2 + (side > 0 ? 1 : 0)) % BANNERS.length]]]);
+        }
+      });
+      mount(walls, []);
       for (const [tile, records] of pending) build(tile, records);
       pending.clear();
     },

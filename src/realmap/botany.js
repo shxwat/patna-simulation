@@ -1,8 +1,8 @@
-// Procedural Patna roadside trees, built at load from a fixed seed: peepal, ashoka (Polyalthia pendula),
+// Procedural Patna roadside trees, built at load from a fixed seed: neem, peepal, ashoka (Polyalthia pendula),
 // eucalyptus and palm. Bark is a tileable tube texture; leaves are bent spray cards from the plant-card atlas
 // (tools/blender/plant_cards.py). Each species returns { wood, leaves } geometries in metres, trunk base at
-// y = 0 with the root flare going 0.4 m into the ground. The far impostors in assets/tex/trees/imp_*.png are
-// renders of exactly these meshes (tools: scratchpad bake, see trees.js SPECIES_IMP).
+// y = 0 with the root flare going 0.4 m into the ground. The far cards are baked from
+// exactly these meshes (tools/osm/bake-tree-views.mjs): bake again after any change here.
 import * as THREE from 'three';
 import { CARD } from './trees.js';
 
@@ -60,6 +60,46 @@ const ao = (p, c, rx, ry, tint = [1, 1, 1]) => {
   const k = (0.42 + 0.58 * d ** 1.4) * (0.82 + 0.18 * Math.min(1, Math.max(0, (p.y - c.y) / ry + 0.5)));
   return [k * tint[0], k * tint[1], k * tint[2]];
 };
+// A full crown: rounded boughs of leaf spread over an ellipsoid, each on its own branch, with gaps of sky between them.
+// Every spray's normals bend round its bough and the crown together, so the tree takes light as a solid mass with
+// lit tops and shaded undersides, near and far alike (the far cards are baked from these normals).
+function crown(W, L, R, { root, c, rx, ry, boughs, sprays, size, cells, tint, low = -.55, limb = .15, forks = 5, bark }) {
+  const hubs = Array.from({ length: forks }, (_, i) => {
+    const a = (i + R() * .5) * TAU / forks, hub = v(c.x + Math.cos(a) * rx * .36, c.y - ry * (.42 - R() * .22), c.z + Math.sin(a) * rx * .36);
+    W.tube(lerpPts(root, hub, 4, v(-Math.cos(a) * .25, .22, -Math.sin(a) * .25)), [limb, limb * .84, limb * .7, limb * .58, limb * .46], 7, bark);
+    return hub;
+  });
+  hubs.push(v(c.x, c.y - ry * .05, c.z));
+  W.tube(lerpPts(root, hubs[forks], 3), [limb, limb * .8, limb * .6, limb * .42], 7, bark);
+  for (let b = 0; b < boughs; b++) {
+    const h = low + (1 - low) * (b + .5) / boughs, a = b * 2.39996 + R() * .5, ring = Math.sqrt(Math.max(0, 1 - h * h));
+    const deep = (b % 5 === 4 ? .5 : .74) + R() * .16, r = size * (.82 + R() * .4);
+    const p = v(c.x + Math.cos(a) * ring * rx * deep, c.y + h * ry * deep, c.z + Math.sin(a) * ring * rx * deep);
+    const hub = hubs.reduce((m, q) => q.distanceTo(p) < m.distanceTo(p) ? q : m);
+    W.tube(lerpPts(hub, p, 2, v(0, .18, 0)), [limb * .4, limb * .26, limb * .12], 5, bark);
+    const tone = .9 + R() * .2;
+    for (let q = 0; q < sprays; q++) {
+      const y = 1 - 1.72 * (q + .5) / sprays, t = q * 2.39996 + b, w = Math.sqrt(Math.max(0, 1 - y * y));
+      const d = v(Math.cos(t) * w, y * .8, Math.sin(t) * w).normalize();
+      const at = p.clone().addScaledVector(d, r * (.12 + R() * .22));
+      // sprays fan out of the bough and hang a little at their ends
+      const axis = d.clone().add(v((R() - .5) * .7, .12 - Math.max(0, .3 - y) * .3, (R() - .5) * .7)).normalize().multiplyScalar(r * (1.02 + R() * .3));
+      const right = v(-d.z, (R() - .5) * .9, d.x); if (right.lengthSq() < .01) right.set(1, 0, 0);
+      const from = L.P.length / 3;
+      L.card(at, axis, right, axis.length() * (.98 + R() * .2), cells[(b + q) % cells.length], [1, 1, 1], .16);
+      for (let k = from; k < L.P.length / 3; k++) {
+        const s = v().fromArray(L.P, k * 3), own = s.clone().sub(p).normalize(), all = s.clone().sub(c); all.y *= rx / ry;
+        const out = Math.min(1, all.length() / rx); all.normalize();
+        own.multiplyScalar(.6).addScaledVector(all, .55).add(v().fromArray(L.N, k * 3).multiplyScalar(.18)).normalize().toArray(L.N, k * 3);
+        // sky reaches the outside and top of a bough; its underside and the heart of the crown stay in shade
+        const open = Math.min(1, s.distanceTo(p) / (r * 1.15)), sky = .5 + .5 * Math.max(-1, Math.min(1, (s.y - p.y) / r));
+        const shade = tone * (.46 + .54 * out ** 1.6) * (.62 + .38 * open) * (.7 + .3 * sky);
+        L.C[k * 3] = tint[0] * shade; L.C[k * 3 + 1] = tint[1] * shade; L.C[k * 3 + 2] = tint[2] * shade;
+      }
+    }
+  }
+}
+
 const flare = (W, R, r0, n = 5) => {   // root flare: short buttress roots running into the soil
   for (let i = 0; i < n; i++) {
     const a = i * TAU / n + R() * 0.5, d = r0 * (2.2 + R());
@@ -67,34 +107,24 @@ const flare = (W, R, r0, n = 5) => {   // root flare: short buttress roots runni
   }
 };
 
+// The trunk closes in a dome where the limbs leave it: they are thinner than it is, and an open end showed the hollow tube.
+const crotch = (root, r) => [root.clone().add(v(0, r * .55, 0)), root.clone().add(v(0, r * .95, 0))];
+
+// Neem: a straight dark trunk, forking at head height into a dense, rounded, deep green crown of fine leaf.
+function neem(seed) {
+  const R = seeded(seed), W = new Builder(), L = new Builder(), bark = [.66, .6, .54];
+  const root = v(.12, 2.7, -.08);
+  W.tube([v(0, -.4, 0), v(0, .5, 0), v(.05, 1.6, -.03), root, ...crotch(root, .25)], [.4, .31, .27, .25, .21, .06], 10, bark); flare(W, R, .27, 5);
+  crown(W, L, R, { root, c: v(.1, 6.35, 0), rx: 4.5, ry: 3.45, boughs: 34, sprays: 13, size: 1.42, cells: [0, 1], tint: [1, 1, 1], bark });
+  return { wood: W.build(false), leaves: L.build(true) };
+}
+
+// Peepal: a short thick fluted trunk under a very broad, heavy, rounded crown of heart-shaped leaves.
 function peepal(seed) {
-  const R = seeded(seed), W = new Builder(), L = new Builder();
-  const lean = v((R() - 0.5) * 0.5, 0, (R() - 0.5) * 0.5);
-  const trunk = [v(0, -0.4, 0), v(0, 0.6, 0), v(lean.x * 0.4, 1.6, lean.z * 0.4), v(lean.x * 0.8, 2.6, lean.z * 0.8), v(lean.x, 3.3, lean.z)];
-  W.tube(trunk, [0.62, 0.5, 0.44, 0.4, 0.36], 12, [0.92, 0.88, 0.83]); flare(W, R, 0.42, 6);
-  const crownC = v(lean.x, 8.2, lean.z), rx = 7.4, ry = 4.6;
-  const limbs = 7;
-  for (let i = 0; i < limbs; i++) {
-    const a = i * TAU / limbs + R() * 0.5, out = 3.6 + R() * 2.4, up = 3.2 + R() * 2.6;
-    const root = v(lean.x, 2.7 + R() * 0.6, lean.z), dir = v(Math.cos(a), 0, Math.sin(a));
-    const end = root.clone().addScaledVector(dir, out).add(v(0, up, 0));
-    const pts = lerpPts(root, end, 5, v(0, 0.7, 0).addScaledVector(dir, -0.4));
-    W.tube(pts, [0.3, 0.25, 0.2, 0.15, 0.1, 0.06], 7, [0.92, 0.88, 0.83]);
-    // sub-branches from mid-to-outer limb, carrying layered Patna Bihar olive foliage
-    for (let b = 0; b < 5; b++) {
-      const from = pts[1 + (b % 4)], ba = a + (R() - 0.5) * 1.9;
-      const bend = v(Math.cos(ba), 0.42 + R() * 0.68, Math.sin(ba)).normalize();
-      const tip = from.clone().addScaledVector(bend, 1.9 + R() * 2.5);
-      W.tube(lerpPts(from, tip, 2, v(0, 0.3, 0)), [0.08, 0.05, 0.02], 5, [0.9, 0.86, 0.8]);
-      for (let q = 0; q < 13; q++) {
-        const p = from.clone().lerp(tip, 0.25 + R() * 0.85).add(v((R() - 0.5) * 1.8, (R() - 0.5) * 1.3, (R() - 0.5) * 1.8));
-        const out2 = p.clone().sub(crownC); out2.y *= 0.5; out2.normalize();
-        const axis = out2.clone().multiplyScalar(0.7).add(v((R() - 0.5) * 0.8, 0.42 + R() * 0.5, (R() - 0.5) * 0.8)).normalize().multiplyScalar(1.45 + R() * 0.65);
-        const olive = [0.64 + R() * 0.10, 0.71 + R() * 0.09, 0.48 + R() * 0.08];
-        L.card(p, axis, v(-out2.z, (R() - 0.5) * 0.6, out2.x), 1.55 + R() * 0.45, q % 4 === 0 ? CARD.FILLER : CARD.PEEPAL, ao(p, crownC, rx, ry, olive), 0.18);
-      }
-    }
-  }
+  const R = seeded(seed), W = new Builder(), L = new Builder(), bark = [.92, .88, .83];
+  const root = v(.15, 2.9, .1);
+  W.tube([v(0, -.4, 0), v(0, .6, 0), v(.06, 1.7, .04), root, ...crotch(root, .42)], [.68, .54, .47, .42, .35, .1], 12, bark); flare(W, R, .46, 7);
+  crown(W, L, R, { root, c: v(.15, 7.4, .1), rx: 6.1, ry: 4.35, boughs: 42, sprays: 13, size: 1.72, cells: [CARD.PEEPAL, CARD.FILLER, CARD.PEEPAL], tint: [.86, .9, .68], limb: .25, forks: 6, bark });
   return { wood: W.build(false), leaves: L.build(true) };
 }
 
@@ -201,6 +231,7 @@ function palm(seed) {
 
 // species registry: build(seed) -> { wood, leaves }; bark tint and leaf tint for the near and far LODs
 export const BOTANY = {
+  neem: { build: neem, seed: 13 },
   peepal: { build: peepal, seed: 41 },
   ashoka: { build: ashoka, seed: 7 },
   eucalyptus: { build: eucalyptus, seed: 23 },

@@ -29,7 +29,7 @@ try {
   page.on('console', (msg) => {
     if (msg.type() === 'error') console.warn(msg.text());
   });
-  await page.goto(process.env.GAME_URL || 'http://localhost:5347/');
+  await page.goto(process.env.GAME_URL || 'http://localhost:5347/?storymode');
   await page.locator('#modes, #loading[data-failed]').first().waitFor();
   assert.equal(await page.locator('#loading[data-failed]').count(), 0, await page.locator('body').innerText());
   assert.equal(await page.locator('#playStory').isVisible(), !stale);

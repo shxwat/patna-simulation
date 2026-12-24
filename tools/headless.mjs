@@ -51,6 +51,13 @@ export async function openPage(context, target, { blockWeather = true, secure = 
     if (message.type() === 'error' && !/open-meteo|ERR_FAILED/.test(text)) errors.push('console ' + text.slice(0, 400));
     else if (text.startsWith('[')) info.push(text.slice(0, 2000));
   });
+  // A page that throws while it starts never becomes ready: fail at once instead of sitting out the timeout.
+  const failed = new Promise((_, reject) => page.on('pageerror', async (error) => {
+    if (!await page.evaluate(() => !!window.__game).catch(() => true)) reject(new Error('the page did not start: ' + error.message));
+  }));
+  failed.catch(() => {});
+  const waitForFunction = page.waitForFunction.bind(page);
+  page.waitForFunction = (...args) => Promise.race([waitForFunction(...args), failed]);
   await page.goto(origin + target);
   return { page, net, errors, info };
 }

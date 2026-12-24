@@ -41,7 +41,9 @@ try {
     traffic.hide(a);
     check(!a.condition && !traffic.smoking.has(a), 'reused slot');
     check(b.condition?.health === 0, 'second vehicle retained');
-    tick(1030);
+    // the longest fire (diesel) lasts 17 s, then the tank goes, the shell burns for 32 s and its smoke takes 9 s to thin out
+    tick(3540);
+    check(!b.active || b.condition?.blown || !b.condition, 'blast');
     check(!traffic.smoking.has(b) && !plume.visible, 'fire expiry');
     check(!b.active || !b.condition || b.speed === 0, 'burned car cannot drive');
     return { variant: a.variant, count };

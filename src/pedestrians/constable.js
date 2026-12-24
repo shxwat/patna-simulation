@@ -287,5 +287,5 @@ export function checkpointOfficer(source, faceMap) {
     kit.bind(shirt.skeleton,shirt.bindMatrix);
     shirt.parent.add(kit);
   }
-  return {...source,root,faceMap,name:'patna-checkpoint-officer',role:'police',checkpoint:true,palettes:[null]};
+  return {...source,clothes:null,clothOf:undefined,root,faceMap,name:'patna-checkpoint-officer',role:'police',checkpoint:true,palettes:[null]};
 }

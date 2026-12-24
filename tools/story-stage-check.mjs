@@ -7,7 +7,7 @@ const review = process.argv[2];
 if (review) mkdirSync(review, { recursive: true });
 const { browser, context } = await launch({ width: 960, height: 540 });
 try {
-  const { page, errors } = await openPage(context, '?capture&live=0&mode=custom&q=low&loc=marine-drive&hour=14');
+  const { page, errors } = await openPage(context, '?storymode&capture&live=0&mode=custom&q=low&loc=marine-drive&hour=14');
   page.on('console', (m) => {
     if (m.type() === 'error') console.error(m.text(), m.location().url);
   });

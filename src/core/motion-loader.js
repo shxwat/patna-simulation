@@ -1,10 +1,14 @@
 import * as THREE from 'three';
+import { retryLoad } from './net.js';
+import { steadyStance } from '../people/stance.js';
 
 const ROOT = new URL('../../', import.meta.url).href;
 export async function loadMotion(url = ROOT + 'assets/anims/crowd-motion.bin.gz') {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error('Could not load crowd animations');
-  const data = await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  const data = await retryLoad(async () => {
+    const response = await fetch(url);
+    if (!response.ok) throw Object.assign(new Error('Could not load crowd animations'), { response });
+    return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  });
   const headerLength = new DataView(data).getUint32(0, true);
   const head = JSON.parse(new TextDecoder().decode(new Uint8Array(data, 4, headerLength)));
   const body = 4 + Math.ceil(headerLength / 4) * 4;
@@ -49,6 +53,7 @@ export async function loadMotion(url = ROOT + 'assets/anims/crowd-motion.bin.gz'
       });
       person.clips[name] = new THREE.AnimationClip(name, clip.duration, tracks);
     }
+    steadyStance(person.clips);
     for (const [name, move] of Object.entries(person.combat)) {
       move.tracks = move.tracks.map(([bone, index]) => [
         bone,

@@ -179,7 +179,7 @@ function sabhyataDwar(scene, W, terrain, flood) {
   dwarGarden(scene, W, at, yaw, L, y);
   W.dwarGround = (x, z) => {
     const dx = x - L.x, dz = z - L.z;
-    if (Math.abs(dx) > 39 || Math.abs(dz) > 39) return null;
+    if (Math.abs(dx) > 39 || Math.abs(dz) > 39) return W.chaurahaGround?.(x, z) ?? null;
     const a = Math.abs(dx*cy - dz*sy), b = dx*sy + dz*cy;
     if (b < -30 || a > 28 || b > 16 && (a > 16 || b > 22)) return null;
     const ring = Math.ceil(Math.max(0, a - halfX, Math.abs(b) - halfZ) / run);
@@ -284,7 +284,7 @@ function facadeTexture(key, w, h, draw) {
   return (MATS[key] = t);
 }
 // walls round a footprint ring (world coordinates) from y0 to y1, uv in tiles of (tw m, th m)
-function walls(ring, y0, y1, tw, th, list, col = 0xffffff, out = 0, yb = y0, bays = 0) {
+function walls(ring, y0, y1, tw, th, list, col = 0xffffff, out = 0, yb = y0, bays = 0, gap = null) {
   let s = 0, area = 0;
   for (let i = 0; i < ring.length; i++) { const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length]; area += ax * bz - bx * az; }
   const sgn = area > 0 ? 1 : -1;
@@ -302,7 +302,15 @@ function walls(ring, y0, y1, tw, th, list, col = 0xffffff, out = 0, yb = y0, bay
     g.setAttribute('position', new THREE.Float32BufferAttribute(flip ? reorder(P, 3) : P, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(flip ? reorder(U, 2) : U, 2));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(Array(6).fill([nx, 0, nz]).flat(), 3));
-    list.push(paint(g, col, {}, true));
+    // A doorway: keep the two pieces of this face beside it (fractions of its length).
+    if (gap?.edge === i) for (const [f0, f1] of [[0, gap.from], [gap.to, 1]]) {
+      const part = g.clone(), p = part.attributes.position, t = part.attributes.uv;
+      for (let j = 0; j < p.count; j++) {
+        const f = Math.hypot(p.getX(j) - ax - ox, p.getZ(j) - az - oz) / L < 0.5 ? f0 : f1;
+        p.setX(j, ax + ox + (bx - ax) * f); p.setZ(j, az + oz + (bz - az) * f); t.setX(j, u0 + (u1 - u0) * f);
+      }
+      list.push(paint(part, col, {}, true));
+    } else list.push(paint(g, col, {}, true));
     s += L;
   }
 }
@@ -387,7 +395,7 @@ function biscomaunOffice(scene,W,terrain,night) {
   scene.add(sign);
   night.push(n=>{sign.material.emissiveIntensity=n*.8;});
   emit(scene,'Biscomaun Bhawan',k,0,0,0,0);
-  W.addOBB(-314.5,122,21,21,0,base,19).footprint=lower;
+  W.addOBB(-314.5,122,21,21,0,base,18.02).footprint=lower;
 }
 function biscomaun(scene, W, terrain, night) {
   const L = LANDMARK_MODELS[1], g0 = terrain.at(L.x, L.z) - 0.1, M = materials();
@@ -409,7 +417,10 @@ function biscomaun(scene, W, terrain, night) {
   const office = [], render = [];
   const lobby=BISCOMAUN.map(([x,z],i)=>[x,z-(i>=2 && i<=5 ? 1.35 : 0)]);
   roof(BISCOMAUN,g0+.6+FH,render,0xc5c1b9,true);
-  walls(lobby,g0+.6,g0+.6+FH,4*2.6,2*FH,office,0xffffff,0,g0+.6,4);
+  // Two window bays of the north front are the entrance (src/gameplay/tower.js builds the porch and its closed doors).
+  const door = { edge: 0, from: 1 / 6, to: 1 / 2 }, [ax, az] = BISCOMAUN[0], [bx, bz] = BISCOMAUN[1], mid = (door.from + door.to) / 2;
+  const yaw = Math.atan2(bz - az, ax - bx), ox = ax + (bx - ax) * mid, oz = az + (bz - az) * mid;
+  walls(lobby,g0+.6,g0+.6+FH,4*2.6,2*FH,office,0xffffff,0,g0+.6,4,door);
   walls(BISCOMAUN, g0 + 0.6 + FH, slabTop, 4 * 2.6, 2 * FH, office, 0xffffff, 0, g0 + 0.6, 4);
   walls(lobby, g0 - 0.4, g0 + 0.6, 4, 4, render, 0xcfc8bb, 0.05);                       // plinth
   // the arcade storey under the roof between two green bands: a row of small arches
@@ -467,7 +478,9 @@ function biscomaun(scene, W, terrain, night) {
   W.biscomaun = { facade, floorHeight: FH, arcade: slabTop+1,
     drum: g0+r0, restaurant: g0+deck+1.2 };
   night.push((n) => { M.glass.emissiveIntensity = n * 1.6; });
-  W.addOBB(L.x, L.z, 21, 21, 0, g0, slabTop + 5.2 - g0).footprint = lobby;
+  const deckY = slabTop + 5.2;
+  W.addOBB(L.x, L.z, 21, 21, 0, g0, deckY - .06 - g0).footprint = lobby;
+  W.biscomaun.entry = { x: ox, z: oz, yaw, floor: g0 + .6, deck: deckY, ring: BISCOMAUN, centre: { x: L.x, z: L.z } };
 }
 function scale(ring, grow) {
   let cx = 0, cz = 0; for (const [x, z] of ring) { cx += x; cz += z; } cx /= ring.length; cz /= ring.length;

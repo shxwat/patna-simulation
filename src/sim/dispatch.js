@@ -476,7 +476,7 @@ export class Dispatch {
     u.stalled = u.speed < 0.2 && !u.job ? u.stalled + dt : 0;
     u.model.showTraffic(u, this.traffic.night, t);
     for (let i = 0; i < u.lights.length; i++)
-      u.lights[i].emissiveIntensity = u.job && Math.floor(t * 6) % 2 === i ? 3 : 0.12;
+      u.lights[i].emissiveIntensity = u.condition?.blown ? 0 : u.job && Math.floor(t * 6) % 2 === i ? 3 : 0.12;
   }
   update(t, dt, focus, obstacles, solids, scene) {
     if (this.nav.buildCursor < this.traffic.paths.length && frameBudget.take(Job.graph)) this.nav.warm();

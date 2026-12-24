@@ -52,7 +52,9 @@ try {
       for (let i = 0; i < 90; i++) tick();
       g.draw();
       const reset = [c.rigid.up, c.rigid.grounded, c.speed],
-        repaired = !c.damage?.size;
+        repaired = !c.damage?.size,
+        // A hit that also hurts the engine leaves a wreck: the reset rights it and the garage repairs it.
+        wrecked = Boolean(c.condition);
       const landed = { panel: 0, dented: 0 };
       // Lowest slide speed (0.25 m/s steps) at which the median rolls the car past 90 degrees.
       const over = (v) => {
@@ -81,6 +83,7 @@ try {
         panel,
         dents,
         repaired,
+        wrecked,
         model: c.variant,
         rest,
         hit,
@@ -101,7 +104,7 @@ try {
     assert.equal(result.landed.dented, result.landed.panel, 'a panel landed without a dent');
     panels += result.landed.panel;
     assert.ok(
-      (result.dents > 0 || !result.panel) && result.repaired && result.reset[0] > 0.99 && result.reset[1] >= 3 && result.reset[2] < 0.05,
+      (result.dents > 0 || !result.panel) && result.repaired !== result.wrecked && result.reset[0] > 0.99 && result.reset[1] >= 3 && result.reset[2] < 0.05,
     );
     critical[model] = result.critical;
     await page.close();

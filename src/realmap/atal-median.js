@@ -58,6 +58,9 @@ export function buildAtalMedian(world) {
         }
         tile.quad(edge(ax, ay, az, -half, top), edge(ax, ay, az, half, top),
           edge(bx, by, bz, half, top), edge(bx, by, bz, -half, top), [0, 1, 0], null, color);
+        // Closed ends: the run stops at every turning, where the inside of the kerb would show.
+        for (const [px, py, pz, s] of [[ax, ay, az, -1], [bx, by, bz, 1]]) tile.quad(edge(px, py, pz, -half, bottom), edge(px, py, pz, half, bottom),
+          edge(px, py, pz, half, top), edge(px, py, pz, -half, top), [(bx - ax) / length * s, 0, (bz - az) / length * s], null, color);
       };
       rail(.21, .015, .19, concrete);
       rail(.055, .98, 1.03, amber);

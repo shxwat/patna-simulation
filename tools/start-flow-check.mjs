@@ -7,7 +7,7 @@ try {
   let pose;
   for (const choice of ['new', 'checkpoint', 'world', 'overwrite']) {
     if (choice === 'world') await seedCompletedIntro(context, pose, true);
-    const { page, errors, net } = await openPage(context, '?debug&live=0&q=low&loc=marine-drive');
+    const { page, errors, net } = await openPage(context, '?storymode&debug&live=0&q=low&loc=marine-drive');
     page.on('pageerror', console.error);
     page.setDefaultTimeout(120000);
     const start = page.locator('#playStory');

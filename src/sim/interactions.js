@@ -1,4 +1,5 @@
 import { distance, level } from './minds.js';
+import { person } from '../people/person.js';
 
 // Door-side positions share the vehicle's local axes. Actors then move through
 // the normal crowd controller (walls, separation, foot placement and gait).
@@ -44,7 +45,7 @@ export class Crew {
         const start = door(u, side),
           goal = e.target ? door(at, side) : door({ ...at, dims: u.dims, yaw: u.yaw }, side, -1.2);
         if (!this.clear(start, u, block) || !this.clear(goal, start, block)) continue;
-        const p = {
+        const p = person({
           ...start,
           zone: 'road',
           role: u.medical ? 'medic' : 'police',
@@ -58,7 +59,7 @@ export class Crew {
           timer: 0,
           hp: 3,
           pin: true,
-        };
+        });
         this.crowd.initPerson(p);
         this.crowd.people.push(p);
         this.stats.exits++;

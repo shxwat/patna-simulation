@@ -105,6 +105,9 @@ define('fist', [
   [1.22, 1.42, 0.79, 0.07],
 ]);
 
+// The joints of a pose, for baking it into a clip: { LeftHandIndex1: Quaternion, ... }
+export const handJoints = (kind) => Object.fromEntries([...poses[kind].Left, ...poses[kind].Right]);
+
 // Absolute targets avoid adding another curl each time a held pose is drawn.
 export function poseHand(bones, side, kind, weight = 1) {
   if (!(weight > 0)) return;

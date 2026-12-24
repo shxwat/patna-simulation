@@ -120,7 +120,7 @@ export class LifeFX {
       const r1 = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 0.22), red), b1 = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 0.22), blue);
       r1.position.x = -0.3; b1.position.x = 0.3; bar.add(r1, b1, new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.05, 0.26), new THREE.MeshStandardMaterial({ color: 0x222 })));
       bar.position.set(0, vd.H + 0.06, -0.1); model.body.add(bar);
-      this.lightbars.push({ red, blue });
+      this.lightbars.push({ red, blue, jeep });
       // Pedestrians still use the post's OBB. Vehicles resolve against the
       // marked shell below, so physics can identify which vehicle was hit.
       const box = world.addOBB(j.x, j.z, vd.W / 2, vd.L / 2, j.yaw, j.y, vd.H);
@@ -237,7 +237,9 @@ export class LifeFX {
     if (dirty) { this.barF.instanceMatrix.needsUpdate = this.barP.instanceMatrix.needsUpdate = this.cones.instanceMatrix.needsUpdate = true; }
     // light bars flash at all times (brighter at night)
     const ph = Math.floor(this.t * 6) % 4, a = 0.6 + night * 2.4;
-    for (const lb of this.lightbars) { lb.red.color.setRGB(ph < 2 ? a : 0.12, 0.05, 0.05); lb.blue.color.setRGB(0.04, 0.08, ph >= 2 ? a : 0.15); }
+    for (const lb of this.lightbars) {
+      if (lb.jeep.condition?.blown) { lb.red.color.setHex(0x050303); lb.blue.color.setHex(0x030305); continue; }   // burnt out
+      lb.red.color.setRGB(ph < 2 ? a : 0.12, 0.05, 0.05); lb.blue.color.setRGB(0.04, 0.08, ph >= 2 ? a : 0.15); }
     // drifters: donuts with the nose tucked in, throttle surging
     for (const k of this.drift) {
       const { d, v } = k, near = this.L.near2d ? Math.hypot(d.x - focus.x, d.z - focus.z) < 320 : Math.abs(d.z - focus.z) < 320;

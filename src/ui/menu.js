@@ -5,6 +5,8 @@
 //   apply(settings)  pushes the live settings (bloom, grain, volume, ...) into the running game
 //   quality          the preset running now ('low' | 'balanced' | 'high' | 'ultra'); a different
 //                    choice needs a reload, which the menu offers
+import { trapFocus } from './focus.js';
+import { storyMode } from '../story/enabled.js';
 
 const PRESETS = [['auto', 'Auto'], ['low', 'Low'], ['balanced', 'Balanced'], ['high', 'High'], ['ultra', 'Ultra']];
 const NOTES = {
@@ -15,23 +17,30 @@ const NOTES = {
   ultra: 'Sharpest shadows, most people and trees; resolution adapts to hold the frame rate.',
 };
 
+const TOUCH_HELP = [
+  ['Wheel', 'hold to drive, turn to steer'], ['Brake', 'brake · reverse'], ['Hand brake', 'slide or hold on a slope'],
+  ['← △ →', 'indicators · hazards'], ['Get in / out', 'enter or leave a vehicle'], ['Move', 'walk · push to the edge to run'],
+  ['Jump', 'also Punch and Crouch on foot'], ['Drag', 'look around'], ['Camera', 'change view'], ['Map', 'tap the round map'],
+  ['Dot by the clock', 'time and weather'],
+];
+
 export function createMenu({ settings, save, apply, quality, automaticQuality = quality, laptop = false, actions, onToggle }) {
   const root = document.createElement('div');
   root.id = 'pause'; root.className = 'hidden';
   root.innerHTML = `
     <div class="sheet" role="dialog" aria-modal="true" aria-label="Paused">
-      <div class="head"><h2>Paused</h2><span>GANGA <b>PATH</b></span></div>
+      <div class="head"><h2>Paused</h2><span>PATNA <b>SIMULATION</b></span></div>
       <div class="cols">
         <nav>
           <button data-act="resume" class="main">Resume</button>
-          <button data-act="progress">Progress &amp; Garage</button>
+          <button data-act="progress">${storyMode ? 'Progress &amp; Garage' : 'Garage'}</button>
           <button data-act="reset">Reset to road</button>
           <button data-act="controls">Controls</button>
           <button data-act="restart">Main menu</button>
         </nav>
         <section class="pane" data-pane="settings">
           <h3>Graphics</h3>
-          <div class="seg" data-key="quality">${PRESETS.map(([value, label]) => `<button data-value="${value}">${label}</button>`).join('')}</div>
+          <div class="seg" data-key="quality" role="group" aria-label="Graphics preset">${PRESETS.map(([value, label]) => `<button data-value="${value}">${label}</button>`).join('')}</div>
           <p class="note" data-note></p>
           <label class="row check"><span>Laptop mode<br><small>Lower GPU and crowd load on Balanced or Low</small></span><input type="checkbox" data-key="laptop"></label>
           <label class="row check"><span>Ambient occlusion</span><input type="checkbox" data-key="ao"></label>
@@ -50,7 +59,11 @@ export function createMenu({ settings, save, apply, quality, automaticQuality = 
   document.body.append(root);
   const note = root.querySelector('[data-note]'), panes = [...root.querySelectorAll('.pane')];
   const help = document.querySelector('#help .keys');
-  if (help) root.querySelector('[data-pane="controls"]').innerHTML = `<h3>Controls</h3><div class="keys">${help.innerHTML}</div>`;
+  // built when shown: a hybrid device becomes a touch device on its first touch
+  const controls = () => {
+    const rows = document.body.classList.contains('touch') ? TOUCH_HELP.map(([name, text]) => `<div><b>${name}</b>${text}</div>`).join('') : help?.innerHTML ?? '';
+    root.querySelector('[data-pane="controls"]').innerHTML = `<h3>Controls</h3><div class="keys">${rows}</div>`;
+  };
   let open = false;
 
   let chosePreset = false, requestedLaptop = laptop;
@@ -58,7 +71,10 @@ export function createMenu({ settings, save, apply, quality, automaticQuality = 
     for (const input of root.querySelectorAll('input[data-key]')) {
       if (input.type === 'checkbox') input.checked = !!settings[input.dataset.key]; else input.value = settings[input.dataset.key];
     }
-    for (const button of root.querySelectorAll('.seg button')) button.classList.toggle('on', button.dataset.value === settings.quality);
+    for (const button of root.querySelectorAll('.seg button')) {
+      const on = button.dataset.value === settings.quality;
+      button.classList.toggle('on', on); button.setAttribute('aria-pressed', on);
+    }
     const chosen = settings.quality, target = chosen === 'auto' ? (chosePreset ? automaticQuality : quality) : chosen;
     const laptopSwitch = root.querySelector('[data-key="laptop"]');
     laptopSwitch.checked = requestedLaptop;
@@ -67,7 +83,7 @@ export function createMenu({ settings, save, apply, quality, automaticQuality = 
     note.innerHTML = NOTES[chosen] + (differs ? ' <button data-act="reload">Reload to apply</button>' : chosen === 'auto' ? ` Running ${quality}.` : '');
     root.querySelector('[data-key="ao"]').disabled = quality === 'low';
   }
-  function show(pane) { for (const p of panes) p.classList.toggle('hidden', p.dataset.pane !== pane); }
+  function show(pane) { if (pane === 'controls') controls(); for (const p of panes) p.classList.toggle('hidden', p.dataset.pane !== pane); }
   function toggle(next = !open, title = false) {
     if (next === open) return open;
     open = next; root.classList.toggle('hidden', !open);
@@ -116,5 +132,6 @@ export function createMenu({ settings, save, apply, quality, automaticQuality = 
   root.addEventListener('keydown', (event) => { event.stopPropagation(); if (event.code === 'Escape') { event.preventDefault(); toggle(false); } });
   root.addEventListener('keyup', (event) => event.stopPropagation());
 
+  trapFocus(root, () => open);
   return { toggle, get open() { return open; } };
 }

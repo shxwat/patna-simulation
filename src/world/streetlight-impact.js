@@ -47,8 +47,9 @@ export function registerPoles(world, poles, heads, height, lights, perPole = 1, 
     for (const pole of batch) world.movingPoles?.delete(pole);
     world.streetlights = world.streetlights.filter((p) => !batch.has(p));
     world.obbs = world.obbs.filter((o) => !batch.has(o.pole));
-    for (const list of world.grid.values()) {
-      for (let i = list.length - 1; i >= 0; i--) if (batch.has(list[i].pole)) list.splice(i, 1);
+    // Replace the row, as tile eviction does: the crowd's wall slices are cached per row and would keep these poles.
+    for (const [k, list] of world.grid) {
+      if (list.some((o) => batch.has(o.pole))) world.grid.set(k, list.filter((o) => !batch.has(o.pole)));
     }
   };
 }

@@ -73,8 +73,6 @@ self.onmessage = async ({ data }) => {
     const r = data.op === 'pack' ? await pack(data) : await unpack(data);
     self.postMessage({ id: data.id, ...r, transfer: undefined }, r.transfer);
   } catch (error) {
-    // hand the caller's arrays back untouched, so a failed pack never loses a tile
-    const arrays = data.op === 'pack' ? data.attrs.map((a) => a.array) : [];
-    self.postMessage({ id: data.id, error: String(error), arrays }, arrays.map((a) => a.buffer));
+    self.postMessage({ id: data.id, error: String(error) });
   }
 };

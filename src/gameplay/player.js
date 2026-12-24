@@ -2,18 +2,19 @@ import { driverFits } from '../vehicles/driver-fit.js';
 import { rickshawRim } from '../vehicles/local-trim.js';
 import { assignPlates, issuePlate } from '../vehicles/registration.js';
 import { bikes } from '../vehicles/bike-specs.js';
+import { specFor, pull, resistance } from '../vehicles/vehicle-specs.js';
 import { copyFinish } from '../vehicles/finish.js';
 import * as THREE from 'three';
 import * as C from '../core/config.js';
 import { TYPES } from '../vehicles/vehicles.js';
-import { A, TYRE_LIFT, occupants, seatedPerson, HERO, wearHelmet, bikeRider, lampGlowMat, vehiclePartName } from '../core/assets.js';
+import { A, TYRE_LIFT, occupants, seatedPerson, HERO, wearHelmet, bikeRider, vehiclePartName } from '../core/assets.js';
 import { Avatar, advanceGait, bakePose } from '../people/people.js';
 import { contactMaterial, vehicleCaster } from '../vehicles/vehicle-shadows.js';
-import { lampKind, movingPart, collectLamps, buildAux, auxLampMat, beamMaterial, beamGeometry } from '../vehicles/vehicle-lamps.js';
+import { lampKind, movingPart, lampPatches, lampLevels, auxLampMat, prismLens, beamMaterial, beamGeometry, beamSize } from '../vehicles/vehicle-lamps.js';
 import { rigShellDoors, shellDoorProfile } from '../vehicles/shell-doors.js';
 import { VehicleDoor, fitDoorLinings } from '../vehicles/door.js';
 import { SCORPIO_S11 } from '../vehicles/scorpio-s11.js';
-import { buildInterior, CarInterior } from '../vehicles/car-interior.js';
+import { buildInterior, CarInterior, lineCabin } from '../vehicles/car-interior.js';
 import { detailTrafficBody, detailTrafficLamp, detailTrafficTyre } from '../vehicles/traffic-car-detail.js';
 import { repair } from '../vehicles/damage.js';
 import { foldPanel, massOf, resolveVehicles, resolvePole, resolveStatic, reportKerb, shellWidth } from '../vehicles/vehicle-contact.js';
@@ -106,7 +107,6 @@ export function bounds(x, z, r, world, foot, prevX, y) {
   return { x: nx - x, z: nz - z };
 }
 
-const CITY_CAR_POWER = { Alto: .77, Hatchback_01: .65, Hatchback_02: .80, EV_01: .72 };
 
 // Sprung mass per class: w = body natural frequency (rad/s), z = damping ratio, p / r = pitch / roll
 // per m/s² of longitudinal / lateral acceleration.
@@ -134,6 +134,25 @@ function tyreContact(source, contactY) {
   return material;
 }
 
+// A bike's lamp patches as [on the fork, on the frame], cut once per model.
+const forkLamps = new WeakMap();
+function splitEnds(patches) {
+  if (forkLamps.has(patches)) return forkLamps.get(patches);
+  const { lside } = patches.attributes, ends = [true, false].map((front) => {
+    const pick = []; for (let i = 0; i < lside.count; i++) if (Math.abs(lside.getX(i)) < 1.5 === front) pick.push(i);
+    if (!pick.length) return null;
+    const g = new THREE.BufferGeometry();
+    for (const [name, a] of Object.entries(patches.attributes)) {
+      const out = new Float32Array(pick.length * a.itemSize);
+      pick.forEach((i, n) => { for (let k = 0; k < a.itemSize; k++) out[n * a.itemSize + k] = a.array[i * a.itemSize + k]; });
+      g.setAttribute(name, new THREE.BufferAttribute(out, a.itemSize));
+    }
+    g.computeBoundingSphere();
+    return g;
+  });
+  forkLamps.set(patches, ends); return ends;
+}
+
 // ---------- the drivable vehicle ----------
 let headlightRig = null;
 function sharedHeadlight(scene) {
@@ -145,8 +164,8 @@ function sharedHeadlight(scene) {
 
 export class PlayerVehicle {
   constructor(scene, type, variant, options = {}) {
-    this.type = type; this.P = bikes[variant] ? { ...TYPES[type], maxV: bikes[variant].maxV, accel: bikes[variant].accel } : TYPES[type]; this.variant = variant;
-    this.driveForce = this.P.accel * .64 * (CITY_CAR_POWER[variant] ?? 1) / Math.sqrt(this.P.mass);
+    this.type = type; this.P = TYPES[type]; this.variant = variant;
+    this.spec = specFor(type, variant); this.tune = 1;
     const vd = A.veh[variant]; this.dims = { L: vd.L, W: vd.W, H: vd.H };
     this.group = new THREE.Group();
     this.chassis = new THREE.Group();
@@ -160,15 +179,14 @@ export class PlayerVehicle {
     const detailedExterior = (vd.exteriorOnly || (vd.clearCabin && !vd.cabinProfile)) && !this.trafficOnly;
     this.paint = new Map(); this.paintColor = options.paint || null;
     const wheelSet = new Set(vd.wheels.map((w) => w.node));
-    const src = (vd.closeBike?.() || detailed || vd.node).clone(true);
+    const model = vd.closeBike?.() || detailed || vd.node, src = model.clone(true);
     src.position.set(0, 0, 0); src.rotation.set(0, 0, 0); src.scale.set(1, 1, 1); src.updateMatrixWorld(true);
     // lamp unit by day: clear lens over a chrome reflector, not a flat cream disc
     this.headMat = new THREE.MeshStandardMaterial(classic
       ? { color: 0xc8cdd3, roughness: .17, metalness: .12, emissive: 0xf2f6ff }
       : { color: 0x9ea5a8, roughness: .1, metalness: .72, emissive: 0xffe7c8 });
-    this.tailMat = new THREE.MeshStandardMaterial({ color: 0x801014, roughness: .21, metalness: .22, emissive: 0xff2a13 });
+    this.tailMat = prismLens(new THREE.MeshStandardMaterial({ color: 0x801014, roughness: .21, metalness: .22, emissive: 0xff1c10 }));
     const wheelObjs = [], silhouette = A.shadows.get(variant);
-    let hasTail = false;
     src.traverse((o) => {
       if (!o.isMesh) return;
       o.castShadow = !silhouette && !o.material.transparent;
@@ -188,7 +206,6 @@ export class PlayerVehicle {
       const k = vehiclePartName(o, src);
       // lights4: authored indicator / fog / reverse lenses keep their material (lit by this.aux)
       const signalLens = lampKind(o.material.name) >= 0 && !movingPart(o, src);
-      if (k === 'tail') hasTail = true;
       if ((k === 'head' || k === 'tail') && !signalLens) {
         const lamp = k === 'tail' ? this.tailMat : this.headMat;
         if (vd.closeBike && k === 'head') {
@@ -253,7 +270,7 @@ export class PlayerVehicle {
     this.ownedGeometry = new Set();
     this.model = src;
     // the Fortuner shell is empty inside: the player's own one gets a modelled cabin (wheel included)
-    if (detailed && !this.trafficOnly) this.interior = buildInterior(variant, src);
+    if ((detailed || /^(Fortuner|Innova|Truck)$/.test(variant)) && !this.trafficOnly) this.interior = buildInterior(variant, src);
     this.hasCabinDoors = (!this.trafficOnly || !!options.patrol) && /^(hatch|sedan|suv|car|bus|truck)$/.test(type);
     if (this.hasCabinDoors) this.shellDoors = rigShellDoors(src, variant);
     if (vd.clearCabin && this.trafficOnly) src.add(vd.clearCabin.clone());
@@ -263,6 +280,7 @@ export class PlayerVehicle {
         length: vd.L, short: variant === 'EV_01',
       });
     }
+    if (!this.trafficOnly) this.liner = lineCabin(variant, src, vd.clearCabin && (vd.cabinProfile || shellDoorProfile(variant)), vd.L, vd.W, type !== 'bike' && type !== 'auto' && driverFits[variant], !detailed);
     if (this.shellDoors) src.updateMatrixWorld(true);
     this.steerWheel = steeringPivot(src);
     if (this.steerWheel && (variant === 'Thar' || variant === 'Roxx')) {
@@ -303,7 +321,7 @@ export class PlayerVehicle {
     if (silhouette) this.body.add(vehicleCaster(silhouette));
     if (!this.trafficOnly) {
       const geometry = new THREE.PlaneGeometry(vd.W * 1.55, vd.L * 1.30).rotateX(-Math.PI / 2);
-      this.contact = new THREE.Mesh(geometry, contactMaterial());
+      this.contact = new THREE.Mesh(geometry, contactMaterial()); this.contact.renderOrder = 5;
       this.contact.position.y = .046;
       this.group.add(this.contact);
     }
@@ -315,6 +333,8 @@ export class PlayerVehicle {
         this.driver.position.set(seat.x, seat.y, seat.z);
         this.driver.scale.setScalar(seat.scale);
         for (const mesh of seatedPerson(HERO.name, this.fit ? variant : 'drive')) this.driver.add(mesh.clone());
+        // the low-poly cars have no measured fit: their driver's palms still slide round the rim, and his feet stay on the floor
+        if (this.interior && this.steerWheel) this.fit ||= { x: seat.x, pitch: 0, floor: seat.y - .42, ankleZ: seat.z + .57 };
       }
     }
     if (type === 'bike') {
@@ -351,32 +371,26 @@ export class PlayerVehicle {
     }
     this.driver.visible = false;
     this.body.add(this.driver);
-    let hasLamp = false; src.traverse((o) => { if (o.isMesh && vehiclePartName(o, src) === 'head') hasLamp = true; });
-    this.synth = !hasLamp;
-    if (!hasLamp) { this.headMat.dispose(); this.tailMat.dispose(); this.headMat = lampGlowMat(); this.tailMat = lampGlowMat(); this.body.add(new THREE.Mesh(vd.head, this.headMat), new THREE.Mesh(vd.tail, this.tailMat)); }
-    else if (!hasTail && vd.tail) this.body.add(new THREE.Mesh(vd.tail, this.tailMat));   // tail lamps painted on (truck): lenses on the body
-    // lights4: indicator / fog / reverse lenses on this model's own lamp surfaces (src is at the origin here)
-    {
-      const targets = [], box = new THREE.Box3(), mb = new THREE.Box3();
-      src.traverse((o) => {
-        if (!o.isMesh || movingPart(o, src)) return;
-        const k = vehiclePartName(o, src);
-        if (k === 'head' || k === 'tail' || k === 'rider' || /^int_|interior/i.test(o.name)) return;
-        targets.push(o); o.geometry.boundingBox || o.geometry.computeBoundingBox(); box.union(mb.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld));
-      });
-      const auxGeo = this.synth || box.isEmpty() ? vd.aux : buildAux(collectLamps(src, (o) => { const k = vehiclePartName(o, src); return k === 'head' || k === 'tail' ? k : null; }), targets, box);
-      if (auxGeo !== vd.aux) this.ownedGeometry.add(auxGeo);
-      this.auxMat = auxLampMat(false);
-      if (auxGeo?.attributes.position.count) { this.aux = new THREE.Mesh(auxGeo, this.auxMat); this.aux.frustumCulled = false; this.body.add(this.aux); }
+    // The lit lenses: patches of this model's own lamp surfaces (vehicle-lamps.js). On a bike the front ones
+    // are bolted to the fork and steer with it.
+    const patches = lampPatches(model, variant, vehiclePartName, vd.lift);
+    this.auxMat = auxLampMat(false);
+    this.lampAt = patches?.userData.heads.length ? patches.userData.heads : [[0, .8, vd.L / 2]];
+    if (patches) for (const [geometry, parent] of this.bars ? splitEnds(patches).map((g, i) => [g, i ? src : this.bars]) : [[patches, this.body]]) {
+      if (!geometry) continue;
+      const lens = new THREE.Mesh(geometry, this.auxMat);
+      lens.name = 'lit_lenses'; lens.frustumCulled = false; lens.renderOrder = .5;   // over the glass it shines through
+      if (parent === this.bars) lens.position.copy(this.bars.position).negate();
+      parent.add(lens); this.aux = lens;
     }
     // headlights
     // One headlight SpotLight is shared by every player vehicle and is never hidden: the number of
     // visible lights is baked into every lit shader, so toggling one recompiles them all.
     if (!this.trafficOnly) this.headlight = sharedHeadlight(scene);
     // low-beam pool on the road (brightens what is under it); the shared SpotLight lights the scene
-    const bg = beamGeometry();
     this.beamMat = beamMaterial();
-    this.beam = new THREE.Mesh(bg, this.beamMat); this.beam.scale.set(type === 'bike' ? 4.6 : 7.5, 1, type === 'bike' ? 14 : 23); this.beam.position.set(0, 0.07, vd.L / 2); this.beam.renderOrder = 4;
+    const [beamW, beamL] = beamSize(type);
+    this.beam = new THREE.Mesh(beamGeometry(), this.beamMat); this.beam.scale.set(beamW, 1, beamL); this.beam.position.set(0, .07, vd.L / 2 - .1); this.beam.renderOrder = 4;
     if (!this.trafficOnly) this.group.add(this.beam);
     scene.add(this.group);
     this.x = 0; this.z = 0; this.y = 0; this.yaw = 0; this.vx = 0; this.vz = 0; this.spin = 0;
@@ -438,6 +452,7 @@ export class PlayerVehicle {
     for (const seat of this.passengers || []) seat.occupant?.dispose();
     for (const geometry of this.ownedGeometry) geometry.dispose();
     this.interior?.dispose();
+    this.liner?.dispose();
     for (const material of this.tyreMaterials) material.dispose();
     this.registration.dispose();
     this.headMat.dispose(); this.tailMat.dispose(); this.centerStopMat?.dispose(); this.beamMat.dispose(); this.auxMat?.dispose();
@@ -458,7 +473,6 @@ export class PlayerVehicle {
     const lateral = this.vx * Math.cos(this.yaw) - this.vz * Math.sin(this.yaw);
     const offRoad = world.offRoad ? world.offRoad(this.x, this.z) : Math.abs(this.x) > 12.8 && Math.abs(this.z) < C.ZEND - 30;
     this.offRoad = offRoad;
-    const vmax = P.maxV * (offRoad ? 0.55 : 1);
     const power = this.condition ? Math.min(1,.28+this.condition.health*.012) : 1;
     const pedal = brake || hand || forward < -.08 ? 0 : throttle;
     const mass = P.mass || 1;
@@ -488,7 +502,7 @@ export class PlayerVehicle {
       const D = this.dyn, m = D.mass;
       if (!this.rigid && !this.vx && !this.vz) this.yawRate = 0;   // stopped from outside (reset, police): no leftover rotation
       if (!this.useRigid) { this.yawRate += this.spin; this.spin = 0; }     // aquaplane kicks land on the yaw rate
-      const ctl = driverControls(P, m, { throttle, brake, hand, reversing, forward, lateral, pedal: this.pedal, steer: this.steer, vmax, offRoad, aquaK, driven: drive });
+      const ctl = driverControls(P, m, { throttle, brake, hand, reversing, forward, lateral, pedal: this.pedal, steer: this.steer, spec: this.spec, tune: this.tune, offRoad, aquaK, driven: drive });
       ctl.drive*=power;
       if(this.wear && !this.mech) {
         ctl.drive*=this.wear.power; ctl.brake*=this.wear.brake; ctl.delta*=this.wear.steer;
@@ -510,11 +524,10 @@ export class PlayerVehicle {
         accel = -Math.sign(forward) * Math.min(Math.abs(forward) / dt, strength);
       } else if (reversing) {
         const reverseLimit = offRoad ? 3.8 : 5.5;
-        accel = -brake * P.accel * .32 * THREE.MathUtils.clamp(1 + forward / reverseLimit, 0, 1);
+        accel = -brake * Math.min(2.4, this.spec.launch * .6) * THREE.MathUtils.clamp(1 + forward / reverseLimit, 0, 1);
       } else {
-        const drag = (drive ? .27 : 2.8) + forward * forward * .0014;
-        const ratio = Math.max(0, forward) / vmax;
-        const engine = this.driveForce * power * THREE.MathUtils.clamp(1 - ratio * ratio, 0, 1);
+        const drag = drive ? resistance(this.spec, forward, offRoad) : 2.8 + forward * forward * .0014;
+        const engine = pull(this.spec, forward, this.tune) * power;
         accel = this.pedal * engine - Math.sign(forward) * Math.min(Math.abs(forward) / dt, drag);
       }
       speed = forward + (accel + grade) * dt;
@@ -601,6 +614,21 @@ export class PlayerVehicle {
     this.render(dt, night);
   }
 
+  // A new coat over every painted panel. Materials are shared between cars, so each gets its own copy once.
+  respray(color) {
+    this.paintColor = color.clone();
+    this.pcol?.copy(color);
+    const own = new Set(this.paint.values());
+    this.chassis.traverse((o) => {
+      if (!o.isMesh || Array.isArray(o.material) || !o.material.userData.paint || o.material.map) return;
+      if (!own.has(o.material)) {
+        if (!this.paint.has(o.material)) this.paint.set(o.material, copyFinish(o.material));
+        o.material = this.paint.get(o.material);
+      }
+      o.material.color.copy(color);
+    });
+  }
+
   groundVisuals(world, settle = false) {
     if (!world.driveSurfaceAt || this.trafficOnly) return;
     const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
@@ -627,6 +655,7 @@ export class PlayerVehicle {
     this.x = v.x; this.y = renderY; this.z = v.z; this.yaw = v.yaw;
     this.slope = v.pitch || 0; this.steerAngle = v.steer || 0; this.pitch = -(v.accel || 0) * 0.0024;
     this.roll = v.roll || 0; this.braking = v.braking; this.driven = !v.parked; this.lampSig = v.lampSig;
+    this.lampsDead = !!v.condition?.blown;
     for (const mat of this.paint.values()) mat.color.copy(v.pcol);
     for (const wheel of this.wheels) wheel.mesh.rotation.x = (v.distance || 0) / wheel.r % (Math.PI * 2);
     if (this.type === 'bike') this.lean = v.parked ? .14 : v.roll || 0;
@@ -810,35 +839,43 @@ export class PlayerVehicle {
         w.pivot.rotation.z = this.lean;
       }
     }
-    const on = this.driven ? 1 : 0;
+    // A burnt-out shell has no lamps, and a crushed end loses its own.
+    const dead = this.condition?.blown || this.lampsDead, on = this.driven && !dead ? 1 : 0;
+    const front = dead || this.headBroken ? 0 : 1, rear = dead || this.tailBroken ? 0 : 1, brake = this.braking && !dead;
+    const level = lampLevels(night * on, brake, this._level ||= {});
     if (this.plateLamp) this.plateLamp.emissiveIntensity = .19 * night * on;
-    const head = this.synth ? night * 9 * on : 0.28 + on * (0.4 + night * 9);
-    if (this.synth) this.headMat.color.setRGB(head, head * .95, head * .82);
-    else this.headMat.emissiveIntensity = this.headBroken ? 0 : night * on * 9;
-    const tl = this.synth ? night * 3 * on + (this.braking ? 1.2 + night * 3.5 : 0) : (0.16 + (0.18 + night * 2.8) * on) + (this.braking ? 1.6 + night * 3.5 : 0);
-    if (this.synth) this.tailMat.color.setRGB(tl, tl * .08, tl * .04);
-    else this.tailMat.emissiveIntensity = this.tailBroken ? 0 : night * on * 2.6 + (this.braking ? 1.65 + night * 3.5 : .018);
-    if (this.centerStopMat) this.centerStopMat.emissiveIntensity = this.braking ? 2.1 + night * 4 : 0;
+    this.headMat.emissiveIntensity = level.head * front;
+    this.tailMat.emissiveIntensity = level.tail * rear;
+    if (this.centerStopMat) this.centerStopMat.emissiveIntensity = brake ? 1.2 + night * 1.2 : 0;
     const lamp = this.headlight;
     if (lamp && this.driven) {
       lamp.owner = this;
       lamp.rig.position.copy(g.position); lamp.rig.rotation.set(this.slope || 0, this.yaw, 0, 'YXZ');
       if (this.rigid) lamp.rig.quaternion.copy(g.quaternion).multiply(this.chassis.quaternion);
-      lamp.spot.position.set(0, this.lift + 0.9, this.dims.L / 2);
-      lamp.spot.target.position.set(0, this.lift - 0.4, this.dims.L / 2 + 22);
-      lamp.spot.intensity = this.headBroken ? 0 : night * 70;
+      // from between the bulbs, just ahead of their lenses
+      const [, y, z] = this.lampAt[0];
+      lamp.spot.position.set(0, this.lift + y, z + .06);
+      lamp.spot.target.position.set(0, this.lift - 0.4, z + 22);
+      lamp.spot.intensity = night * 70 * on * front;
     }
-    this.beamMat.opacity = this.headBroken ? 0 : Math.min(1, night * on * 1.2);
+    this.beamMat.opacity = Math.min(1, night * 1.2) * on * front;
+    this.beam.visible = this.beamMat.opacity > .01;
+    if (!this.trafficOnly) {   // lie on the slope the car stands on
+      const slope = this.slope || 0;
+      this.beam.rotation.x = slope; this.beam.position.y = .07 - Math.sin(slope) * this.dims.L / 2;
+    }
     // signal lamps: traffic copies its own state (lampSig); a driven car indicates through its turns,
     // reverse lamps when backing up, fog lamps in dense fog
     if (this.aux) {
       const st = this.auxMat.userData.state.value, now = performance.now() / 1000;
-      if (this.trafficOnly) st.set(this.lampSig?.[0] || 0, this.lampSig?.[1] || 0, this.lampSig?.[2] || 0, 0);
+      this.auxMat.userData.main.value.set(level.low, level.tail, front, rear);
+      if (dead) st.set(0, 0, 0, 0);
+      else if (this.trafficOnly) st.set(this.lampSig?.[0] || 0, this.lampSig?.[1] || 0, this.lampSig?.[2] || 0, 0);
       else {
         const ind = this.indicator, side = this.hazard ? 2 : this.driven ? ind.side : 0;
         // blink phase from the moment the lamp came on, so a fresh signal starts lit (not mid-cycle dark)
-        const blink = side && (now - ind.since) * 1.5 % 1 < 0.5 ? 4 + night : 0;
-        st.set(side === 2 || side > 0 ? blink : 0, side === 2 || side < 0 ? blink : 0, this.driven ? (this.fogLamp || 0) * 2 : 0, this.driven && this.reversing ? 2.2 + night : 0);
+        const blink = side && (now - ind.since) * 1.5 % 1 < 0.5 ? 1 : 0;
+        st.set(side === 2 || side > 0 ? blink : 0, side === 2 || side < 0 ? blink : 0, this.driven ? this.fogLamp || 0 : 0, this.driven && this.reversing ? .7 + night * .3 : 0);
       }
     }
   }
@@ -952,14 +989,16 @@ export class Walker {
     const surface = world.walkAt || world.heightAt;
     const h = Math.max(propHeight,surface(this.x, this.z, this.y));
     if (inp.jump && this.ground && !inp.crouch) {
-      this.vy = 4.6; this.ground = false; this.airTime = 0;
+      this.vy = this.climb || 4.6; this.ground = false; this.airTime = 0;
     }
+    this.climb = 0;
     if (this.y-h > .55) this.ground = false;
     if (!this.ground) { this.vy -= 14 * dt; this.y += this.vy * dt; }
     // on the ground: ease over steps instead of snapping (a step is ~0.34 m)
     if (this.ground && this.vy <= 0 && Math.abs(this.y - h) < 0.6) { this.y += (h - this.y) * Math.min(1, dt * 14); this.vy = 0; if (this.y < h - 0.12) this.y = h - 0.12; }
     else if (this.y <= h) {
       if (!this.ground && this.vy < -2.4) {
+        if (this.vy < -9.4) this.onFall?.(-this.vy);
         this.onStep?.(this.group.position, 0, 'land');
         this.landTime = 0;
         this.landWeight = THREE.MathUtils.clamp((-this.vy - 2.4) / 5, .25, 1);

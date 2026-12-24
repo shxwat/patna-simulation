@@ -67,6 +67,8 @@ Select **Play** to start on foot behind the Fortuner on Marine Drive. Walk up to
 
 ### Naya Shehar
 
+Story mode is hidden for now: the title offers **Play**, which opens free roam, and story saves are kept untouched. `ENABLED` in `src/story/enabled.js` brings it back and `?storymode` shows it in one tab. The rest of this section describes the game with the story on.
+
 **New Game** opens on the train. Follow the prompts at Patna Junction and use the map on the ride to Digha. Stay for the convoy after chai. In Apni Kamai, collect each order on foot, stop the Bullet at the pin and walk over to the customer. Follow the night ride in Raat Ka Haadsa to finish Act 1.
 
 **Continue** resumes the current scene. Older saves that ended at chai continue with the convoy. After Act 1 it returns you to your last safe position on foot, including when you quit while driving. Older completed saves without a position use the default spawn. Progress is stored in this browser under `patna.career.v1`. Starting over asks for confirmation. Use **Pause → Progress & Garage** to replay Act 1 or access your garage.
@@ -290,6 +292,7 @@ The browser suites serve the checkout to Chromium. The module check reads the br
 |---|---|
 | `node tools/road-sweep.mjs --streets lanes.jsonl` | Checks static car clearance at intervals up to 1 m on loaded local and service roads. Reports side or heading adjustments, end stops and flooding. Requires a dry reset within 50 m on land or 180 m when submerged. |
 | `node tools/graphics-check.mjs [output-directory]` | Checks WebGL programs and rendered frames across four presets at Marine Drive and Patna Junction. Optionally saves PNGs. Frame timings are short samples in headless Chromium. |
+| `node tools/spray-garage-check.mjs [garage id]` | Drives a wrecked car into every drive-in garage and checks repair, unchanged paint, exit, wanted level and interruptions. |
 | `node tools/garage-memory-check.mjs` | Alternates Swift and Fortuner 30 times through the garage and checks plate geometry reuse and renderer counts. |
 | `node tools/mobile-endurance.mjs` | Samples touch Chromium frame times with normal and throttled CPU, then simulates 30 minutes with sparse rendering and checks memory after garbage collection. |
 | `node tools/free-roam-check.mjs` | Exercises every loaded vehicle on a clear straight, then checks city and flyover resets, detention and mixed keyboard inputs with traffic enabled. |

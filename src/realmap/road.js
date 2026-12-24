@@ -5,6 +5,7 @@ import { Tiles } from './batch.js';
 import { FLYOVER_AO } from './structure-ao.js';
 import { EMB, CW_IN, CW_OUT, PARAPET } from './data.js';
 import { promenadeAt, PY } from './promenade.js';
+import { underpassCut, slopeAround } from './kurji-underpass.js';
 import { hedgeGeometry, cardFoliageMaterial, cardDepthMaterial, soilBedMaterial } from './trees.js';   // median planting
 
 const MEDIAN_MAX = 14;      // wider gaps get a kerb strip on each side and open ground between
@@ -55,8 +56,10 @@ export function buildRoad(cws, mats, tileSize = 500, opts = {}) {
       const bridge = c.b[i] === 1;
       const out = [c.nx[i], 0, c.nz[i]], inn = [-c.nx[i], 0, -c.nz[i]];
       // asphalt
-      T.get(mx, mz, 'road').quad(P(c, i, CW_IN, 0.02), P(c, i, CW_OUT, 0.02), P(c, j, CW_OUT, 0.02), P(c, j, CW_IN, 0.02), UP,
-        [[0, v0], [1, v0], [1, v1], [0, v1]],
+      // (where the two carriageways run into each other each stops at the line half way between them)
+      const in0 = Math.max(CW_IN, -c.gap[i]), in1 = Math.max(CW_IN, -c.gap[j]), u0 = (in0 - CW_IN) / (CW_OUT - CW_IN), u1 = (in1 - CW_IN) / (CW_OUT - CW_IN);
+      T.get(mx, mz, 'road').quad(P(c, i, in0, 0.02), P(c, i, CW_OUT, 0.02), P(c, j, CW_OUT, 0.02), P(c, j, in1, 0.02), UP,
+        [[u0, v0], [1, v0], [1, v1], [u1, v1]],
         {r: open.inner[i] || open.median[i] ? 0 : 1, g: open.outer[i] ? 0 : 1, b: approach[i]});
       // outer parapet (New Jersey style block, 1.0 m); [real-river] opts.gap opens it at the at-grade ghats
       if (withParapets && !(opts.gap && opts.gap(c, i))) parapet(T, c, i, j, 1);
@@ -97,8 +100,9 @@ export function buildRoad(cws, mats, tileSize = 500, opts = {}) {
         for (const sg of [-1, 1]) con.quad(P(c, i, gc + sg * 4.6, -1.0), P(c, j, gc + sg * 4.6, -1.0), P(c, j, gc + sg * 2.7, GIRDER), P(c, i, gc + sg * 2.7, GIRDER), [c.nx[i] * sg, -0.7, c.nz[i] * sg], null, cDeck);
         con.quad(P(c, i, gc - 2.7, GIRDER), P(c, i, gc + 2.7, GIRDER), P(c, j, gc + 2.7, GIRDER), P(c, j, gc - 2.7, GIRDER), [0, -1, 0], null, cDeck);
       } else if (!(opts.noRiverSlope && c.dir === 1)) {   // [real-river] river side: stone pitching in riverside.js
-        // embankment slope on the outside, 1:2 down to the ground
-        T.get(mx, mz, 'slope').quad(P(c, i, PARAPET + 0.15, -0.4), P(c, j, PARAPET + 0.15, -0.4), P(c, j, PARAPET + 0.15 + EMB * 2, -EMB - 0.3 - c.elevation(j)), P(c, i, PARAPET + 0.15 + EMB * 2, -EMB - 0.3 - c.elevation(i)), [out[0], 1, out[2]]);
+        // embankment slope on the outside, 1:2 down to the ground, open where a lane passes below the road
+        if (underpassCut(c, i)) slopeAround(c, i, 'city', (...p) => T.get(mx, mz, 'slope').quad(...p.map((v) => v.slice(0, 3)), [out[0], 1, out[2]]));
+        else T.get(mx, mz, 'slope').quad(P(c, i, PARAPET + 0.15, -0.4), P(c, j, PARAPET + 0.15, -0.4), P(c, j, PARAPET + 0.15 + EMB * 2, -EMB - 0.3 - c.elevation(j)), P(c, i, PARAPET + 0.15 + EMB * 2, -EMB - 0.3 - c.elevation(i)), [out[0], 1, out[2]]);
       }
     }
   }
@@ -117,6 +121,7 @@ export function buildRoad(cws, mats, tileSize = 500, opts = {}) {
 const GIRDER = -2.6;   // box girder soffit under the viaduct deck
 export function buildRoadPiers(cws, network, terrainAt, tileSize = 500) {
   const tiles = new Tiles(tileSize);
+  tiles.columns = [];
   const concrete = new THREE.Color(0xb9b4aa), dark = new THREE.Color(0x8d8a84);
   for (const c of cws) for (let i = 4; i < c.n - 4; i += 8) {
     if (c.b[i] !== 1) continue;
@@ -125,7 +130,7 @@ export function buildRoadPiers(cws, network, terrainAt, tileSize = 500) {
     const base = terrainAt(x, z) - 0.4, top = GIRDER + c.elevation(i);
     const cap = [-2.9, 0, 2.9].map(u => ({ x: x + nx * u, z: z + nz * u, r: 1.38, bottom: top - 1.3, top: top + 0.2 }));
     if (base >= top - 1.3 || !network.support(x, z, 0.95, base, top - 1.3, null, cap)) continue;
-    pier(tiles.get(x, z, 'conc'), x, z, Math.atan2(nx, nz), base, top, concrete, dark);
+    tiles.columns.push(pier(tiles.get(x, z, 'conc'), x, z, Math.atan2(nx, nz), base, top, concrete, dark));
   }
   return tiles;
 }
@@ -156,6 +161,8 @@ export function pier(b, x, z, yaw, bot, top, c1, c2, size = {}) {
   // bearing pads
   const pad = size.pads ?? 2.1;
   for (const a of [-pad, pad]) for (const s of [-1, 1]) b.quad(pt(a - 0.35, s * 0.35, top + 0.02), pt(a + 0.35, s * 0.35, top + 0.02), pt(a + 0.35, s * 0.35, top + 0.2), pt(a - 0.35, s * 0.35, top + 0.2), [tx * s, 0, tz * s], null, c2);
+  // the solid column, as a box for the collision grid
+  return { x, z, hw: r * .9, hl: r * .9, yaw, bottom: bot, top: top - capH };
 }
 
 // Parapets share the same per-edge opening data as the raised median and lamps.
@@ -299,7 +306,7 @@ export function buildMedianShrubs(cws, R = Math.random, quality = {}, openings) 
           c.P.push(cw.x[k] + cw.nx[k] * off, y + dy, cw.z[k] + cw.nz[k] * off); c.C.push(sh, sh, sh);
         }
       }
-      for (let q = 0; q < 3; q++) c.I.push(base + q, base + q + 1, base + 4 + q + 1, base + q, base + 4 + q + 1, base + 4 + q);
+      for (let q = 0; q < 3; q++) c.I.push(base + q, base + 4 + q + 1, base + q + 1, base + q, base + 4 + q, base + 4 + q + 1);
     }
   }
   // bushes, clear of the median lamps (every 9th sample from 3, in the middle of the median)

@@ -16,10 +16,10 @@ export class TileBounds {
   }
 
   add(mesh) {
-    const geometry = mesh.geometry;
-    if (!geometry.boundingBox) geometry.computeBoundingBox();
+    const source = mesh.isInstancedMesh ? mesh : mesh.geometry;
+    if (!source.boundingBox) source.computeBoundingBox();
     // Leave room for surface depth offsets and world-coordinate rounding.
-    this.meshes.set(mesh, geometry.boundingBox.clone().expandByScalar(.5));
+    this.meshes.set(mesh, source.boundingBox.clone().expandByScalar(.5));
   }
 
   remove(mesh) {

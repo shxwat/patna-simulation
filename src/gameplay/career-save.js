@@ -1,3 +1,5 @@
+import { garageIds, garageName } from '../vehicles/catalog.js';
+
 // Only IDs are needed to carry older records across Act 1 upgrades.
 // Importing the old route catalogue would also ship retired missions at startup.
 const legacyIds = [
@@ -20,8 +22,7 @@ const legacyIds = [
   'detail',
   'help',
 ];
-export const prices = { Motorbike_03: 0, Auto: 3500, Swift: 6500, Thar: 12000, Scorpio: 18000, Fortuner: 28000 };
-export const label = (id) => (id === 'Motorbike_03' ? 'Used bike' : id);
+export const label = garageName;
 export const saveKey = 'patna.career.v1';
 export function fresh() {
   return {
@@ -29,7 +30,7 @@ export function fresh() {
     rep: 0,
     chapter: 0,
     ride: 'Motorbike_03',
-    owned: ['Motorbike_03'],
+    owned: [...garageIds],
     tuned: [],
     home: false,
     fuel: 100,
@@ -52,11 +53,13 @@ export function restore(raw) {
     s.health > 100 ||
     !Array.isArray(s.owned) ||
     !s.owned.includes(s.ride) ||
-    !s.owned.every((k) => Object.hasOwn(prices, k)) ||
+    !s.owned.every((k) => garageIds.includes(k)) ||
     !Array.isArray(s.tuned) ||
     !s.tuned.every((k) => s.owned.includes(k))
   )
     return fresh();
+  // The whole garage is free. Older saves only list the rides they paid for.
+  s.owned = [...garageIds];
   // Optional fields extend v1 saves without invalidating an active checkpoint.
   const records = {};
   for (const id of legacyIds) {

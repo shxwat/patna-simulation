@@ -1,12 +1,16 @@
 import { SpatialGrid } from './city.js';
 import { streetWidth } from './network.js';
 import { barrierSpan, jerseyBarrierMeshes } from '../world/jersey-barrier.js';
+import { bedHalf, joinRuns, plantedMedians } from './planted-median.js';
+
+const ELEVATED=/flyover|bridge|underpass|atal path/i;
 
 // Fit the separator between mapped pairs, rather than putting a wall on a
 // two-way centreline. In left-hand traffic the median is on the driver's right.
-export function cityMedians(world) {
+// main(road) picks the roads, minGap..maxGap is the clear strip between the two carriageways. Calls run(points, segment)
+// for every unbroken stretch, points being [x, y, z, gap] every 1.25 m or less.
+export function medianRuns(world,{main,minGap,maxGap},emit) {
   const index=new SpatialGrid(40), candidates=[], nearby=new Set();
-  const strips=[], barrierPlacements=[];
   for(const road of world.streets){
     if(road.br)continue;
     const pts=road.ow===-1?road.pts.slice().reverse():road.pts;
@@ -15,7 +19,7 @@ export function cityMedians(world) {
       if(len<.1)continue;
       const seg={x,z,tx:(u-x)/len,tz:(v-z)/len,len,road,half:streetWidth(road)/2};
       index.addBox(Math.min(x,u),Math.min(z,v),Math.max(x,u),Math.max(z,v),seg);
-      if(road.ow && road.cls<=1 && !road.crossSection && !/flyover|bridge|underpass|atal path/i.test(road.name||'')){
+      if(road.ow && main(road) && !road.crossSection && !ELEVATED.test(road.name||'')){
         seg.main=true;
         if(seg.tx>0 || (seg.tx===0 && seg.tz>0))candidates.push(seg);
       }
@@ -32,7 +36,7 @@ export function cityMedians(world) {
       if(along<-.3 || along>b.len+.3)continue;
       const dx=b.x+b.tx*along-x,dz=b.z+b.tz*along-z;
       const distance=-s.tz*dx+s.tx*dz, gap=distance-s.half-b.half;
-      if(distance>=best || gap>4.5 || gap<-.8 || distance<8.6)continue;
+      if(distance>=best || gap>maxGap || gap<minGap || distance<8.6)continue;
       best=distance;pair=b;
     }
     if(!pair)return;
@@ -48,29 +52,12 @@ export function cityMedians(world) {
     }
     if(world.trafficSurfaceAt(px,pz,y,.8)||world.containsBuilding?.(px,pz,.55)||
        world.overheadAt(px,pz)!=null||world.landClassAt(px,pz)===1)return;
-    return [px,y,pz];
+    return [px,y,pz,best-s.half-pair.half];
   }
-  const walls=new SpatialGrid(15), check=new Set();
   for(const s of candidates){
     const n=Math.ceil(s.len/1.25);
     let last=null,run=[];
-    const finish=()=>{
-      if(run.length>=6){
-        const strip={name:s.road.name||'Arterial',points:run};
-        strips.push(strip);
-        // Group adjacent straight blocks for collision and broad-phase lookup.
-        for(let i=0;i<run.length-1;i+=4){
-          const [ax,ay,az]=run[i],[bx,by,bz]=run[Math.min(i+4,run.length-1)];
-          const wall=world.addOBB((ax+bx)/2,(az+bz)/2,.31,Math.hypot(bx-ax,bz-az)*.5,Math.atan2(bx-ax,bz-az));
-          walls.addBox(wall.x-5,wall.z-5,wall.x+5,wall.z+5,wall);
-          wall.divider=true; wall.top=Math.max(ay,by)+.98;
-        }
-        for(let i=0;i<run.length-1;i+=2){
-          barrierSpan(barrierPlacements,run[i],run[Math.min(i+2,run.length-1)],.5);
-        }
-      }
-      run=[];
-    };
+    const finish=()=>{ if(run.length>=6)emit(run,s); run=[]; };
     for(let i=0;i<=n;i++){
       const p=medianAt(s,i*s.len/n);
       if(!p || (last && Math.hypot(p[0]-last[0],p[2]-last[2])>1.5))finish();
@@ -79,14 +66,49 @@ export function cityMedians(world) {
     }
     finish();
   }
-  const barrierMeshes=jerseyBarrierMeshes(barrierPlacements,'whiteBlack');
-  function contains(x,z){
-    check.clear();
-    for(const o of walls.around(x,z,0,check)){
+}
+
+// Boxes standing in a median, for collision and for keeping stalls, parked bikes and walkers off it.
+class MedianWalls {
+  constructor(world){ this.world=world; this.grid=new SpatialGrid(15); this.found=new Set(); }
+  // four spans of a run share one box
+  add(run,half,height,pad){
+    for(let i=0;i<run.length-1;i+=4){
+      const [ax,ay,az]=run[i],[bx,by,bz]=run[Math.min(i+4,run.length-1)];
+      const wall=this.world.addOBB((ax+bx)/2,(az+bz)/2,half,Math.hypot(bx-ax,bz-az)*.5,Math.atan2(bx-ax,bz-az));
+      wall.divider=true; wall.top=Math.max(ay,by)+height; wall.keepOut=pad;
+      this.grid.addBox(wall.x-5,wall.z-5,wall.x+5,wall.z+5,wall);
+    }
+  }
+  contains(x,z){
+    this.found.clear();
+    for(const o of this.grid.around(x,z,0,this.found)){
       const dx=x-o.x,dz=z-o.z;
-      if(Math.abs(dx*o.c-dz*o.s)<2.45 && Math.abs(dx*o.s+dz*o.c)<o.hl+.55)return true;
+      if(Math.abs(dx*o.c-dz*o.s)<o.keepOut && Math.abs(dx*o.s+dz*o.c)<o.hl+.55)return true;
     }
     return false;
   }
-  return {strips,contains,meshes:barrierMeshes};
+}
+
+export function cityMedians(world,{low=false}={}) {
+  const strips=[], barrierPlacements=[], walls=new MedianWalls(world);
+  medianRuns(world,{main:road=>road.cls<=1,minGap:-.8,maxGap:4.5},(run,s)=>{
+    // Ashok Rajpath at the Kurji bridge has the low black and yellow block of kurji-divider.js
+    if(world.underpass?.list.length && run[0][0]>2380 && run[0][0]<2460 && run[0][2]<-3515 && run[0][2]>-3600)return;
+    strips.push({name:s.road.name||'Arterial',points:run});
+    walls.add(run,.31,.98,2.45);
+    for(let i=0;i<run.length-1;i+=2){
+      barrierSpan(barrierPlacements,run[i],run[Math.min(i+2,run.length-1)],.5);
+    }
+  });
+  // The town's two-lane one-way pairs (Boring Road and its like) are parted by a planted bed.
+  const beds=[];
+  medianRuns(world,{main:road=>road.cls===2,minGap:1.7,maxGap:7},(run,s)=>beds.push({run,name:s.road.name||'Street'}));
+  for(const {run,name} of joinRuns(world,beds)){
+    strips.push({name,points:run,planted:true});
+    walls.add(run,bedHalf(run),.46,bedHalf(run)+.75);
+  }
+  const planted=plantedMedians(world,beds.map(b=>b.run),{low});
+  world.medianTrees=planted.trees;
+  return {strips,contains:(x,z)=>walls.contains(x,z),meshes:[...jerseyBarrierMeshes(barrierPlacements,'whiteBlack'),...planted.meshes]};
 }

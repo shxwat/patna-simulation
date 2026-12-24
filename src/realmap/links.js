@@ -121,12 +121,40 @@ export function decodeLinks(records, terrainAt, bridgeHeight, mainHeight, overMa
     l.endConnected=[l.nodes[0],l.nodes.at(-1)].map((n,i)=>n.edges.length>1||l.joins.some(([j])=>j===(i?l.p.length-1:0)));
     delete l.nodes;
   }
+  layerLinks(links);
   return links;
+}
+
+// Ramps that merge or cross at one level overlap. Give every pair that shares ground its own height, 7 mm apart, the
+// longer way on top: with less the two asphalts trade places from pixel to pixel in the distance.
+function layerLinks(links) {
+  const layer = new Map(), cells = new Map(), CELL = 12, key = (x, z) => Math.floor(x / CELL) * 100003 + Math.floor(z / CELL);
+  const length = (l) => l.p.reduce((s, q, i) => i ? s + Math.hypot(q[0] - l.p[i - 1][0], q[1] - l.p[i - 1][1]) : 0, 0);
+  for (const l of links.filter((l) => !l.foot).map((l) => [l, length(l)]).sort((a, b) => b[1] - a[1]).map(([l]) => l)) {
+    const own = [], shared = new Map();
+    for (let i = 0; i + 1 < l.p.length; i++) {
+      const [ax, az] = l.p[i], [bx, bz] = l.p[i + 1], L = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(L / 2));
+      for (let k = 0; k < n; k++) for (const u of [-.9, -.45, 0, .45, .9]) {
+        const t = (k + .5) / n, x = ax + (bx - ax) * t - (bz - az) / (L || 1) * u * l.hw, z = az + (bz - az) * t + (bx - ax) / (L || 1) * u * l.hw;
+        const y = blend(l.y[i], l.y[i + 1], t), spot = [x, z, y, l], near = new Set();
+        for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const q of cells.get(key(x + a * CELL, z + b * CELL)) || []) {
+          if (!near.has(q[3]) && Math.abs(q[2] - y) < .2 && Math.hypot(q[0] - x, q[1] - z) < 1.6) near.add(q[3]);
+        }
+        for (const m of near) shared.set(m, (shared.get(m) || 0) + 1);
+        own.push(spot);
+      }
+    }
+    // a plain joint end to end touches in a few points only and stays level
+    const taken = new Set([...shared].filter(([, n]) => n >= 6).map(([m]) => layer.get(m)));
+    let k = 0; while (taken.has(k)) k++;
+    layer.set(l, k); l.lift = .008 - Math.min(k, 3) * .007;   // all under the carriageway's 2 cm
+    for (const q of own) { const c = key(q[0], q[1]); if (!cells.has(c)) cells.set(c, []); cells.get(c).push(q); }
+  }
 }
 
 const allLinks = () => true;
 export const vehicleLink = link => !link.foot;
-export const linkAsphaltLift = link => 0.008 + (link.id % 139) * 0.00005;
+export const linkAsphaltLift = link => link.lift ?? 0.008 + (link.id % 139) * 0.00005;
 
 export class LinkIndex {
   constructor(links,cell=25) {
@@ -304,7 +332,7 @@ class WallIndex {
 }
 
 export function buildLinks(links, tiles, terrainAt, network, islands, { streetSurface = false, streetAt = () => false } = {}) {
-  const banks = new BankIndex(), walls = new WallIndex();
+  const banks = new BankIndex(), walls = new WallIndex(), columns = [];
   const asphalt = new THREE.Color(0x5d5e61), wall = new THREE.Color(0xa9a59c), dark = new THREE.Color(0x85827c);
   // outward faces (slab edges, retaining walls) in the same fair-faced concrete as the parapet: in the shade of a
   // ramp the darker soffit tint read as a black wall (the Digha loop abutments); only soffits keep it
@@ -451,8 +479,8 @@ export function buildLinks(links, tiles, terrainAt, network, islands, { streetSu
       const base = terrainAt(x, z) - 0.35, top = blend(l.y[k], l.y[k + 1], u) - SLAB;
       if (top - base < 2.4 || !network.support(x, z, 0.99, base, top, l)) continue;
       const nx = blend(frames[k][0], frames[k + 1][0], u), nz = blend(frames[k][1], frames[k + 1][1], u);
-      pier(tiles.get(x, z, 'conc'), x, z, Math.atan2(nx, nz), base, top, wall, dark,
-        { r: Math.min(0.85, hw * 0.24), cap: Math.max(1.4, hw * 0.82), neck: Math.min(1.05, hw * 0.3), depth: 0.8, height: 1.05, pads: hw * 0.5 });
+      columns.push(pier(tiles.get(x, z, 'conc'), x, z, Math.atan2(nx, nz), base, top, wall, dark,
+        { r: Math.min(0.85, hw * 0.24), cap: Math.max(1.4, hw * 0.82), neck: Math.min(1.05, hw * 0.3), depth: 0.8, height: 1.05, pads: hw * 0.5 }));
     }
   }
   // Fill the wedges between the cross-sections of ways ending on one OSM node.
@@ -465,5 +493,5 @@ export function buildLinks(links, tiles, terrainAt, network, islands, { streetSu
       road.quad(ring[0], ring[i], ring[i + 1], ring[i + 1], [0, 1, 0], null, asphalt);
     }
   }
-  return { banks, walls };
+  return { banks, walls, columns };
 }

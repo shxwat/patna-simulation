@@ -1,13 +1,16 @@
 import { installZones } from './zones.js';
+import { updateBarrierDetail } from '../../world/jersey-barrier.js';
 import { registerPoles } from '../../world/streetlight-impact.js';
+import { onSprayLot } from '../../gameplay/spray-lots.js';
 import { deckStrips, deckClearance } from '../../realmap/deck-clearance.js';
 import { circleFootprint, circleOBB } from '../../core/collision.js';
 import { cityMedians } from '../../realmap/city-medians.js';
+import { openUnderpasses } from '../../realmap/kurji-underpass.js';
 import { marketSpawn } from '../../realmap/market.js';
 import { installMinimap } from './minimap.js';
 import { isUnifiedCity } from '../geography.js';
 import { cityTransform } from '../patna-junction/geo.js';
-import { templePlazaContains, forecourtContains, templeTrees, autoStandLoop } from '../patna-junction/forecourt.js';
+import { templePlazaContains, forecourtContains, yardContains, templeTrees, autoStandLoop } from '../patna-junction/forecourt.js';
 import { DistrictOverview } from '../../stream/district-overview.js';
 import { maidanOutline, maidanOpen, patchOverview, GOLGHAR_PARK, inGolgharPark } from '../../realmap/landmark-patch.js';
 import { StreetTiles } from '../../stream/street-tiles.js';
@@ -102,6 +105,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   }
   const index = new RoadIndex(cws);
   eb.pair(wb, index); wb.pair(eb, index);
+  W.underpass = openUnderpasses(cws);   // earth lanes below the road at Kurji and Digha
   W.cws = cws; W.index = index;
   let xr = [1e9, -1e9], zr = [1e9, -1e9];
   for (const c of cws) for (let i = 0; i < c.n; i++) { xr[0] = Math.min(xr[0], c.x[i]); xr[1] = Math.max(xr[1], c.x[i]); zr[0] = Math.min(zr[0], c.z[i]); zr[1] = Math.max(zr[1], c.z[i]); }
@@ -273,8 +277,15 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     }
     return best;
   };
+  // The junction's platforms and tracks: nothing that lines a street belongs on them.
+  const inYard = W.inYard = (x, z, margin = 0) => {
+    const p = cityTransform.fromCity(x, z);
+    return yardContains(p.x, p.z, margin) || forecourtContains(p.x, p.z, margin);
+  };
+  // Street furniture keeps to the streets: no transformer, stall or rubbish heap on the lawns of Golghar or the Maidan.
+  const lawn = maidanOutline(land), kept = (x, z, margin) => inYard(x, z, margin) || inGolgharPark(x, z) || maidanOpen(lawn, x, z, 1);
   const houses = realHouses(scene, { buildings: osm.district ? [] : allB, groundAt: (x, z) => terrain.at(x, z),
-    streets, pois: osm.poi.pois, streetCls, clearRoadVolume: (...volume) => network.check(...volume), onNight, quality });
+    streets, pois: osm.poi.pois, streetCls, reserved: kept, clearRoadVolume: (...volume) => network.check(...volume), onNight, quality });
   W.cityUpdate = (camera) => houses.update(camera.position);
   W.allB = allB; W.houses = houses; W.streets = streets; W.streetWidths = STREET_WIDTHS; W.streetCls = streetCls; W.terrainAt = (x, z) => terrain.at(x, z); W.landClassAt = (x, z) => land.classAt(x, z);
   const citySideBits = buildCitySide(scene, W, { cws, index, land, terrain, allB, streets, streetCls, quality, stream, citySide });
@@ -334,7 +345,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   await stage('Building flyovers and ramps');
   // ---------- junction ramps ----------
   // Compile bridges and road links together before placing supports.
-  const RB = buildRealBridges({ osm, index, cws, terrain, land, quality, concMat, onNight, streets, wet });
+  const RB = buildRealBridges({ osm, reserved: inYard, index, cws, terrain, land, quality, concMat, onNight, streets, wet });
   const { links, linkIndex, network } = RB;
   { // the river-side stone pitching, pushed under the ramps cut into it (riverside.js buildPitching)
     const pq = {};
@@ -415,7 +426,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   }
   stats.decks = RB.decks.length;
   const linkT = new Tiles(500);
-  const { banks, walls } = buildLinks(links, linkT, (x, z) => terrain.at(x, z), network, islands, { streetSurface: !!(osm.streetMesh || osm.district), streetAt: (x, z) => streetCls(x, z, 1.5) >= 0 });
+  const { banks, walls, columns: linkColumns } = buildLinks(links, linkT, (x, z) => terrain.at(x, z), network, islands, { streetSurface: !!(osm.streetMesh || osm.district), streetAt: (x, z) => streetCls(x, z, 1.5) >= 0 });
   for (const m of linkT.meshes({ link: linkMat, marked: markedMat, conc: concMat, median: medianMat, slope: slopeMat }, { shadow: { conc: true } })) { add(m); stream.add(m, 2400); }
   stats.ramps = links.length;
   const sGridQ = new SpatialGrid(50);
@@ -450,7 +461,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     // the embankment. Keep asphalt continuous at that change of grade.
     const gh = river.ghatAt(x, z);
     const r = index.query(x, z, 36, -1, q);
-    if (r && r.c.b[r.i] !== 1 && !pastEnd(r)) {
+    if (r && r.c.b[r.i] !== 1 && !pastEnd(r) && !W.underpass.open(x, z)) {
       const gap = r.c.gap[r.i], sep = gap > MEDIAN_MAX;
       const lo = sep ? CW_IN - 0.5 : -gap - 0.3;
       const level = r.c.elevation(r.i, r.along);
@@ -473,6 +484,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   // query, since district surfaces can change on the next streaming tick.
   const heightAt = (x, z, y, foot, ground = W.groundAt(x, z)) => {
     if (y === undefined) return ground;
+    if (y < -5.4 && W.underpass.roofed(x, z)) return terrain.at(x, z);   // inside the bank, on the lane's floor
     const deck = W.deckAt(x, z, y);
     // At a grade separation retain the surface nearest the actor. Allow a
     // normal road step on entry and use the same deck profile at every axle.
@@ -536,6 +548,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   };
   // env-life: height of a deck / flyover passing over (x, z) at least 3.2 m above the ground, or null (rain shelter)
   W.overheadAt = (x, z) => {
+    if (W.underpass.roofed(x, z)) return -5.5;   // the soffit of a lane's box below the road
     const g = W.groundAt(x, z), d = W.deckAt(x, z);
     if (d !== null && d - g > 3.2) return d;
     for (let y = g + 4; y < g + 26; y += 3) { const l = linkIndex.query(x, z, y, lq); if (l && l.d < l.hw - 0.5 && l.y - g > 3.2) return l.y; }
@@ -708,9 +721,13 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     return pushOutOfBuildings(x, z, r, y);
   };
   W.trafficSurfaceAt = (x, z, y, margin = 0.6) => network.trafficAt(x, z, y, margin);
+  const rampQuery = {};
   W.pedestrianRoadAt = (x, z, y, margin = 0) => {
     if (W.trafficSurfaceAt(x, z, y, margin)) return true;
     if (Math.abs(y - terrain.at(x, z)) > 0.65) return false;
+    // where a ramp climbs through body height nobody can walk on the ground below it
+    const ramp = linkIndex.query(x, z, y + 1.5, rampQuery);
+    if (ramp && ramp.d < ramp.hw + .3 && ramp.y - y > .5 && ramp.y - y < 2.3) return true;
     if (W.dividerAt?.(x, z)) return true;
     const lift = streetLift(x, z);
     return (lift === null || lift < 0.1) && network.streetAt(x, z, margin);
@@ -757,6 +774,16 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     const r = Math.abs(o.s) * hw + Math.abs(o.c) * hl + 8;
     for (let k = Math.floor((z - r) / 20); k <= Math.floor((z + r) / 20); k++) { if (!W.grid.has(k)) W.grid.set(k, []); W.grid.get(k).push(o); }
     W.obbs.push(o); return o;
+  };
+  houses.addSolid = W.addOBB;
+  // the earth lanes to the river and the underpasses they take stay open
+  houses.laneAt = (x, z, r) => !!W.kucchaAt?.(x, z, r) || !!W.underpass.roofed(x, z) || !!W.underpass.open(x, z);
+  houses.occupied = (x, z, r) => { const y = terrain.at(x, z); return W.bounds(x, z, r, true, x, y) || !!W.maidanTrail?.(x, z) || !!W.dividerAt?.(x, z) || houses.laneAt(x, z, r) || !!W.standingAt?.(x, z, r) || W.landClassAt(x, z) === 1; };
+  houses.removeSolids = (solids) => {
+    const gone = new Set(solids), rows = new Set();
+    for (const o of solids) for (let k = Math.floor((o.z - 12) / 20); k <= Math.floor((o.z + 12) / 20); k++) rows.add(k);
+    W.obbs = W.obbs.filter((o) => !gone.has(o));
+    for (const k of rows) if (W.grid.has(k)) W.grid.set(k, W.grid.get(k).filter((o) => !gone.has(o)));   // a new row: walkerWalls caches by identity
   };
   registerPoles(W,...L.meshes,10,L.lampPos,1,L.darken);
   if (RB.streetlights) registerPoles(W,...RB.streetlights,9,RB.lampPos.slice(-RB.streetlights[0].count));
@@ -854,10 +881,11 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
           const scale = Math.hypot(row[1], row[2], row[3]);
           return !linkIndex.intersects(row[13], row[15], 5 * scale, row[14] + 5, row[14] + 11 * scale);
         };
-        const outsidePaving = foliage.filter(row => crownClear(row) && !onSabhyataBank(row[13],row[15]) && W.dwarGround?.(row[13], row[15]) == null && !parkLandmarkPaving(row[13], row[15]) &&
+        const outsidePaving = foliage.filter(row => crownClear(row) && !W.kucchaAt?.(row[13], row[15], row[0] < 5 ? 1.6 : 1.1) && !(row[0] < 5 && W.standingAt?.(row[13], row[15], .6)) && !onSprayLot(row[13], row[15], row[0] < 5 ? 2.2 : .6) && !onSabhyataBank(row[13],row[15]) && W.dwarGround?.(row[13], row[15]) == null && !parkLandmarkPaving(row[13], row[15]) &&
           W.offRoad(row[13], row[15]) && !W.containsBuilding(row[13], row[15], row[0] < 5 ? 0.5 : 0.15) &&
           !(row[0] < 5 && (inGolgharPark(row[13], row[15]) || maidanOpen(maidanRing, row[13], row[15], 0))) &&
-          !(nearTemple && templePlazaContains(row[13] - origin.x, (row[15] - origin.z) / scaleZ)));
+          !(nearTemple && templePlazaContains(row[13] - origin.x, (row[15] - origin.z) / scaleZ)) &&
+          !yardContains(row[13] - origin.x, (row[15] - origin.z) / scaleZ, row[0] < 5 ? 5 : 0));
         // The authored trees reuse the tile's existing impostor draw and near-LOD pool.
         if (plaza && foliage.some(row => row[0] < 5)) outsidePaving.push(...plaza);
         tile.removeTrees = trees.mount(outsidePaving);
@@ -910,15 +938,16 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     return walls;
   };
   for (const support of [...RB.footSupports, ...RB.portalSupports]) W.addOBB(support.x, support.z, support.r, support.r).top = support.top;
+  for (const p of [...RB.columns, ...mainPiers.columns, ...linkColumns]) W.addOBB(p.x, p.z, p.hw, p.hl, p.yaw, p.bottom, p.top - p.bottom);
   if (osm.cityRoutes) {
-    const dividers = cityMedians(W);
+    const dividers = cityMedians(W, { low: quality.low });
     W.dividers = dividers.strips;
     W.dividerAt = dividers.contains;
     // Instanced barriers: stream by the instances' bounds (Streamer.add would read the 2 m source block at the origin)
     for (const mesh of dividers.meshes) {
       add(mesh);
       const sp = mesh.boundingSphere;
-      stream.items.push({ mesh, range: 620, c: sp.center, r: sp.radius });
+      stream.items.push({ mesh, range: mesh.userData.range ?? 620, c: sp.center, r: sp.radius });
     }
     const median = buildAtalMedian(W);
     for (const mesh of median.meshes) { add(mesh); stream.add(mesh, 900); }
@@ -937,7 +966,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     const track = bankTrack(W,terrain,soilMaterial({grass:.07,damp:.34,paths:1,color:0xeed2ae,key:'bankTrack',polygonOffset:true}));
     add(track); stream.add(track,850);
     const bank = bankPlanting(W, terrain);
-    trees.mount([...W.dwarTrees, ...bank.trees]);
+    trees.mount([...W.dwarTrees, ...bank.trees, ...W.medianTrees ?? []]);
     citySideBits.mountShrubs(bank.bushes);
   }
   for (const [mx, , mz] of golambars.masts) W.addOBB(mx, mz, 0.8, 0.8, 0);   // the high-mast plinth
@@ -1101,7 +1130,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     const sample = (x, z) => {
       const h = W.groundAt(x, z);
       const jx = x - cityTransform.origin.x, jz = (z - cityTransform.origin.z) / cityTransform.scaleZ;
-      if (W.maidanTrail?.(x,z) || W.maidanEntry?.(x,z) != null || W.maidanApron?.(x,z) != null || W.dwarGround?.(x,z) != null || h < WATER_Y + 0.25 || W.playerHome?.pavedAt(x, z) || W.stationHome?.pavedAt(x, z) || forecourtContains(jx, jz, 1.1)) return [h, 0, 0, 0];
+      if (W.maidanTrail?.(x,z) || W.maidanEntry?.(x,z) != null || W.maidanApron?.(x,z) != null || W.dwarGround?.(x,z) != null || W.kucchaAt?.(x, z) || W.underpass.open(x, z) || h < WATER_Y + 0.25 || W.playerHome?.pavedAt(x, z) || W.sprayGarages?.pavedAt(x, z) || W.stationHome?.pavedAt(x, z) || forecourtContains(jx, jz, 1.1)) return [h, 0, 0, 0];
       if (streetCls(x, z, groundDetailRoadMargin) >= 0 ||
           linkIndex.levelAt(x, z, h, groundDetailRoadMargin, null) ||
           streetLift(x, z) !== null) return [h, 0, 0, 0];
@@ -1148,7 +1177,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     RB.update(t, dt);
   };
   W.treeFocus = (x, z) => trees?.focus(x, z);   // [rx-ground] nearest trees as real trunk + leaf-cluster canopy
-  W.updateScenery = (camera, dt = 1 / 60) => { lastCam = camera; stream.update(camera.position); W.cityUpdate?.(camera); gd.update(camera, gdT += dt); };   // [rx-ground] gd
+  W.updateScenery = (camera, dt = 1 / 60) => { lastCam = camera; stream.update(camera.position); W.cityUpdate?.(camera); updateBarrierDetail(camera.position); gd.update(camera, gdT += dt); };   // [rx-ground] gd
   stream.update(new THREE.Vector3(eb.x[0], 0, eb.z[0]), true);
   await groundSet().ready;   // [rx-ground] ground PBR arrays decoded before the first frame
   stats.buildMs = Math.round(performance.now() - t0);

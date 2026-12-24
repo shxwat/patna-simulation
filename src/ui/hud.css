@@ -1,0 +1,163 @@
+/* The driving HUD: health in red under the clock, the map, an instrument dial, bare white lettering over the game. */
+:root { --shade: 0 0 2px #000b, 0 1px 3px #000c, 0 2px 12px rgba(0, 0, 0, .6); --plate: rgba(8, 13, 18, .7); --sheet: rgba(8, 13, 18, .86) }
+#mapWrap { position: absolute; left: 32px; bottom: 32px; width: 200px; height: 200px; border-radius: 50%; background: none; border: 0; padding: 0 }
+#mapWrap::after { content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none; background: linear-gradient(165deg, rgba(255, 255, 255, .14), transparent 34%); box-shadow: inset 0 0 20px rgba(3, 10, 17, .62) }
+#minimap { display: block; width: 100%; height: 100%; border-radius: 50%; box-shadow: 0 0 0 2px rgba(255, 255, 255, .8), 0 0 0 7px rgba(8, 13, 18, .66), 0 0 0 8px rgba(255, 255, 255, .22), 0 8px 18px 6px rgba(0, 0, 0, .3) }
+
+/* the top right corner: clock, health, police, one under the other whatever each has to say */
+#corner { position: absolute; right: 30px; top: 22px; display: flex; flex-direction: column; align-items: flex-end }
+#hpBar { width: 224px; margin-top: 8px; pointer-events: none }
+.vital { display: grid; grid-template-columns: 20px 1fr; align-items: center; gap: 1px 7px; margin-bottom: 6px }
+.vital[hidden] { display: none }
+.vital svg { width: 20px; height: 20px; fill: #fff; filter: drop-shadow(0 1px 2px #000c) }
+.vital p { position: relative; height: 20px; margin: 0; border: 3px solid #07090b; background: #4d0b10; box-shadow: 0 2px 8px rgba(0, 0, 0, .4) }
+.vital i { position: absolute; left: 0; top: 0; bottom: 0; background: #ffd5d0 }
+.vital i + i { background: linear-gradient(#ff3b3b, #d90f1c 55%, #b20a15) }
+.vital span { grid-column: 1 / -1; order: 1; text-align: right; font: 600 15px/1.25 var(--body); text-shadow: var(--shade) }
+.vital span:empty { display: none }
+.vital[data-kind="engine"] svg { width: 17px; height: 17px; margin-left: 1px }
+.vital[data-kind="engine"] p { height: 11px; border-width: 2px; background: #2b3238 }
+.vital[data-kind="engine"] i { background: #ffb43c }
+.vital[data-kind="engine"] i + i { background: linear-gradient(#fff, #c3ced6) }
+.vital[data-kind="engine"][data-level="half"] i + i { background: #ffb02e }
+.vital[data-kind="engine"][data-level="low"] i + i { background: #ff7a1f }
+@media (prefers-reduced-motion: no-preference) {
+  .vital[data-level="low"] :is(svg, i + i) { animation: vitalLow .7s ease-in-out infinite alternate }
+  @keyframes vitalLow { to { opacity: .45 } }
+}
+#hpBar button { pointer-events: auto; width: 100%; min-height: 38px; margin-top: 4px; border: 0; border-radius: 4px; padding: 7px 8px; font: 600 15px/1.2 var(--body); white-space: pre; color: #fff; background: linear-gradient(90deg, rgba(255, 255, 255, .38) var(--progress, 0%), transparent var(--progress, 0%)), var(--plate); cursor: pointer }
+
+#speedo { position: absolute; right: 26px; bottom: 44px; width: 220px; height: 220px; text-align: center; filter: drop-shadow(0 6px 14px rgba(0, 0, 0, .35)) }
+#speedo canvas { position: absolute; inset: 0; width: 100%; height: 100% }
+#spd { position: absolute; left: 0; right: 0; top: 82px; font: 500 82px/64px var(--disp); letter-spacing: 0; font-variant-numeric: tabular-nums; color: #fff }
+#speedo small { position: absolute; left: 0; right: 0; top: 139px; font: 600 12px/1 var(--body); color: #cfdbe4 }
+#gear { position: absolute; left: 50%; bottom: 17px; width: 36px; margin-left: -18px; padding-top: 3px; border-radius: 6px; font: 600 31px/30px var(--disp); color: #fff; background: rgba(255, 255, 255, .1); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .24) }
+#gear[data-gear="R"] { color: #ff8a7c }
+#gear[data-gear="N"], #gear[data-gear="P"] { color: #a8e6bf }
+#lamps { position: absolute; left: 0; right: 0; top: 63px; display: flex; justify-content: center; gap: 6px }
+#lamps svg { width: 15px; height: 15px; fill: currentColor; color: rgba(255, 255, 255, .14) }
+#lamps .on[data-lamp="left"], #lamps .on[data-lamp="right"] { color: #4cf08a; filter: drop-shadow(0 0 4px #27d86b) }
+#lamps .on[data-lamp="engine"] { color: #ffb02e; filter: drop-shadow(0 0 4px #ff9a00) }
+#lamps .on[data-lamp="brake"] { color: #ff4b3e; filter: drop-shadow(0 0 4px #ff2a1c) }
+#vehName { position: absolute; top: calc(100% + 5px); left: 50%; transform: translateX(-50%); max-width: 240px; white-space: nowrap; font: 600 15px/1.2 var(--body); color: #fff; text-shadow: var(--shade) }
+
+#zoneBox { position: absolute; right: 34px; bottom: 284px; max-width: min(46vw, 560px); text-align: right; text-wrap: balance; opacity: 0; transition: opacity .4s }
+#zone { font: 600 50px/.9 var(--disp); text-shadow: var(--shade) }
+#zoneSub { font: 600 15px/1.3 var(--body); color: #eef4f8; text-shadow: var(--shade) }
+
+#clock { display: flex; align-items: center; gap: 12px; font: 600 34px/1 var(--disp); letter-spacing: .01em; font-variant-numeric: tabular-nums; text-shadow: var(--shade) }
+#clockTime { padding-top: 4px }
+#envBtn { pointer-events: auto; cursor: pointer; padding: 6px 8px 4px; border: 0; border-radius: 4px; background: var(--plate); color: #fff; -webkit-text-fill-color: #fff; font: 600 12px/1 var(--body) }
+/* only the dot has the colour of the source: live, forecast, own settings */
+#envBtn::before { content: ""; display: inline-block; width: 7px; height: 7px; margin: 0 6px 1px 0; border-radius: 50%; background: currentColor }
+#tip { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); font: 600 14px var(--body); color: #fff; text-shadow: var(--shade) }
+#hud kbd { display: inline-block; min-width: 24px; padding: 5px 6px 1px; border-radius: 4px; background: #fff; color: #0c151c; box-shadow: 0 2px 0 #97a3ad; font: 600 17px/1 var(--disp); text-align: center; text-shadow: none }
+#hud kbd + kbd { margin-left: 4px }
+#hud kbd.next { margin-left: 12px }
+
+#wanted { margin-top: 10px; text-align: right; text-shadow: var(--shade) }
+#wantedStars { display: flex; gap: 3px; justify-content: flex-end; font-size: 31px; line-height: 1 }
+#wantedStars span { color: rgba(8, 13, 18, .5); -webkit-text-stroke: 1px rgba(255, 255, 255, .5); text-shadow: none }
+#wantedStars .lit { color: #fff; -webkit-text-stroke: 0; text-shadow: 0 0 12px #ff4a3ae0, 0 2px 4px #000a }
+#wanted[data-state="Searching"] #wantedStars .lit { color: #d9efff; text-shadow: 0 2px 4px #000a }
+#wantedState { display: block; margin-top: 5px; font: 600 16px/1.25 var(--body); color: #fff }
+#wantedReason, #checkWarning, body #wantedDetail:not(:empty) { display: block; margin-top: 3px; font: 600 14px/1.25 var(--body); color: #fff }
+#wantedProgress { display: block; width: 158px; height: 5px; margin: 6px 0 0 auto; border: 0; border-radius: 0; background: rgba(8, 13, 18, .6); appearance: none; -webkit-appearance: none; overflow: hidden }
+#wantedProgress::-webkit-progress-bar { background: rgba(8, 13, 18, .6) }
+#wantedProgress::-webkit-progress-value { background: #cfe8ff }
+#wantedProgress::-moz-progress-bar { background: #cfe8ff }
+#wanted[data-state="Police stop"] #wantedProgress::-webkit-progress-value { background: #ff5a48 }
+#wanted[data-state="Police stop"] #wantedProgress::-moz-progress-bar { background: #ff5a48 }
+@media (prefers-reduced-motion: no-preference) {
+  #wanted[data-state="Searching"] #wantedStars .lit { animation: starSearch 1.1s steps(1) infinite }
+  @keyframes starSearch { 50% { opacity: .28 } }
+}
+
+#prompt { position: absolute; left: 50%; bottom: 60px; transform: translateX(-50%); white-space: pre; padding: 8px 16px 8px 9px; border-radius: 4px; background: var(--plate); font: 600 17px/1.2 var(--body); opacity: 0; transition: opacity .2s }
+#prompt:not(:has(kbd)) { padding-left: 16px }
+#prompt kbd { min-width: 30px; padding: 6px 8px 2px; font-size: 21px }
+#toast { position: absolute; left: 30px; top: 24px; max-width: 440px; padding: 11px 18px 8px 15px; border-left: 3px solid #fff; background: linear-gradient(90deg, rgba(8, 13, 18, .84), rgba(8, 13, 18, .6)); font: 600 16px/1.35 var(--body); opacity: 0; transition: opacity .25s }
+body #wpDist { left: 254px; bottom: 44px; padding: 0; background: none; box-shadow: none; text-shadow: var(--shade); font: 600 34px/1 var(--disp) }
+body #wpDist small { font: 600 14px/1.2 var(--body); color: #fff }
+/* a narrow screen: the prompt steps over the route line */
+@media (max-width: 1500px) { body:not(.touch):has(#wpDist:not(.hidden)) #prompt { bottom: 112px } }
+
+/* how high and how fast, on the way down from the tower: where the speedometer is in a car */
+#airChip { position: absolute; right: 34px; bottom: 34px; gap: 30px; color: #fff; text-align: right; text-shadow: var(--shade); font: 600 64px/.8 var(--disp); font-variant-numeric: tabular-nums; pointer-events: none }
+#airChip small { font: 600 15px/1.2 var(--body) }
+#airChip em { display: block; margin-top: 2px; font: 600 15px/1.2 var(--body) }
+
+/* the panels that open over the game */
+#help, .envPanel { position: fixed; left: 30px; right: auto; top: 24px; border: 0; border-radius: 6px; background: var(--sheet); color: #e4ebf0; box-shadow: 0 10px 30px rgba(0, 0, 0, .35) }
+#help { z-index: 6; width: 530px; padding: 18px 20px 16px; font-size: 14px; pointer-events: none }
+#help > b { font: 600 32px/1 var(--disp); color: #fff }
+#help .keys { margin-top: 10px; grid-template-columns: 262px 1fr; gap: 7px 14px; font-size: 14px; color: #e4ebf0 }
+#help .keys b + b { margin-left: 5px }
+#help .keys b { min-width: 24px; padding: 5px 6px 1px; margin-right: 5px; border: 0; border-radius: 4px; background: #fff; color: #0c151c; box-shadow: 0 2px 0 #97a3ad; font: 600 16px/1 var(--disp) }
+.envPanel { z-index: 12; width: 384px; max-height: calc(100vh - 290px); overflow: auto; padding: 14px 16px 16px; font: 500 13px/1.4 var(--body); user-select: none; scrollbar-width: thin; scrollbar-color: #ffffff55 transparent }
+.envHead { font: 600 28px/1 var(--disp) }
+.envModes button, .envLapse button { border: 0; border-radius: 4px; font-size: 13px }
+.envProv { border-radius: 4px; background: rgba(255, 255, 255, .07) }
+.envSub { font: 600 21px/1 var(--disp) }
+.envLapse input { border-radius: 4px }
+/* one panel at a time, and a message beside it */
+body:has(.envPanel:not(.hidden)) #help { display: none }
+body:has(#help:not(.hidden)) #toast { left: 576px; max-width: calc(100vw - 850px) }
+body:has(.envPanel:not(.hidden)) #toast { left: 430px }
+/* under the banner of an arrest */
+body:not(.touch):has(#wanted[data-state="Busted"]) #toast { left: 50%; top: calc(6% + 10vh + 120px); max-width: 440px; transform: translateX(-50%) }
+@media (max-width: 1100px), (max-height: 640px) {
+  #help, .envPanel { left: 262px; max-height: calc(100vh - 48px) }
+  body:not(.touch):has(:is(#help, .envPanel):not(.hidden)) #toast { left: 30px; max-width: 214px }
+}
+
+/* ---------- phones: the buttons own the bottom corners ---------- */
+body.touch #mapWrap { left: calc(18px + var(--safe-left)); top: calc(18px + var(--safe-top)); bottom: auto; width: clamp(48px, calc(var(--game-width) * .17), 92px); height: auto; aspect-ratio: 1 }
+body.touch #corner { display: contents }
+body.touch #hpBar { position: absolute; right: calc(122px + var(--safe-right)); top: calc(15px + var(--safe-top)); width: 116px; margin: 0 }
+body.touch .vital { grid-template-columns: 14px 1fr; gap: 1px 5px; margin-bottom: 3px }
+body.touch .vital svg { width: 14px; height: 14px }
+body.touch .vital[data-kind="engine"] svg { height: 10px }
+body.touch .vital p { height: 12px; border-width: 2px }
+body.touch .vital[data-kind="engine"] p { height: 8px }
+/* what the bars have to say, and the repair button, stand beside the dial: the corner is full of buttons */
+body.touch .vital span { position: fixed; right: calc(50% + 62px); bottom: calc(50px + var(--safe-bottom)); font-size: 13px }
+body.touch .vital[data-kind="health"] span { right: auto; left: calc(50% + 62px); text-align: left }
+body.touch #hpBar button { position: fixed; left: calc(50% + 60px); bottom: calc(14px + var(--safe-bottom)); width: 100px; min-height: 48px; margin: 0; padding: 7px 6px 4px; font-size: 13px; white-space: normal }
+body.touch:not(:has(#touch.driving)) :is(#hpBar button, .vital[data-kind="health"] span) { left: 50%; transform: translateX(-50%); white-space: nowrap }
+body.touch:not(:has(#touch.driving)) #hpBar button { width: 124px }
+body.touch #speedo { right: auto; left: 50%; bottom: calc(8px + var(--safe-bottom)); width: 104px; height: 104px; margin-left: -52px }
+body.touch #spd { top: 31px; font-size: 44px; line-height: 38px }
+body.touch #speedo small { top: 66px; font-size: 9px }
+body.touch #gear { bottom: 7px; width: 20px; margin-left: -10px; padding-top: 2px; border-radius: 4px; font: 600 17px/15px var(--disp) }
+body.touch #lamps { top: 17px; gap: 2px }
+body.touch #lamps svg { width: 11px; height: 11px }
+body.touch #vehName, body.touch #zoneSub, body.touch #tip { display: none }
+body.touch #zoneBox { max-width: none; white-space: nowrap; left: calc(18px + var(--safe-left)); right: auto; bottom: auto; top: calc(clamp(48px, calc(var(--game-width) * .17), 92px) + 32px + var(--safe-top)); text-align: left }
+body.touch #zone { font-size: 23px }
+body.touch #clock { position: absolute; right: calc(14px + var(--safe-right)); top: calc(12px + var(--safe-top)); font-size: 21px; gap: 8px }
+/* the word beside the clock is a coloured dot here; the button still says it aloud */
+body.touch #envBtn { width: 26px; height: 26px; margin: -5px -2px 0 0; padding: 0; border-radius: 50%; font-size: 0 }
+body.touch #envBtn::before { display: block; width: 8px; height: 8px; margin: auto }
+body.touch #toast { left: 50%; top: auto; bottom: calc(117px + var(--safe-bottom)); transform: translateX(-50%); width: max-content; max-width: min(400px, calc(var(--game-width) - 300px)); padding: 8px 12px 6px; font-size: 12px }
+body.touch #prompt { top: calc(97px + var(--safe-top)); bottom: auto; left: auto; right: calc(12px + var(--safe-right)); transform: none; max-width: calc(var(--game-width) * .6); white-space: pre-wrap; padding: 6px 10px; font-size: 11px }
+body.touch #wanted:not([data-state="Busted"]) { position: absolute; margin: 0; right: calc(14px + var(--safe-right)); top: calc(132px + var(--safe-top)); max-width: 232px }
+body.touch #prompt kbd { min-width: 20px; padding: 4px 5px 1px; font-size: 14px }
+body.touch #wanted { text-wrap: balance }
+body.touch #wantedStars { font-size: 20px; gap: 1px }
+body.touch #wantedState { font-size: 13px; margin-top: 3px }
+body.touch :is(#wantedReason, #checkWarning, #wantedDetail:not(:empty)) { font-size: 12px; margin-top: 1px }
+body.touch #wantedProgress { width: 104px }
+body.touch #wpDist { left: calc(18px + var(--safe-left)); top: calc(clamp(48px, calc(var(--game-width) * .17), 92px) + 56px + var(--safe-top)); bottom: auto; font-size: 21px }
+body.touch #wpDist small { font-size: 12px }
+body.touch #airChip { right: 50%; bottom: calc(14px + var(--safe-bottom)); transform: translateX(50%); gap: 18px; font-size: 38px }
+body.touch #airChip :is(small, em) { font-size: 12px }
+/* short phones: the police card would sit on the turn signals, so it moves beside the action buttons */
+@media (max-height:380px),(pointer:coarse) and (max-width:380px) and (orientation:portrait){
+  body.touch #wanted:not([data-state="Busted"]){right:calc(240px + var(--safe-right));top:calc(43px + var(--safe-top))}
+  body.touch:has(#storyBadge) #wanted:not([data-state="Busted"]){top:calc(88px + var(--safe-top))}
+}
+/* the open panel has the right half; the wheel and the map stay in use */
+body.touch #help { display: none }
+body.touch .envPanel { left: auto; right: calc(10px + var(--safe-right)); top: calc(10px + var(--safe-top)); max-height: calc(var(--game-height) - 20px - var(--safe-top) - var(--safe-bottom)) }
+body.touch:has(.envPanel:not(.hidden)) :is(#clock, #hpBar, #wanted, #speedo, #toast, #prompt, .pedals, .signals, .taps) { visibility: hidden }

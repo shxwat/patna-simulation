@@ -18,7 +18,9 @@ import { GLTFLoader } from '../../lib/addons/GLTFLoader.js';
 import { KTX2Loader } from '../../lib/addons/KTX2Loader.js';
 import { MeshoptDecoder } from '../../lib/addons/libs/meshopt_decoder.module.js';
 import { isIOS } from './settings.js';
+import { retryLoad, retryLoaders } from './net.js';
 
+retryLoaders(THREE);   // before anything loads: covers the loaders other modules make for themselves too
 const ROOT = new URL('../../', import.meta.url).href;
 const GRACE_MS = 8000;
 const workers = isIOS ? 1 : Math.max(2, Math.min(4, (navigator.hardwareConcurrency || 4) - 1));
@@ -27,6 +29,17 @@ const workers = isIOS ? 1 : Math.max(2, Math.min(4, (navigator.hardwareConcurren
 export const dracoLoader = new DRACOLoader().setDecoderPath(ROOT + 'lib/draco/').setDecoderConfig({ type: 'wasm' }).setWorkerLimit(workers);
 export const ktx2Loader = new KTX2Loader().setTranscoderPath(ROOT + 'lib/basis/').setWorkerLimit(Math.min(2, workers));
 export const gltfLoader = new GLTFLoader().setDRACOLoader(dracoLoader).setKTX2Loader(ktx2Loader).setMeshoptDecoder(MeshoptDecoder);
+// A model that arrived but does not parse (a damaged cache entry, a sign-in page answering for the network) is
+// downloaded once more past the HTTP cache.
+const loadModel = gltfLoader.load;
+gltfLoader.load = function (url, onLoad, onProgress, onError = console.error) {
+  loadModel.call(this, url, onLoad, onProgress, (error) => {
+    const failed = (cause) => onError(new Error(`Could not load model ${url}: ${cause?.message || cause}`, { cause }));
+    if (error?.response || error instanceof TypeError) return failed(error);
+    fetch(url, { cache: 'reload' }).then((r) => { if (!r.ok) throw error; return r.arrayBuffer(); })
+      .then((data) => this.parseAsync(data, THREE.LoaderUtils.extractUrlBase(url))).then(onLoad, failed);
+  });
+};
 const imageLoader = new THREE.TextureLoader();
 
 // KTX2Loader must know the GPU's compressed formats before it transcodes anything: the renderer is
@@ -42,10 +55,16 @@ export function initAssetCache(renderer) {
   setRenderer(renderer);
 }
 
+// fetch() resolves on an error status too: turn that into the error retryLoad and callers expect
+function answered(response) {
+  if (!response.ok) throw Object.assign(new Error(`Could not load ${response.url} (${response.status})`), { response });
+  return response;
+}
+
 // Textures with a KTX2 twin that passed the quality gate (tools/assets/ktx2.mjs). Keys are paths under
 // assets/. ?ktx2=0 turns them off (A/B comparisons).
 const manifest = new URLSearchParams(location.search).get('ktx2') === '0' ? {}
-  : await fetch(ROOT + 'assets/tex/ktx2.json').then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+  : await retryLoad(() => fetch(ROOT + 'assets/tex/ktx2.json').then(answered).then((r) => r.json())).catch(() => ({}));
 const ASSETS = ROOT + 'assets/';
 function ktx2Twin(url) {
   const href = new URL(url, ROOT).href;
@@ -107,7 +126,7 @@ function makeTexture(url) {
       // no compressed format on this GPU or a bad file: the original image, same object for the caller
       console.warn('[assets] ktx2 fallback', twin, e?.message);
       return fillFromImage(t, url);
-    });
+    }).catch((e) => { console.warn('[assets]', e.message); return t; });   // stays blank, like the plain image below
     return t;
   }
   let done; const ready = new Promise((resolve) => { done = resolve; });
@@ -133,11 +152,9 @@ function load(key, kind) {
     case 'texture': { const t = makeTexture(key); return t.userData.ready.then(() => t); }
     case 'ktx2': return loadKTX2(key);
     case 'gltf': return gltfLoader.loadAsync(key);
-    case 'json': return fetch(key).then((r) => { if (!r.ok) throw new Error('missing ' + key); return r.json(); });
-    default: return fetch(key).then(async (r) => {
-      if (!r.ok) throw new Error('missing ' + key);
-      return key.endsWith('.gz') ? new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer() : r.arrayBuffer();
-    });
+    case 'json': return retryLoad(() => fetch(key).then(answered).then((r) => r.json()));
+    default: return retryLoad(() => fetch(key).then(answered).then((r) =>
+      key.endsWith('.gz') ? new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer() : r.arrayBuffer()));
   }
 }
 function account(entry, value) {

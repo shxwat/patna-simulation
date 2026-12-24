@@ -2,6 +2,7 @@
 // the decoder and renderer remain shared with the rest of the session.
 import { registerPoles } from '../world/streetlight-impact.js';
 import * as THREE from 'three';
+import { importOnline } from '../core/net.js';
 import {buildPlayerHome} from '../gameplay/player-home.js';
 import {ensureSceneryRows} from '../realmap/promenade.js';
 import { stationContacts, stationEntrance } from './patna-junction/contacts.js';
@@ -39,7 +40,7 @@ export function junctionDistrict(scene, quality, world, materials) {
 
     const root=new THREE.Group(), unregister=[];
     try {
-      const {stationProps,stationCrowdLayout}=await import('./patna-junction/life.js');
+      const {stationProps,stationCrowdLayout}=await importOnline(() => import('./patna-junction/life.js'));
       const lighting=[];
       const [landmarks,map]=await Promise.all([
         loadLandmarks(root,{quality,groundY:frame.position.y}),
@@ -49,13 +50,13 @@ export function junctionDistrict(scene, quality, world, materials) {
         }),
       ]);
       if(!wanted){release(root);return}
-      const {buildRail}=await import('./patna-junction/rail.js');
+      const {buildRail}=await importOnline(() => import('./patna-junction/rail.js'));
       const rail=await buildRail(root,{quality,externalCamera:true,onNight:fn=>lighting.push(fn)});
       if(!wanted){release(root);return}
       const raised=decodeStreets(map.streets).flatMap((s,k)=>map.streetY[k] ?
         [{...s,y:map.streetY[k].map(v=>v/100),oneway:map.oneway[k]}] : []);
       const tiles=new Tiles(400);
-      const {deckAt,muralMaterials,lampMeshes,lampPos:flyoverLamps}=buildFlyovers(raised,tiles,fn=>lighting.push(fn));
+      const {deckAt,muralMaterials,lampMeshes,lampPos:flyoverLamps,columns}=buildFlyovers(raised,tiles,fn=>lighting.push(fn));
       for(const mesh of tiles.meshes({...materials,...muralMaterials},{shadow:{conc:true}})){
         mesh.position.y-=GROUND;
         mesh.updateMatrix();
@@ -71,6 +72,7 @@ export function junctionDistrict(scene, quality, world, materials) {
       const forecourt=buildForecourt(root,{quality,onNight:fn=>lighting.push(fn)});
       for(const c of [...landmarks.colliders,...forecourt.colliders]) if(!c.streetlight) contacts.addCollider(c);
       for(const c of rail.colliders) contacts.addCollider(c,c.top>rail.heights.DECK?rail.heights.DECK-.5:-1);
+      for(const c of columns) contacts.addCollider({...c,y1:c.top-GROUND});
       ensureSceneryRows(world);
       const boxes=[];
       const local={
@@ -88,7 +90,7 @@ export function junctionDistrict(scene, quality, world, materials) {
         },
       };
       const stalls=stationProps(root,local);
-      const home=buildPlayerHome(root,local,'patna-junction');
+      const home=buildPlayerHome(root,local,'patna-junction',world.playerHome?.light);
       for(const box of boxes)contacts.addCollider(box);
       const project=(x,z)=>[origin.x+x,origin.z+z*scaleZ];
       const inHome=(x,z,y)=>home.indoors(x-origin.x,(z-origin.z)/scaleZ,y-frame.position.y);
@@ -96,7 +98,8 @@ export function junctionDistrict(scene, quality, world, materials) {
         const lx=x-origin.x,lz=(z-origin.z)/scaleZ;
         return home.pavedAt(lx,lz) || forecourtContains(lx,lz,1);
       };
-      world.stationHome={indoors:inHome,pavedAt:onLot};
+      const [lightX,lightZ]=project(home.lightAt.x,home.lightAt.z);
+      world.stationHome={indoors:inHome,pavedAt:onLot,lightAt:new THREE.Vector3(lightX,frame.position.y+home.lightAt.y,lightZ)};
       for(const v of local.parked){
         [v.x,v.z]=project(v.x,v.z); v.y+=frame.position.y; v.rl=false;
         if(v.row){v.row.wx=v.x;v.row.wz=v.z;v.row.sz=scaleZ;}
@@ -178,6 +181,7 @@ export function junctionDistrict(scene, quality, world, materials) {
         for(const fn of active.unregister)fn();
         for(const v of active.local.parked){const i=world.parked.indexOf(v);if(i>=0)world.parked.splice(i,1)}
         world.stationHome=null;
+        world.stationCrowd.leave();
         release(active.root);frame.removeFromParent();world.stationCrowd=null;active=null;
       }
       if(active){
@@ -185,6 +189,9 @@ export function junctionDistrict(scene, quality, world, materials) {
         active.rail.updateLod(localCamera);
         active.landmarks.update(dt);
       }
+      // One ceiling light serves both homes, which are kilometres apart: it hangs in the nearer one.
+      const main=world.playerHome, at=world.stationHome?.lightAt;
+      if (main) main.light.position.copy(at && camera.position.distanceToSquared(at)<camera.position.distanceToSquared(main.lightAt) ? at : main.lightAt);
     },
   };
 }

@@ -1,5 +1,5 @@
 // Legacy routes are used by the original driving fixtures only.
-export { prices, label, fresh, saveKey } from './career-save.js';
+export { label, fresh, saveKey } from './career-save.js';
 import { restore as readSave } from './career-save.js';
 export function restore(raw) {
   const s = readSave(raw);

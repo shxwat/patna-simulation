@@ -4,12 +4,18 @@
 import * as THREE from 'three';
 
 const _c = new THREE.Color();
+// whether the triangle a b c is wound to be seen from the side its normal n points to
+const faces = (a, b, c, n) => {
+  const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+  return (uy * vz - uz * vy) * n[0] + (uz * vx - ux * vz) * n[1] + (ux * vy - uy * vx) * n[2] >= 0;
+};
 export class Geo {
   constructor() { this.p = []; this.n = []; this.c = []; this.uv = []; }
   get count() { return this.p.length / 3; }
   // triangle with explicit normal (flat) or computed
   tri(a, b, c, col, uva = [0, 0], uvb = [0, 0], uvc = [0, 0], nrm = null) {
     let nx, ny, nz;
+    if (nrm && !faces(a, b, c, nrm)) [b, c, uvb, uvc] = [c, b, uvc, uvb];
     if (nrm) [nx, ny, nz] = nrm;
     else {
       const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
@@ -28,7 +34,10 @@ export class Geo {
   }
   // per-vertex coloured quad (smooth normals given per corner)
   quadN(a, b, c, d, na, nb, nc, nd, ca, cb, cc, cd, uv) {
-    const V = [[a, na, ca, uv[0]], [b, nb, cb, uv[1]], [c, nc, cc, uv[2]], [a, na, ca, uv[0]], [c, nc, cc, uv[2]], [d, nd, cd, uv[3]]];
+    const A = [a, na, ca, uv[0]], C = [c, nc, cc, uv[2]];
+    let B = [b, nb, cb, uv[1]], D = [d, nd, cd, uv[3]];
+    if (!faces(a, b, c, na)) [B, D] = [D, B];
+    const V = [A, B, C, A, C, D];
     for (const [v, n, col, t] of V) { _c.set(col); this.p.push(v[0], v[1], v[2]); this.n.push(n[0], n[1], n[2]); this.c.push(_c.r, _c.g, _c.b); this.uv.push(t[0], t[1]); }
   }
   // oriented box: centre C, half-axis vectors U, V (up-ish), W. skip: set of 'bottom','top','u0','u1','w0','w1'

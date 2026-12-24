@@ -60,6 +60,8 @@ export function excess(path, v) {
           : 13.9;
   return v.speed / limit;
 }
+// On duty: a policeman, a medic, a unit's crew. Everyone else in the street is there for themselves.
+export const onDuty = (p) => (!!p.service && !p.driver) || p.role === 'police' || p.role === 'medic';
 export const level = (a, b) => Math.abs(a.y - b.y) < 1.65;
 
 export class Incidents {

@@ -9,7 +9,7 @@ assert.ok(recordImpact(v, hit) > 0);
 assert.equal(engineState(v, 1), 'smoke');
 assert.equal(recordImpact(v, hit), 0);
 assert.equal(engineState(v, 1), 'smoke');
-recordImpact(v, { ...hit, t: 2 });
+recordImpact(v, { ...hit, closing: 17, dvB: 17, t: 2 });
 assert.equal(engineState(v, 2), 'heavy');
 recordImpact(v, { ...hit, t: 3 });
 assert.equal(engineState(v, 3), 'fire');
@@ -91,14 +91,16 @@ try {
     await window.requestService();
     tick(190);
     check(!car.condition && !car.panelHits && !car.wear && g.hp === 100, 'workshop repair');
-    crash(21);
+    crash(26);
     tick(45);
     const plume = g.scene.getObjectByName('Engine smoke and flame');
     check(plume.visible && car.condition.health < 55, 'smoke');
-    crash(22);
+    // a worn engine: this blow lights it and hurts the driver without knocking them out
+    car.condition.health = 12;
+    crash(17);
     tick(16);
-    const hp = g.hp;
-    check(car.condition.health === 0 && hp < 100, 'fire and injury');
+    check(car.condition.health === 0 && g.hp < 100, 'fire and injury');
+    const hp = (g.hp = Math.min(g.hp, 45));
     tick(25);
     check(g.hp < hp, 'ongoing burns');
     tick(125);
@@ -108,7 +110,12 @@ try {
     window.__press('KeyF');
     tick(230);
     check(g.mode === 'foot', 'escape');
-    tick(800);
+    // the shell burns on after the tank and hurts anyone beside it: walk clear of it to recover
+    g.hp = 60;
+    tick(60);
+    check(g.hp < 60, 'the burning shell is hot');
+    Object.assign(g.walker, { x: car.x - dx * 9, z: car.z - dz * 9, y: bay.y });
+    tick(2700);
     g.hp = 20;
     tick(650);
     check(g.hp === 50, 'partial regeneration cap');

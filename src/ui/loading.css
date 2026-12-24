@@ -1,7 +1,7 @@
 /* The still, film and start prompt share a single composition through shader warmup. */
 #loading,
 #cineGate {
-  --gold: #ffbc57;
+  --gold: #fff;
   --edge: calc(var(--safe-left) + var(--game-width) * 0.063);
   --end: calc(var(--safe-right) + var(--game-width) * 0.063);
   --base: calc(var(--safe-bottom) + var(--game-height) * 0.068);
@@ -47,7 +47,7 @@
     linear-gradient(0deg, #05090ff7, rgba(6, 11, 19, 0.81) 12%, transparent 37%),
     linear-gradient(90deg, #061321ea 0%, #0b152690 32%, transparent 64%),
     linear-gradient(180deg, #070f1c88, transparent 23%),
-    linear-gradient(20deg, #14243855, transparent 58%, #ff994122);
+    linear-gradient(20deg, #14243855, transparent 58%, #7fd6ff14);
 }
 .loadBrand {
   position: absolute;
@@ -72,9 +72,8 @@
 .loadBrand h1 span {
   display: block;
   margin-top: 2%;
-  font: 900 italic 6.3cqw/1 var(--disp);
-  letter-spacing: 4.85cqw;
-  text-transform: uppercase;
+  font: 300 15cqw/.9 var(--disp);
+  letter-spacing: 1.6cqw;
   color: var(--gold);
   padding-left: 1.4%;
 }
@@ -85,7 +84,7 @@
   gap: 4%;
   width: 50%;
   margin: 0 28% 4% 22%;
-  font: 700 clamp(17px, calc(var(--game-height) * 0.035), 40px) / 1.2 system-ui;
+  font: 500 clamp(22px, calc(var(--game-height) * 0.05), 56px) / 1.1 var(--disp);
   color: var(--gold);
 }
 .loadHindi:before,
@@ -112,9 +111,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  font: 750 clamp(10px, calc(var(--game-width) * 0.009), 15px) var(--body);
-  letter-spacing: 0.15em;
-  text-transform: uppercase;
+  font: 600 clamp(13px, calc(var(--game-width) * 0.012), 18px) var(--body);
   text-shadow: 0 1px 5px #17120c;
 }
 .loadLocation svg {
@@ -169,19 +166,18 @@
   }
 }
 #loadStage {
-  font: 700 clamp(11px, calc(var(--game-width) * 0.01), 16px) / 1.3 var(--body);
-  text-transform: uppercase;
-  letter-spacing: 0.16em;
+  font: 600 clamp(13px, calc(var(--game-width) * 0.012), 18px) / 1.3 var(--body);
 }
 #loadPercent {
   margin-left: auto;
-  font: 900 italic clamp(23px, calc(var(--game-height) * 0.042), 52px) / 1 var(--disp);
+  font: 500 clamp(34px, calc(var(--game-height) * 0.066), 78px) / .8 var(--disp);
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.04em;
 }
 #loading .bar {
-  height: 3px;
-  background: #ffffff38;
+  height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: #ffffff2e;
   margin: clamp(9px, calc(var(--game-height) * 0.017), 20px) 0;
 }
 #loadFill {
@@ -189,8 +185,8 @@
   height: 100%;
   transform-origin: left;
   transform: scaleX(0);
-  background: linear-gradient(90deg, #f58b36, #ffcd70);
-  box-shadow: 0 0 12px #ff9e374d;
+  background: linear-gradient(90deg, #7fd6ff, #fff);
+  box-shadow: 0 0 14px #7fd6ff80;
   transition: transform 0.32s ease-out;
 }
 #loadTip {
@@ -199,12 +195,9 @@
   text-shadow: 0 1px 4px #000;
 }
 #loadTip:before {
-  content: 'TIP';
-  color: var(--gold);
-  font-size: 0.83em;
-  letter-spacing: 0.16em;
-  font-weight: 800;
-  margin-right: 12px;
+  content: 'Tip';
+  font-weight: 700;
+  margin-right: 10px;
 }
 #loading .slow {
   color: #fff;
@@ -249,13 +242,11 @@
   justify-content: center;
   gap: 16px;
   background: var(--gold);
-  font: 800 14px var(--body);
-  text-transform: uppercase;
-  letter-spacing: 0.16em;
-  border-radius: 3px;
+  font: 700 17px/1 var(--body);
+  border-radius: 14px;
 }
 #cineGate button:hover {
-  background: #ffdb99;
+  background: #d9f2ff;
 }
 #cineGate button:focus-visible {
   outline: 2px solid white;
@@ -264,7 +255,7 @@
 #cineGate #gateSkip {
   background: none;
   color: #fff;
-  font-size: 12px;
+  font-size: 15px;
   padding: 14px 0;
   text-shadow: 0 1px 4px #000;
 }
@@ -273,7 +264,6 @@
   border: 1px solid #ffffff70;
   border-radius: 3px;
   font: inherit;
-  letter-spacing: 0.05em;
 }
 @media (pointer: coarse) {
   #gateSkip kbd {

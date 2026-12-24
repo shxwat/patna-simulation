@@ -10,10 +10,6 @@ const slots = {
     [0.96, 2.3, 0.112, 0.09, 0.052],
     [1.275, -2.307, 0.084, 0.062, 0.045],
   ],
-  ScorpioS11: [
-    [0.98, 2.173, 0.09, 0.066, 0.026],
-    [1.157, -2.2, 0.073, 0.05, 0.023],
-  ],
   Scorpio: [
     [0.978, 2.265, 0.071, 0.054, 0.025],
     [1.07, -2.262, 0.061, 0.048, 0.021],
@@ -47,16 +43,22 @@ const slots = {
     [0.89, 2.36, 0.084, 0.061, 0.024],
     [1.07, -2.36, 0.075, 0.057, 0.025],
   ],
+  // the maker's name over the vent, the round grille emblem and the model number
+  Truck: [
+    [1.97, 4.13, 0.8, 0.075, 0.035],
+    [1.425, 4.115, 0.115, 0.115, 0.03],
+    [1.7, 4.09, 0.2, 0.075, 0.045, 0.85],
+  ],
 };
 
 // Horn-pad centre, face slope and radius in the imported cabin, separate
 // from the rolling wheel hubs. Some reduced meshes omit the steering wheel.
 const horns = {
-  Alto: [-0.288, 0.885, 0.256, 0.5, 0.041],
+  Alto: [-0.288, 0.909, 0.268, 0.5, 0.041],
   Baleno: [-0.33, 0.977, 0.314, 0.63, 0.046],
   Brezza: [-0.34, 1.063, 0.294, 0.6, 0.045],
   Creta: [-0.36, 1.074, 0.376, 0.57, 0.046],
-  Ertiga: [-0.33, 0.981, 0.58, 0.58, 0.046],
+  Ertiga: [-0.33, 0.9965, 0.589, 0.58, 0.046],
   Innova: [-0.344, 1.12, 0.492, 0.55, 0.048],
   Scorpio: [-0.38, 1.205, 0.383, 0.52, 0.047],
   Swift: [-0.33, 0.953, 0.319, 0.53, 0.044],
@@ -138,10 +140,6 @@ const lettering = {
 // insert covers the relief on both levels of detail without cutting the body.
 const inserts = {
   Fortuner: [[1.27, -2.326, 0.19, 0.121, 0.34]],
-  ScorpioS11: [
-    [1.045, 2.225, 0.203, 0.14, 0],
-    [1.153, -2.216, 0.16, 0.09, 0.12],
-  ],
   Scorpio: [
     [0.977, 2.282, 0.16, 0.115, -0.23],
     [1.07, -2.274, 0.145, 0.102, 0.1],
@@ -167,7 +165,7 @@ const inserts = {
   Creta: [[1.07, -2.147, 0.16, 0.091, 0.34]],
   Innova: [
     [0.89, 2.381, 0.182, 0.131, -0.12],
-    [1.07, -2.38, 0.153, 0.106, 0.13],
+    [1.087, -2.38, 0.153, 0.14, 0.13],
   ],
 };
 const trim = new THREE.MeshStandardMaterial({ color: 0x0c1015, roughness: 0.67, metalness: 0.18 });

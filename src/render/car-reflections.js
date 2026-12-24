@@ -102,7 +102,7 @@ export class CarReflections {
     for (const m of this.mats) m.envMapIntensity = m.userData.envI * k;
     if (!this.ready) {
       this.ready = true;
-      for (const m of this.mats) { m.envMap = this.rt.texture; m.needsUpdate = true; }
+      for (const m of this.mats) { m.envMap = this.rt.texture; m.defines = { ...m.defines, STREET_PROBE: '' }; m.needsUpdate = true; }
     }
   }
 }

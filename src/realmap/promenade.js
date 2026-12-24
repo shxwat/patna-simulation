@@ -415,7 +415,7 @@ function installQueries(W, F, stairs, runAt) {
   W.groundAt = (x, z) => {
     const p = promY(x, z); if (p !== null) return p;
     const g = g0(x, z), r = roadAt(x, z);
-    if (!r || r.u <= PU1 || r.u >= PITCH_END || !promenadeAt(eb, r.i) || W.river?.ghatAt(x, z) != null) return g;
+    if (!r || W.underpass?.open(x, z) || r.u <= PU1 || r.u >= PITCH_END || !promenadeAt(eb, r.i) || W.river?.ghatAt(x, z) != null) return g;
     return Math.max(g, BANK_TOP + (-10.3 - BANK_TOP) * (r.u - PU1) / (PITCH_END - PU1));
   };
   W.bounds = (x, z, r, foot, prevX, y = 0) => {

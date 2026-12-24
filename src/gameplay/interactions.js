@@ -17,6 +17,8 @@ const profiles = {
 };
 export const AI_TAKE_SPEED = 4.5;   // m/s: traffic slower than this pulls up when you go for its door
 export const supportsInteraction = (vehicle) => Boolean(vehicle?.dims && vehicle.variant);
+// On its side or roof the doors are out of reach.
+export const overturned = (vehicle) => (vehicle.rigid?.up ?? 1) < .6;
 const profileFor = (v) => v.type === 'bike' ? (v.variant === 'Motorbike_02' || /Activa/i.test(v.variant) ? profiles.scooter : profiles.bike)
   : v.type === 'auto' ? profiles.auto : /^(bus|truck)$/.test(v.type) ? profiles.tall : profiles.car;
 
@@ -53,6 +55,20 @@ export class VehicleInteractions {
     if (this.world.near(z).some(wall => circleOBB(x, z, radius, wall, undefined, vehicle.y + height))) return false;
     if (this.obstacles(vehicle, x, z).some(v => circleOBB(x, z, radius, vehicleBox(v)))) return false;
     return !crowds || !this.crowd.nearby(x, z, ground, radius + .29).some(p => p.mode !== 'flee');
+  }
+
+  // Is there a walkable straight line, and is a vehicle standing or passing on the next step of it?
+  lineClear(a, b) {
+    const n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / .6);
+    for (let i = 1; i < n; i++) {
+      const x = a.x + (b.x - a.x) * i / n, z = a.z + (b.z - a.z) * i / n;
+      if (bounds(x, z, .3, this.world, true, a.x, a.y) || this.world.near(z).some(wall => circleOBB(x, z, .3, wall, undefined, a.y + .25)) || this.busyAt({ x, y: a.y, z }, b)) return false;
+    }
+    return true;
+  }
+  busyAt(at, to) {
+    const d = Math.hypot(to.x - at.x, to.z - at.z) || 1, x = at.x + (to.x - at.x) / d * .5, z = at.z + (to.z - at.z) / d * .5;
+    return this.obstacles(at, x, z).some(v => circleOBB(x, z, .32, vehicleBox(v)) && !circleOBB(at.x, at.z, .3, vehicleBox(v)));
   }
 
   route(v, end, w = this.walker, patrol = null) {
@@ -306,6 +322,7 @@ export class VehicleInteractions {
 
   start(target, exiting = false, arrest = null) {
     if (this.active || !target?.v?.dims || target.v.interaction) return false;
+    if (overturned(target.v)) { this.message('Vehicle is overturned'); return false; }
     if (target.kind === 'parked') {
       // an empty parked car: make sure a door can be reached before it becomes a drivable vehicle
       if (![-1,1].some(side => this.access(target.v, side, false, null))) { this.message('No room to use the door or mount'); return false; }
@@ -349,11 +366,11 @@ export class VehicleInteractions {
     this.next(j,!j.exiting && j.pv.type === 'bike' && Math.abs(j.pv.lean) > .40 ? 'righting' : 'transfer');
   }
 
-  cancel() {
+  cancel(quiet = false) {
     const j = this.active;
     if (!j) return false;
     if (!['stop','approach','align','reach','open'].includes(j.phase)) {
-      this.message('Finishing the current movement');
+      if (!quiet) this.message('Finishing the current movement');
       return false;
     }
     if (j.door && j.door.state !== 'closed') this.close(j,false);
@@ -426,7 +443,17 @@ export class VehicleInteractions {
           spine.quaternion.premultiply(leanTmp.copy(leanParent).invert().multiply(leanQ).multiply(leanParent));
           av.root.updateMatrixWorld(true);
         }
-        if (!inside) av.feet.forEach((f,i)=>{ if (f.ankle) av.footTo(i,standingFeet[i],.92); });
+        if (!inside) {
+          // The player stands above the door on a cross slope: bend the knees for a low handle.
+          arm.getWorldPosition(shoulder);
+          target.subVectors(grip,shoulder);
+          const short = target.length() - reach + .05;
+          if (short > 0 && target.y < -.1) {
+            av.root.position.y -= Math.min(.22, short * target.length() / -target.y) * amount;
+            av.root.updateMatrixWorld(true);
+          }
+          av.feet.forEach((f,i)=>{ if (f.ankle) av.footTo(i,standingFeet[i],.92); });
+        }
       }
     }
     if (!inside) groundShoes(av,this.world,j.pv.y);
@@ -709,7 +736,7 @@ export class VehicleInteractions {
     }
     if (j.phase === 'approach' || j.phase === 'align') {
       this.walk(j, dt, input, cameraYaw, solids);
-      if (j.elapsed > 5.5) { this.finish(j,false); this.message('Path to vehicle blocked'); }
+      if (j.stalled > 3.5) { this.finish(j,false); this.message('Path to vehicle blocked'); }
       return true;
     }
     const at = toWorld(v, j.stand.x, j.stand.z), y = this.world.heightAt(at.x, at.z, v.y);
@@ -735,7 +762,8 @@ export class VehicleInteractions {
       const error=this.handle(j,w.av,amount,j.exiting,true);
       if (j.door) {
         // from the seat the hand finds the inner pull by feel; the body stays seated rather than sliding to it
-        if (amount>.97 && (error<.034 || j.exiting && j.elapsed>j.profile.pause+.12)) {
+        // against a wall there is no room to shift the feet, so the fingertips do the last centimetre or two
+        if (amount>.97 && (error<(j.elapsed>1 ? .052 : .034) || j.exiting && j.elapsed>j.profile.pause+.12)) {
           this.sound('handle',at.x,y+.9,at.z);
           // yanked open for a carjack: swung wide so the driver can be thrown out past its edge
           j.door.openAngle = j.occupied && j.target.kind === 'ai' && this.sweepClear(v,j.door,1.30) ? 1.30 : 1.01;
@@ -865,9 +893,15 @@ export class VehicleInteractions {
     const waypoint = j.route[0] || j.stand;
     const pos = toWorld(v,waypoint.x,waypoint.z), yaw = v.yaw - j.side * Math.PI * .49;
     const distance = Math.hypot(w.x-pos.x,w.z-pos.z);
+    // Walking round a bus takes longer than any fixed limit. Give up only
+    // when the walker has stopped getting closer to the next corner.
+    if (j.waypoint !== waypoint || distance < j.closest - .02) { j.waypoint = waypoint; j.closest = distance; j.stalled = 0; }
+    else j.stalled += dt;
     if (distance < .13 && j.route.length > 1) j.route.shift();
     this.walker.update(dt, {...input, mx:0,mz:0,run:false,crouch:false,guarding:false,jump:false,goal:{...pos,yaw}}, cameraYaw, this.world, this.traffic, solids, this.crowd.nearby(w.x,w.z,w.y,1.65));
     if (j.phase === 'approach' && j.route.length === 1 && distance < .16) this.next(j,'align');
-    if (j.phase === 'align' && distance < .095 && Math.abs(angle(w.yaw,yaw)) < .12 && j.elapsed > .08) { groundShoes(w.av,this.world,v.y); this.next(j,'reach'); }
+    // Some handles are only just in reach, so use up the last few centimetres
+    // before stopping. A crowd in the way may hold the walker slightly off.
+    if (j.phase === 'align' && distance < (j.stalled < .4 ? .045 : .095) && Math.abs(angle(w.yaw,yaw)) < .12 && j.elapsed > .08) { groundShoes(w.av,this.world,v.y); this.next(j,'reach'); }
   }
 }

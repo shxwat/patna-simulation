@@ -1,12 +1,14 @@
+import { golgharSlots } from './golghar-life.js';
 import { trade } from './localities.js';
 // Nehru Path traffic follows the baked OSM centerlines and the renderer's deck elevations.
 // Some through lanes and surface connectors have missing or inconsistent OSM names.
 import { rng } from '../core/geo.js';
 import { neighbourhoodTraffic } from './neighbourhood.js';
-import { inBazaar, frontageBlocked } from './market.js';
+import { inBazaar, spotBlocked } from './market.js';
 import { SpatialGrid } from './city.js';
 import { OpenLane, polyPoints } from './lanes.js';
-import { roadFrame, streetWidth } from './network.js';
+import { pavedStreets, roadFrame, streetWidth } from './network.js';
+import { person } from '../people/person.js';
 
 const joins = [
   [[-1017.2, -998.5], [-1180.8, -1724.5]], // westbound through carriageway past the High Court
@@ -172,7 +174,9 @@ export function cityStreetActivity(world) {
     const width = g.width.reduce((a, b) => a + b, 0) / g.width.length, speed = [8.5, 7.2, 6.2][g.cls];
     const label = g.name || ['City arterial', 'City street', 'City street'][g.cls];
     const half = Math.min(2.1, width / 4);
-    const offsets = g.one ? (width >= 6.5 ? [half, -half] : [0]) : [Math.min(2.6, Math.max(1.2, width / 4))];
+    // The Kurji - Digha pair runs close together with a divider between: both lanes keep a little more to the kerb.
+    const keep = g.one && /^ashok rajpath$/i.test(g.name) ? .35 : 0;
+    const offsets = g.one ? (width >= 6.5 ? [half + keep, keep - half] : [0]) : [Math.min(2.6, Math.max(1.2, width / 4))];
     const before = routes.length;
     appendRuns(routes, g.fwd, label, speed, offsets);
     if (g.back.length) appendRuns(routes, g.back, label, speed, offsets);
@@ -260,8 +264,8 @@ export function trimCovered(lanes, others) {
   return { lanes: out, trimmed: dropped };
 }
 
-const MIX = ['auto', 'hatch', 'bike', 'auto', 'sedan', 'hatch', 'auto', 'bike', 'hatch'];
-const COMPACT = /^(Swift|Baleno|Alto|Creta|Brezza)$/;
+const MIX = ['auto', 'hatch', 'bike', 'auto', 'sedan', 'hatch', 'auto', 'bike', 'hatch', 'truck'];   // truck: the Tata Ace loader
+const COMPACT = /^(Swift|Baleno|Alto|Creta|Brezza|Omni|Eeco|M800|Nano|City|Ambassador|AmbyTaxi|Ace)$/;
 const REACH = 170, BEHIND = 150, AHEAD = 200;
 
 // Borrow from the existing simulations and render batches only while the player is on this corridor.
@@ -391,7 +395,7 @@ export function localStreetTraffic(traffic, W, routes, firstLane) {
 // frontages and keep nearby stalls together so the busy areas read as streets.
 export function streetThelaSpots(W, roads, quality) {
   const labels = ['CHAI', 'LITTI CHOKHA', 'PAAN', 'GOLGAPPA', 'SATTU SHARBAT', 'FRUITS', 'SAMOSA', 'CHANA'];
-  const cells = new Set(), spots = [];
+  const cells = new Set(), spots = [], paved = pavedStreets(W);
   for (const road of roads) {
     if (/flyover|underpass|overbridge|setu|bridge/i.test(road.name || '')) continue;
     const market = /^(fraser|dak ?bung|east |west |boring|bailey|ashok|kankarbagh|exhibition|rajendra)/i.test(road.name || '');
@@ -408,9 +412,9 @@ export function streetThelaSpots(W, roads, quality) {
           for (const side of road.crossSection?.outside ? [-road.crossSection.outside] : [1, -1]) {
             const x = ax + dx * along + dz * side * distance, z = az + dz * along - dx * side * distance;
             const key = Math.floor(x / (market ? 20 : 30)) + ':' + Math.floor(z / (market ? 20 : 30));
-            const y = W.terrainAt(x, z) + 0.15;
+            const y = W.terrainAt(x, z) + (paved(x, z) ? .15 : .01);
             if (cells.has(key) || W.dividerAt?.(x, z) || W.streetCls(x, z, 1.35) >= 0
-                || W.trafficSurfaceAt(x, z, y, .55) || frontageBlocked(W, x, z, 1.35)
+                || W.trafficSurfaceAt(x, z, y, .55) || spotBlocked(W, x, z, 1.35)
                 || W.landClassAt(x, z) === 1 || W.overheadAt(x, z) != null) continue;
             const th = Math.atan2(dx, dz);
             spots.push({ x, z, y, th, side, dx, dz, trade:trade(road.name,x,z), kind: 'street', label: labels[spots.length % labels.length] });
@@ -476,6 +480,7 @@ export function streetCrowdLayout(W, roads, quality, stalls) {
     grid.addBox(x, z, x, z, { x, z, dx: st.dx, dz: st.dz,
       yaw: Math.atan2(-st.dz * st.side, st.dx * st.side), vendor: true, stall: st, busy: 0.96 });
   }
+  for (const slot of golgharSlots(W)) grid.addBox(slot.x, slot.z, slot.x, slot.z, slot);
   for(const post of W.cityPosts || []) {
     const {x,z}=post.officer;
     grid.addBox(x,z,x,z,{x,z,dx:post.tx,dz:post.tz,post,
@@ -490,14 +495,16 @@ export function streetCrowdLayout(W, roads, quality, stalls) {
     const y = W.terrainAt(x, z);
     return known(x, z) && !onCarriageway(x, z) && !W.containsBuilding?.(x, z, .55) && !W.bounds(x, z, .45, true, x, y);
   };
-  let next = 0, lastX, lastZ, arrivalUntil = 0;
+  let next = 0, lastX, lastZ, arrivalUntil = 0, arriving = false;
   const layout = {
     stream(crowd, focus, t) {
       if (t < next) return;
       next = t + .45;
       // Refill the immediate vicinity after a map jump as pavement tiles appear.
       // Otherwise the no-pop-in rule keeps every nearby vendor hidden indefinitely.
-      if (lastX === undefined || Math.hypot(focus.x-lastX,focus.z-lastZ)>180) arrivalUntil=t+4;
+      // The arrival lasts until the pavement under the player exists, however long the tile takes.
+      if (lastX === undefined || Math.hypot(focus.x-lastX,focus.z-lastZ)>180) arriving=true;
+      if (arriving) { arrivalUntil=t+4; arriving=!known(focus.x,focus.z); }
       lastX=focus.x; lastZ=focus.z;
       const distance = ({ x, z }) => Math.hypot(x - focus.x, z - focus.z);
       const count = active.size;
@@ -529,14 +536,14 @@ export function streetCrowdLayout(W, roads, quality, stalls) {
         crowd.envFresh = true;
       };
       for (const slot of candidates) {
-        if (active.size >= cap || crowd.people.length + crowd.away.length >= crowd.layout.capacity - 10) break;
+        if (active.size >= cap || crowd.people.length >= crowd.layout.capacity - 10) break;
         const { x, z, dx, dz, yaw } = slot;
         const clearStrip = (px, pz) => clear(px, pz) && clear(px + dz * .38, pz - dx * .38) && clear(px - dz * .38, pz + dx * .38);
         if (slot.post) {
           if (!clear(x,z)) continue;
-          const officer={districtLayout:layout,sidewalk:slot,x,z,y:W.walkAt(x,z,W.terrainAt(x,z)),
+          const officer=person({districtLayout:layout,sidewalk:slot,x,z,y:W.walkAt(x,z,W.terrainAt(x,z)),
             yaw,look:yaw,role:'police',zone:'pass',ar:'sidewalk',mode:'stand',act:'idle2',
-            spd:0,v:1.25,timer:2,hp:3,path:[],keep:0,busy:1,fixedSpot:true};
+            spd:0,v:1.25,timer:2,hp:3,path:[],keep:0,busy:1,fixedSpot:true});
           active.add(slot); addPerson(officer); slot.post.agent=officer;
           continue;
         }
@@ -554,11 +561,11 @@ export function streetCrowdLayout(W, roads, quality, stalls) {
           const [kx, kz] = kPos;
           const ky = W.walkAt(kx, kz, W.terrainAt(kx, kz));
           const kYaw = Math.atan2(st.x - kx, st.z - kz);
-          const keeper = {
+          const keeper = person({
             districtLayout: layout, sidewalk: slot, x: kx, z: kz, y: ky, yaw: kYaw, look: kYaw,
             zone: 'keeper', ar: 'sidewalk', mode: 'stand', act: 'serve', spd: 0, v: 1.05, timer: 2 + R() * 5,
             hp: 3, path: [], keep: R() * 0.25, busy: 0.96, tpl: 1,
-          };
+          });
           addPerson(keeper);
           // Keep shoppers facing merchandise and leave the seller room to work.
           const shopping = !!st.model && st.model !== 'thela';
@@ -571,12 +578,12 @@ export function streetCrowdLayout(W, roads, quality, stalls) {
             if (Math.hypot(cx-kx,cz-kz) < .72 || !clear(cx, cz)) continue;
             const cy = W.walkAt(cx, cz, W.terrainAt(cx, cz));
             added++;
-            addPerson({
+            addPerson(person({
               districtLayout: layout, sidewalk: slot, x: cx, z: cz, y: cy,
               yaw: Math.atan2(st.x - cx, st.z - cz), look: Math.atan2(st.x - cx, st.z - cz),
               zone: 'stall', ar: 'sidewalk', mode: 'stand', act: shopping ? (added === 1 ? 'idle2' : 'talk') : added === 1 ? 'eat' : 'talk', spd: 0,
               v: 1.05 + R() * .3, timer: 3 + R() * 9, hp: 3, path: [], keep: R() * .65, busy: 0.96, tpl: (R() * 7) | 0, keeper,
-            });
+            }));
           }
           continue;
         }
@@ -593,32 +600,32 @@ export function streetCrowdLayout(W, roads, quality, stalls) {
         if (social && maxD - minD >= 10) {
           // Stationary conversational pair or commuter waiting for an auto along the kerb
           const roadYaw = Math.atan2(-dz * (slot.side || 1), dx * (slot.side || 1));
-          const a = {
+          const a = person({
             districtLayout: layout, sidewalk: slot, x, z, y, yaw: roadYaw + (R() - .5) * .5,
             zone: 'pass', ar: 'sidewalk', mode: 'stand', act: R() < .5 ? 'talk' : 'idle2', spd: 0,
             v: 1.02 + R() * .35, timer: 4 + R() * 10, hp: 3, path: [], keep: R() * .85, busy: slot.busy, tpl: (R() * 7) | 0, fixedSpot: true,
-          };
+          });
           addPerson(a);
           const mx = x + dx * .9, mz = z + dz * .9;
           if (clear(mx, mz)) {
-            const b = {
+            const b = person({
               districtLayout: layout, sidewalk: slot, x: mx, z: mz, y: W.walkAt(mx, mz, W.terrainAt(mx, mz)),
               yaw: Math.atan2(x - mx, z - mz), look: Math.atan2(x - mx, z - mz),
               zone: 'pass', ar: 'sidewalk', mode: 'stand', act: 'talkI', spd: 0,
               v: 1.02 + R() * .35, timer: 4 + R() * 10, hp: 3, path: [], keep: R() * .85, busy: slot.busy, tpl: (R() * 7) | 0, fixedSpot: true, mate: a,
-            };
+            });
             a.mate = b; a.look = Math.atan2(mx - x, mz - z); a.yaw = a.look;
             addPerson(b);
           }
         } else {
           const dir = R() < .5 ? 1 : -1;
-          const person = {
+          const passer = person({
             districtLayout: layout, sidewalk: slot, x, z, y, yaw: dir > 0 ? yaw : yaw + Math.PI,
             zone: 'pass', ar: 'sidewalk', mode: 'walk', spd: 0, v: 1.05 + R() * .42, timer: 2 + R() * 5,
             hp: 3, path: [{ x: x + dx * (dir > 0 ? maxD : minD), z: z + dz * (dir > 0 ? maxD : minD) }],
             keep: R() * .85, busy: slot.busy, tpl: (R() * 7) | 0,
-          };
-          addPerson(person);
+          });
+          addPerson(passer);
         }
       }
     },
@@ -662,10 +669,17 @@ export function streetCrowdLayout(W, roads, quality, stalls) {
       const { x, z, dx, dz, minD = -8, maxD = 8 } = p.sidewalk;
       const rx = p.x - x, rz = p.z - z;
       const along = rx * dx + rz * dz, lat = rx * dz - rz * dx;
-      if (along >= minD - 1.5 && along <= maxD + 1.5 && Math.abs(lat) < .75) return;
+      if (along >= minD - 1.5 && along <= maxD + 1.5 && Math.abs(lat) < .75) { p.astray = false; return; }
       const ca = Math.max(minD, Math.min(maxD, along));
       const cl = Math.max(-.45, Math.min(.45, lat));
-      p.x = x + dx * ca + dz * cl; p.z = z + dz * ca - dx * cl;
+      const tx = x + dx * ca + dz * cl, tz = z + dz * ca - dx * cl;
+      if (p.astray && Math.hypot(tx - p.x, tz - p.z) > .45) {
+        // Ran off the pavement: walks back to it.
+        if (p.mode === 'walk' && !p.path[0]?.round) p.path = [{ x: tx, z: tz }];
+        return;
+      }
+      p.astray = false;
+      p.x = tx; p.z = tz;
       p.path.length = 0;
     },
   };

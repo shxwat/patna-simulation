@@ -236,7 +236,7 @@ export function commuterBike(rider, id, far = false, kitOnly = false) {
     }
   }
   part = 'tankKit';
-  // Project the livery onto the curved tank, with upright lettering on both faces.
+  // Project the livery onto the curved tank. No maker names anywhere on the game's vehicles.
   const paint = document.createElement('canvas');
   paint.width = far ? 256 : 1024;
   paint.height = far ? 128 : 512;
@@ -266,13 +266,6 @@ export function commuterBike(rider, id, far = false, kitOnly = false) {
       c.fill();
     }
   }
-  c.textAlign = 'center';
-  c.fillStyle = classic ? '#ffdf9e' : '#f5f7fb';
-  c.shadowBlur = 6;
-  c.shadowColor = 'black';
-  c.shadowOffsetY = 4;
-  c.font = classic ? '900 65px Georgia' : 'italic 900 78px Arial';
-  c.fillText(classic ? 'ROYAL ENFIELD' : sport ? 'Pulsar' : 'Hero', 565, classic ? 282 : 234);
   const tank = finish(0xffffff, 0.34, 0.21);
   tank.map = new T.CanvasTexture(paint);
   tank.map.colorSpace = T.SRGBColorSpace;

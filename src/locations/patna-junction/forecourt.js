@@ -83,6 +83,11 @@ export function autoStandLoop(cityTransform, ground) {
   return stand;
 }
 
+// The platforms, their shelters and the tracks between them, as one strip along the line.
+export function yardContains(x, z, margin = 0) {
+  const s = x * .369 + z * .9293, u = x * .9293 - z * .369;
+  return s > -365 - margin && s < 386 + margin && u > -144 - margin && u < 16 + margin;
+}
 export function forecourtContains(x, z, margin = 0) {
   const dx = x - C0[0], dz = z - C0[1];
   const s = dx * AX[0] + dz * AX[1], u = dx * FR[0] + dz * FR[1];

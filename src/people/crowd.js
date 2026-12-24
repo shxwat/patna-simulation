@@ -6,7 +6,10 @@ import { rng } from '../core/geo.js';
 import { A, wearHelmet } from '../core/assets.js';
 import { PeopleCards } from './people-cards.js';
 import { AvatarPool, PUNCH_CONTACT, PUNCH_LENGTH, advanceGait } from './people.js';
+import { StreetSense } from './street-sense.js';
+import { onDuty as serving } from '../sim/minds.js';
 import { circleOBB, sameLevel, vehicleBox, PavementGrid, separatePedestrian } from '../core/collision.js';
+import { person } from './person.js';
 
 // Everyone on Ganga Path is a small agent: stand a while (looking around), walk somewhere that fits
 // where they are (promenade, railing, ghat steps, the sand, the water's edge, the city footpath),
@@ -33,6 +36,7 @@ const PERSONALITIES = [
   ['nervous', 1.10, .87, 3.5], ['confident', 1.04, .48, 2.7], ['distracted', .89, .28, 4.5],
 ];
 const EMPTY = [];
+const TURNS = [.16, .32, .48, .72, .98, 1.45, 1.95];   // how far somebody turns off to pass a wall
 // Each draw consumes a packed prefix. Replace pending ranges too, since
 // a culled or skipped pass may still have last frame's update queued.
 function uploadInstances(attribute, count) {
@@ -57,7 +61,7 @@ export class Crowd {
       return;
     }
     const people = [];
-    const add = (zone, x, z, o = {}) => { const p = { zone, x, z, yaw: o.yaw ?? (R() < 0.5 ? 0 : Math.PI), mode: 'stand', spd: 0, v: o.v ?? rr(1.15, 1.6), timer: rr(0, 6), path: [], hp: 3, ...o }; people.push(p); return p; };
+    const add = (zone, x, z, o = {}) => { const p = person({ zone, x, z, yaw: o.yaw ?? (R() < 0.5 ? 0 : Math.PI), mode: 'stand', spd: 0, v: o.v ?? rr(1.15, 1.6), timer: rr(0, 6), path: [], hp: 3, ...o }); people.push(p); return p; };
     const LIM = C.ROAD_END - 20;
 
     // stall crowds on the promenade
@@ -192,6 +196,7 @@ export class Crowd {
 
   // per-person defaults (template, size, gait, idle tempo); the same random draws in the same order as before
   initPerson(p, world = this.world) {
+    p.wallCheck = 0; p.wayOut = null;
     this.clamp?.(p); p.tpl = p.tpl ?? ((R() * A.people.length) | 0); p.ph = R(); p.s = p.s || rr(0.94, 1.04); p.y = p.y ?? (this.layout ? this.layout.standY(p) : world.heightAt(p.x, p.z)); p.look = p.look ?? p.yaw; p.act = p.act || 'idle'; p.gait = WOMEN.includes(p.tpl) || R() < 0.45 ? 'walk' : R() < 0.7 ? 'walk2' : 'walkF'; p.gait0 = undefined; p.head = 0;
     // nobody idles in lockstep: two idle loops, each person at their own tempo
     p.idle = R() < 0.4 ? 'idle2' : 'idle'; p.tempo = rr(0.86, 1.14);
@@ -201,6 +206,7 @@ export class Crowd {
   buildRender(scene, quality, capacity) {
     // far people: camera-facing cards cut from each person's own rig (near ones are swapped for animated avatars)
     this.capacity = capacity;
+    this.street = new StreetSense(this);
     this.pool = new AvatarPool(scene, quality.ultra ? 84 : quality.high ? 58 : quality.low ? 22 : 44, { far: !!(quality.ultra || quality.high) });
     this.cards = new PeopleCards(scene, this.pool.templates, capacity, { low: quality.low });
     const before = scene.onBeforeRender;
@@ -223,7 +229,13 @@ export class Crowd {
   // ---------- behaviour ----------
   // where may this person stand? clamp into their zone so nobody wanders onto the carriageway
   clamp(p) {
-    if (this.layout) return this.layout.clamp(p);
+    // Running for it, or busy with what happened, people on a footpath leave their beat and walk back to it afterwards.
+    // On the promenade, the ghats and the bank there is an edge to fall off, and that holds for everyone.
+    if (this.layout) {
+      if (!p.sidewalk || !p.deed && p.mode !== 'flee') return this.layout.clamp(p);
+      p.astray = true;
+      return;
+    }
     if (p.mode === 'sit' || p.zone === 'road') return;
     const inGhat = C.GHATS.find((g) => Math.abs(p.z - g.z) < g.len / 2 - 0.8);
     if (p.x > 12.9 && p.x < 22) { p.x = Math.max(13.2, Math.min(inGhat ? 22 : 21.5, p.x)); return; }
@@ -252,7 +264,7 @@ export class Crowd {
       // and then to look back, shake his head and wave his arms; he never sits down or joins the strollers
       const ax = Math.sin(p.from.yaw), az = Math.cos(p.from.yaw);
       const sg = (p.x - p.from.x) * ax + (p.z - p.from.z) * az >= 0 ? 1 : -1;
-      if (p.mode === 'walk' || R() < .35) { p.mode = 'stand'; p.timer = rr(2, 5); p.look = Math.atan2(p.from.x - p.x, p.from.z - p.z); p.act = ['no', 'headShake', 'idle', 'talk'][(R() * 4) | 0]; return; }
+      if (p.mode === 'walk' || R() < .35) { p.mode = 'stand'; p.timer = rr(2, 5); p.look = Math.atan2(p.from.x - p.x, p.from.z - p.z); p.act = ['no', 'headShake', 'idle', 'talk'][(R() * 4) | 0]; if (R() < .5) this.street.gesture(p, R() < .6 ? 'head' : 'what', rr(1.5, 3)); return; }
       const d = rr(8, 16);
       return go([{ x: p.x + ax * sg * d, z: p.z + az * sg * d }], rr(1.2, 1.5));
     }
@@ -335,37 +347,39 @@ export class Crowd {
   }
 
   // a blow from the player (or a car). Returns true if somebody was hit.
-  hit(p, fromX, fromZ, power = 1) {
+  hit(p, fromX, fromZ, power = 1, byPlayer = false) {
     const dx = p.x - fromX, dz = p.z - fromZ, d = Math.hypot(dx, dz) || 1;
     const impulse = power >= 3 ? 3.2 : 0.65;
-    p.escape = null; p.streetCrossing = null;
+    p.escape = null; p.streetCrossing = null; this.street.drop(p);
     p.hp -= power; p.angry = (p.angry || 0) + 1; p.act = "idle"; p.chat = false; p.body = null;
     // the blow that leaves him on his last legs rocks him back a full step
     p.heavy = power >= 3 || p.hp === 1;
     const push = p.hp <= 0 && power < 3 ? 1.5 : p.heavy && power < 3 ? 1.15 : impulse;
     p.kx = dx / d * push; p.kz = dz / d * push; p.flinch = 1;
     if (p.hp <= 0) {
-      p.mode = 'down'; p.downT = 0; p.timer = rr(6, 11); p.spd = 0; p.yaw = Math.atan2(-dx, -dz);
+      p.mode = 'down'; p.downT = 0; p.timer = power >= 3 ? rr(14, 24) : rr(6, 11); p.spd = 0; p.tended = false; p.yaw = Math.atan2(-dx, -dz);
       // thrown back off his feet by a car or a big shot, or crumpling where he stands
       p.fallClip = power >= 3 || R() < 0.55 ? 'knock' : 'fall';
     }
     else { p.mode = 'stagger'; p.timer = p.heavy ? 0.75 : 0.45; }
-    this.panic(p.x, p.z, power >= 3 ? 13 : 7, p);
+    this.panic(p.x, p.z, power >= 3 ? 13 : 7, p, power >= 3 ? 'runover' : 'fight', byPlayer);
+    if (p.mode === 'down') this.street.scene('casualty', p.x, p.y, p.z, p);
     return true;
   }
   leaveVehicle(occupant, position, heading, y, falls = false, from = null) {
     const {x,z} = position;
-    const p = { x, z, y:this.world.heightAt(x,z,y), yaw:occupant.avatar.root.rotation.y, look:heading,
+    const p = person({ x, z, y:this.world.heightAt(x,z,y), yaw:occupant.avatar.root.rotation.y, look:heading,
       zone:'road', tpl:occupant.who, visualTpl:occupant.who, s:occupant.scale, hp:3, path:[], mode:'stagger', timer:.42,
       v:1.65, spd:0, act:'idle', kx:-Math.sin(heading)*1.4, kz:-Math.cos(heading)*1.4,
-      flinch:.78, heavy:true, exDriver:true, tempo:1, phase:0, helmet:occupant.helmet };
+      flinch:.78, heavy:true, exDriver:true, tempo:1, phase:0, helmet:occupant.helmet });
     if (falls) Object.assign(p,{mode:'down',timer:from ? 1.5 : .74,fallClip:'knock',downT:0,fall:0,scram:true});
     // the car he was dragged out of: he runs off along the road away from it, and now and then squares up first
     if (from) { p.from = from; p.fightBack = R() < .3; }
     this.people.push(p);
+    (this.loose ||= []).push(p);
     this.pool.adopt(p,occupant.avatar);
     if (p.helmet !== undefined) (this.helmeted ||= new Set()).add(p);
-    this.panic(x,z,6,p);
+    this.panic(x,z,6,p,'drag',!!from);
   }
 
   // A rider who got off keeps their helmet on whichever pooled avatar draws them; the avatar a rider
@@ -397,10 +411,12 @@ export class Crowd {
     }
   }
 
-  hearHorn(x, y, z, time) {
+  // The player's horn carries down the street and moves people out of the way. `reach`: a horn in ordinary traffic.
+  hearHorn(x, y, z, time, reach = 19) {
+    if (reach === 19) this.street.hoot = time + .9;
     for (const p of this.people) {
       const d = Math.hypot(x-p.x,z-p.z);
-      if (d > 19 || Math.abs(p.y-y) > 2 || (p.listenAfter ?? 0) > time) continue;
+      if (d > reach || Math.abs(p.y-y) > 2 || (p.listenAfter ?? 0) > time) continue;
       if (p.cityWalk && p.mode === 'crossWait') p.timer = Math.max(p.timer, 1.5);
       if (!['stand','walk','follow','sit','crossWait'].includes(p.mode)) continue;
       const personality = this.personality(p);
@@ -418,20 +434,72 @@ export class Crowd {
     }
     return p.personality ||= PERSONALITIES[Math.abs(Math.round(p.z * 73 + p.x * 43)) % PERSONALITIES.length];
   }
-  panic(x, z, r, except) {
-    for (const q of this.people) {
-      if (q === except || ['down', 'getup', 'fight', 'dodge', 'stagger'].includes(q.mode)) continue;
-      if (except && Math.abs(q.y - except.y) > 1.2) continue;
-      if (q.mode === 'watch' && r < 10) continue;   // onlookers came for the fight
-      const dx = q.x - x, dz = q.z - z, d2 = dx * dx + dz * dz;
-      if (d2 > r * r || Math.abs(dz) > r) continue;
-      if (R() < 0.25 && q.zone !== 'jog' && q.mode !== 'crossing' && q.mode !== 'flee') { q.mode = 'stand'; q.timer = rr(3, 8); q.look = Math.atan2(-dx, -dz); continue; }   // stop and stare
-      const d = Math.sqrt(d2) || 1;
-      q.mode = 'flee'; q.timer = rr(2.5, 5); q.fx = dx / d; q.fz = dz / d;
-      q.escape = null; q.streetCrossing = null; q.chat = false;
-    }
+  // Something frightening at x, z. Who runs, ducks, stares or only looks round is each person's own affair.
+  panic(x, z, r, except, kind = r > 20 ? 'blast' : 'fight', byPlayer = false) {
+    this.street.alarm(kind, x, z, r, except?.y, except, byPlayer);
+    if (kind === 'blast') this.street.scene('blast', x, except?.y ?? this.world.heightAt(x, z), z);
   }
+  // Shortest walk round the stalls, chairs and standing people within seven metres, towards the next waypoint.
+  // `cars`: boxes of vehicles that stand in the road.
+  wayRound(p, people, mapped, cars = EMPTY) {
+    const W = this.world, CELL = .4, N = 18, S = N * 2 + 1;
+    let to = p.path[0];
+    for (const q of p.path) { to = q; if (!q.round) break; }
+    if (!to) return null;
+    const far = Math.hypot(to.x - p.x, to.z - p.z), k = Math.min(1, 6 / (far || 1));
+    const gx = (to.x - p.x) * k, gz = (to.z - p.z) * k;
+    const others = people.filter(q => q !== p && q.lead !== p && !q.away && Math.abs(q.y - p.y) < .8 && Math.abs(q.x - p.x) < 8 && Math.abs(q.z - p.z) < 8 && (q.spd || 0) < .2);
+    const tight = p.tight > this.street.t, body = tight ? .09 : .16, wall = tight ? .22 : .32;
+    const probe = Object.assign(person(p), { path: [] }), push = {}, state = new Uint8Array(S * S);
+    const free = (i, j) => {
+      const c = i * S + j;
+      if (!state[c]) {
+        const x = p.x + (i - N) * CELL, z = p.z + (j - N) * CELL;
+        let ok = !others.some(q => (q.x - x) ** 2 + (q.z - z) ** 2 < (q.mode === 'sit' && !tight ? .27 : body)) && !(W.walkerWalls ? W.walkerWalls(x, z) : W.near(z)).some(w => circleOBB(x, z, wall, w, push, p.y)) && !cars.some(box => circleOBB(x, z, .5, box, push)) &&
+          !(mapped && W.pedestrianRoadAt(x, z, p.y));
+        if (ok) { probe.x = x; probe.z = z; this.clamp(probe); ok = Math.hypot(probe.x - x, probe.z - z) < .05; }
+        state[c] = ok ? 1 : 2;
+      }
+      return state[c] === 1;
+    };
+    const left = (i, j) => Math.hypot((i - N) * CELL - gx, (j - N) * CELL - gz);
+    const cost = new Float32Array(S * S).fill(Infinity), from = new Int32Array(S * S).fill(-1), open = [N * S + N];
+    cost[open[0]] = 0;
+    let best = open[0], bestLeft = left(N, N);
+    const start = bestLeft;
+    while (open.length && bestLeft > .5) {
+      let o = 0, least = Infinity;
+      for (let n = 0; n < open.length; n++) { const c = open[n], f = cost[c] + left((c / S) | 0, c % S); if (f < least) { least = f; o = n; } }
+      const c = open[o], ci = (c / S) | 0, cj = c % S;
+      open[o] = open[open.length - 1]; open.pop();
+      for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
+        const i = ci + di, j = cj + dj, n = i * S + j;
+        if ((!di && !dj) || i < 0 || j < 0 || i >= S || j >= S) continue;
+        const g = cost[c] + (di && dj ? 1.414 : 1) * CELL;
+        if (g >= cost[n] - .001 || !free(i, j)) continue;
+        if (cost[n] === Infinity) open.push(n);
+        cost[n] = g; from[n] = c;
+        const l = left(i, j);
+        if (l < bestLeft) { bestLeft = l; best = n; }
+      }
+    }
+    if (start - bestLeft < Math.min(1.5, start * .6)) return null;
+    const way = [];
+    let last = 0;
+    for (let c = best; from[c] >= 0; c = from[c]) {
+      const step = c - from[c];
+      if (step !== last) way.unshift({ x: p.x + (((c / S) | 0) - N) * CELL, z: p.z + (c % S - N) * CELL, round: true });
+      last = step;
+    }
+    return way.length ? way : null;
+  }
+  // Away from a fire first; past it only when there is no other way at all.
   escapeRoute(p, road, traffic, parked, threats) {
+    const fires = this.street.fires(p, 16);
+    const way = this.escapeWay(p, road, traffic, parked, threats, fires);
+    return way.length || !fires.length ? way : this.escapeWay(p, road, traffic, parked, threats, []);
+  }
+  escapeWay(p, road, traffic, parked, threats, fires) {
     const W = this.world, pad = Math.max(.37, .46 * p.s);
     const cars = traffic.near(p.x, p.z, 22, this._escapeCars ||= []);
     for (const v of parked) cars.push(v);
@@ -443,11 +511,14 @@ export class Crowd {
         && !W.bounds(x, z, pad, true, p.x, y)
         && !boxes.some(box => circleOBB(x, z, pad + .12, box));
     };
+    const hot = fires.map(s => ({ x: s.x, z: s.z, least: Math.min(7, Math.hypot(s.x - p.x, s.z - p.z) - .3) }));
+    const burns = (x, z) => hot.some(s => Math.hypot(s.x - x, s.z - z) < s.least);
     const route = (from, to, allowRoad) => {
       const d = Math.hypot(to.x - from.x, to.z - from.z), n = Math.ceil(d / .55);
       for (let i = 1; i <= n; i++) {
         const u = i / n;
-        if (!clear(from.x + (to.x - from.x) * u, from.z + (to.z - from.z) * u, allowRoad)) return false;
+        const x = from.x + (to.x - from.x) * u, z = from.z + (to.z - from.z) * u;
+        if (burns(x, z) || !clear(x, z, allowRoad)) return false;
       }
       return true;
     };
@@ -505,6 +576,7 @@ export class Crowd {
     p.escape = null;
     p.escapeStuck = 0;
     p.chat = false;
+    this.street.drop(p);
   }
 
   // Use the animated fist to pick a target on the same level and inside reach.
@@ -522,7 +594,7 @@ export class Crowd {
       best = p; closest = d;
     }
     if (!best) return null;
-    this.hit(best, walker.x, walker.z, 1);
+    this.hit(best, walker.x, walker.z, 1, true);
     return best;
   }
 
@@ -571,22 +643,27 @@ export class Crowd {
         live.length = 0;
         for (let i = 0; i < G.mem.length; i++) {
           const q = G.mem[i];
-          if (q.mode === 'stand' || q.mode === 'sit') live.push(q);
+          if (!q.deed && !q.startle?.on && (q.mode === 'stand' || q.mode === 'sit')) live.push(q);
         }
         if (G.t <= 0 && live.length) {
           G.t = rr(3, 8); G.spk = live[(R() * live.length) | 0];
-          for (const q of live) q.act = G.sit ? (q === G.spk ? 'sitL' : R() < 0.15 ? 'sitL' : 'sitG') : q === G.spk ? 'talk' : ['idle', 'fold', 'agree', 'headShake', 'yes', 'agree', 'no', 'talkI'][(R() * 8) | 0];
+          // They sit on the ground. The clips of somebody talking and laughing are made for a chair, and hang in the air here.
+          if (G.sit && G.spk.mode === 'sit') this.street.gesture(G.spk, R() < .5 ? 'what' : 'point', rr(1.2, 2.2));
+          for (const q of live) q.act = G.sit ? q.mode === 'sit' ? 'sitG' : q.act : q === G.spk ? 'talk' : ['idle', 'fold', 'agree', 'headShake', 'yes', 'agree', 'no', 'talkI'][(R() * 8) | 0];
         }
         // listeners turn their heads to whoever is speaking
         const sp = G.spk; if (sp) for (const q of live) q.head = q === sp ? 0 : Math.max(-0.9, Math.min(0.9, ang(Math.atan2(sp.x - q.x, sp.z - q.z) - q.yaw)));
       }
     }
+    live.length = 0;   // a scratch list must not keep people of an unloaded district
     const nearby = this._nearby ||= [];
     nearby.length = 0;
     for (let i = 0; i < this.people.length; i++) {
       const p = this.people[i];
       if (Math.abs(p.z - focus.z) < 96 && Math.abs(p.x - focus.x) < 96) nearby.push(p);
     }
+    this.street.traffic = traffic; this.street.parked = parked;
+    this.street.update(t, dt, nearby, player, threats, focus);
     // a fight draws a loose ring of onlookers who walk over, stop at a safe distance and watch
     this.watchT = (this.watchT || 0) - dt;
     if (this.watchT <= 0) {
@@ -602,7 +679,7 @@ export class Crowd {
         for (let i = 0; i < nearby.length; i++) if (nearby[i].mode === 'watch') n++;
         for (const q of nearby) {
           if (n >= 12) break;
-          if (!['stand', 'walk', 'follow'].includes(q.mode) || q.zone === 'kid' || q.zone === 'jog' || q.zone === 'keeper' || R() < 0.6) continue;
+          if (!['stand', 'walk', 'follow'].includes(q.mode) || q.deed || serving(q) || q.zone === 'kid' || q.zone === 'jog' || q.zone === 'keeper' || R() < 0.6) continue;
           const dx = q.x - this.ring.x, dz = q.z - this.ring.z, d = Math.hypot(dx, dz);
           if (d > 18 || d < 1.5 || Math.abs(q.y - this.ring.y) > 0.8) continue;
           q.mode = 'watch'; q.wa = Math.atan2(dz, dx) + rr(-0.3, 0.3); q.wr = rr(2.7, 4.3); q.timer = rr(0.5, 2); q.chat = false; n++;
@@ -670,6 +747,8 @@ export class Crowd {
       const localThreats = hazards.get(threatCell(p.x, p.z)) || EMPTY;
       const dt = this.simDt(p, frameDt, tick, focus, localThreats, camera);
       if (!dt) continue;
+      if (p.startle?.on && t >= p.startle.at) this.street.react(p);
+      if (p.gesture?.kind && ((p.gesture.elapsed += dt) >= p.gesture.duration || p.gesture.kind === 'raise' && p.gesture.duration > 1e8 && p.mode !== 'crossing')) p.gesture.kind = null;   // the hand held up at the traffic comes down with the crossing
       const beforeX = p.x, beforeZ = p.z, beforeYaw = p.yaw;
       const personality = this.personality(p);
       if (p.umb || p.umbO) { p.umbO = Math.max(0, Math.min(1, (p.umbO || 0) + (p.umb && (this.raining || this.hot) && p.mode !== 'fight' && p.mode !== 'down' && p.mode !== 'getup' && p.mode !== 'dodge' ? dt : -dt) * 1.6)); }
@@ -699,13 +778,17 @@ export class Crowd {
             }
           }
         }
+        if (d2 < 11 && d2 > 2 && th.spd > 7 && th.vx !== undefined && this.env?.wetness > .4 && R() < dt * 3) {
+          const side = (dx * th.vz - dz * th.vx) / th.spd;
+          if (Math.abs(side) > .9) this.street.splash(p, th, Math.sign(side));
+        }
         if (d2 > 24 || p.mode === 'down' || p.mode === 'getup') continue;
         if (th.vx !== undefined) {
           const speed = Math.max(1, Math.hypot(th.vx, th.vz)), ahead = (dx * th.vx + dz * th.vz) / speed;
           const side = Math.abs(dx * th.vz - dz * th.vx) / speed;
           if (ahead < -0.6 || ahead > 1.4 + speed * 0.8 || side > (th.width || 1.7) / 2 + 0.48) continue;
         }
-        if (d2 < 1.65 && th.spd > 5) { this.hit(p, th.x - th.vx * 0.1, th.z - th.vz * 0.1, 3); p.kx = Math.max(-3.1, Math.min(3.1, th.vx * 0.22)); p.kz = Math.max(-3.1, Math.min(3.1, th.vz * 0.22)); if (th.player) this.events.push({ type: 'runover' }); break; }
+        if (d2 < 1.65 && th.spd > 5) { this.hit(p, th.x - th.vx * 0.1, th.z - th.vz * 0.1, 3, !!th.player); p.kx = Math.max(-3.1, Math.min(3.1, th.vx * 0.22)); p.kz = Math.max(-3.1, Math.min(3.1, th.vz * 0.22)); if (th.player) this.events.push({ type: 'runover' }); break; }
         if (p.mode === 'fight' || p.mode === 'dodge' || p.mode === 'stagger') continue;
         const d = Math.sqrt(d2) || 1;
         if (th.vx === undefined) { if (p.mode !== 'flee') { p.mode = 'flee'; p.timer = 1.4; p.fx = dx / d; p.fz = dz / d; } continue; }
@@ -723,7 +806,9 @@ export class Crowd {
       }
       const mapped = !p.service && !p.boarding && !!W.pedestrianRoadAt;
       const movingAcross = p.mode === 'crossing';
-      const calmInRoad = ['stand', 'watch', 'sit', 'follow', 'walk', 'crossWait'].includes(p.mode);
+      const together = p.companion && p.mode === 'follow' && p.crossUntil > t;   // over the road with their friend
+      const helping = p.deed === 'help';   // with somebody who lies hurt on the carriageway
+      const calmInRoad = !together && !helping && ['stand', 'watch', 'sit', 'follow', 'walk', 'crossWait'].includes(p.mode);
       const inRoad = mapped && (calmInRoad || movingAcross || p.mode === 'flee') &&
         ((p.x === p.safeX && p.z === p.safeZ && p.y === p.safeY) ? false : W.pedestrianRoadAt(p.x, p.z, p.y));
       if (inRoad && (calmInRoad || movingAcross && (p.crossStuck || 0) > 1.1)) this.clearRoad(p);
@@ -743,12 +828,13 @@ export class Crowd {
           if (p.crossSide*p.x>9.63) { p.mode='crossWait'; p.timer=rr(7,25); want=0; }
           break;
         case 'stand':
+          if (p.deed) { [dir, want] = this.street.step(p, dt); break; }
           p.timer -= dt;
-          if (p.timer <= 0) { this.decide(p); break; }
+          if (p.timer <= 0) { if (p.gesture) p.gesture.kind = null; this.decide(p); break; }
           if (p.chat && p.mate) {
             // face each other, take turns talking
             const m = p.mate; p.look = Math.atan2(m.x - p.x, m.z - p.z);
-            p.ct -= dt; if (p.ct <= 0) { p.ct = rr(2.5, 7); p.spk = !p.spk; p.act = p.spk ? 'talk' : (R() < 0.3 ? 'agree' : 'idle'); m.act = p.spk ? (R() < 0.3 ? 'agree' : 'idle') : 'talk'; }
+            p.ct -= dt; if (p.ct <= 0) { p.ct = rr(2.5, 7); p.spk = !p.spk; p.act = p.spk ? 'talk' : (R() < 0.3 ? 'agree' : 'idle'); if (!m.deed) m.act = p.spk ? (R() < 0.3 ? 'agree' : 'idle') : 'talk'; }
           } else if (!p.G && !p.home && R() < dt * 0.25 && !p.phone) p.look = ang(p.look + rr(-1.1, 1.1));   // idle people turn now and then
           dir = p.look; want = 0;
           break;
@@ -756,8 +842,9 @@ export class Crowd {
           const tg = p.path[0];
           if (!tg) { if (p.after) { p.zone = p.after; p.after = null; } this.decide(p); break; }
           const dx = tg.x - p.x, dz = tg.z - p.z, d = Math.hypot(dx, dz);
-          if (d < 0.5) { if (p.cityWalk) this.layout.cityWalkers.reach(p, tg); p.path.shift(); break; }
-          dir = Math.atan2(dx, dz); want = Math.min(p.v, d * 1.5 + 0.4);
+          if (d < (tg.round ? .3 : p.path.length > 1 && (p.cityWalk || p.leaving || p.zone === 'prom' || p.zone === 'jog') ? 1.1 : .5)) {   // a point of the footpath can lie right against a railing: abreast of it will do
+            if (p.cityWalk) this.layout.cityWalkers.reach(p, tg); p.path.shift(); if (!tg.round) p.jams = 0; break; }
+          dir = Math.atan2(dx, dz); want = Math.min(p.v, d * 1.5 + (tg.round ? .7 : .4));
           break;
         }
         case 'sit':
@@ -767,6 +854,51 @@ export class Crowd {
         case 'follow': {
           const L = p.lead;
           if (L.mode === 'sit') { p.mode = 'sit'; p.timer = 1e9; p.act = L.act; p.x = L.x - Math.cos(L.yaw) * 0.62 * p.side; p.z = L.z + Math.sin(L.yaw) * 0.62 * p.side; p.y = L.y; p.yaw = p.look = L.yaw; break; }
+          if (p.companion) {
+            let beside = L.sidewalk && L.mode !== 'crossing' ? this.layout.cityWalkers.abreast(p, t) : true;
+            // Not on the far side of a railing either.
+            if (beside && L.sidewalk && L.mode === 'walk' && p.roomAt === t + .5 && W.walkerWalls) {
+              const sx = -Math.cos(L.yaw) * p.side, sz = Math.sin(L.yaw) * p.side;
+              if ([.3, .62].some(k => W.walkerWalls(L.x + sx * k, L.z + sz * k).some(w => circleOBB(L.x + sx * k, L.z + sz * k, .22, w, undefined, L.y)))) beside = p.room = false;
+            }
+            // Parted by a railing all the same: each walks along their own side of it until it ends.
+            if (p.roomAt === t + .5 && L.sidewalk && L.mode === 'walk' && W.walkerWalls) {
+              const ax = L.x - p.x, az = L.z - p.z, n = Math.ceil(Math.hypot(ax, az) / .25);
+              for (let k = 1; k < n && n < 20 && p.room !== 0; k++) { const x = p.x + ax * k / n, z = p.z + az * k / n; if (W.walkerWalls(x, z).some(w => circleOBB(x, z, .06, w, undefined, p.y))) p.room = 0; }
+            }
+            if (p.room === 0 && L.mode === 'walk') {
+              const lag = (L.x - p.x) * Math.sin(L.yaw) + (L.z - p.z) * Math.cos(L.yaw);
+              dir = L.yaw; want = lag > .1 ? Math.min(1.85, (L.animSpeed || 0) + (lag - .2) * .9) : lag > -.8 ? (L.animSpeed || 0) * .8 : 0;
+              p.act = 'idle';
+              break;
+            }
+            if (L.mode === 'crossing') p.crossUntil = t + 3;
+            if (L.mode === 'crossWait') p.head = -L.head;
+            // Heads turn to each other as they talk, now one, now the other.
+            else if (L.mode === 'walk' && L.spd > .3) {
+              p.ct = (p.ct ?? 1) - dt;
+              if (p.ct <= 0) { p.ct = rr(1.4, 4.5); p.spk = R() < .6; if (p.spk && R() < .5) this.street.gesture(p, R() < .5 ? 'what' : 'point', rr(.9, 1.6)); }
+              p.turned = p.spk ? .8 * p.side : 0; L.turned = p.spk && p.ct > .8 ? -.6 * p.side : 0;
+            } else p.turned = L.turned = 0;
+            if (!beside) {
+              const tx = L.x - Math.sin(L.yaw) * .85, tz = L.z - Math.cos(L.yaw) * .85, d = Math.hypot(tx - p.x, tz - p.z);
+              if (d > .3) { dir = Math.atan2(tx - p.x, tz - p.z); want = Math.min(d > 2.2 ? 2.8 : 1.85, (L.animSpeed || 0) + Math.max(0, d - .25) * .95); }
+              else { dir = L.yaw; want = 0; }
+              p.act = 'idle';
+              break;
+            }
+          }
+          if (L.chat && L.mode === 'stand') {
+            // Stopped for a word: they stay where they are, an arm's length apart, and turn to each other. The place
+            // beside somebody who turns would swing round them, and shoulder to shoulder is too close to face.
+            const ax = p.x - L.x, az = p.z - L.z, apart = Math.hypot(ax, az) || 1;
+            if (apart < 1.6) {
+              const step = Math.max(-.3 * dt, Math.min(.45 * dt, 1.02 - apart));
+              if (Math.abs(1.02 - apart) > .04) { p.x += ax / apart * step; p.z += az / apart * step; }
+              dir = Math.atan2(-ax, -az); want = 0;
+              break;
+            }
+          }
           // keep to the partner's side; close the gap faster when behind
           const fx = Math.sin(L.yaw), fz = Math.cos(L.yaw), back = Math.abs(p.side) > 1 ? 0.6 : 0;
           let tx = L.x - Math.cos(L.yaw) * 0.6 * p.side - fx * back, tz = L.z + Math.sin(L.yaw) * 0.6 * p.side - fz * back;
@@ -800,7 +932,10 @@ export class Crowd {
         }
         case 'flee': {
           p.act = 'idle';
+          if (!p.ran) { p.ran = true; if (!p.deed) { p.homeX = beforeX; p.homeZ = beforeZ; } }
           p.timer -= dt;
+          // The way out can lead back past the very thing. Nobody stops running beside a burning car.
+          if (p.timer < .2 && this.street.burningNear(p, 9)) p.timer = .8;
           dir = Math.atan2(p.fx || 0, p.fz || 0);
           if (mapped) {
             if (p.escape?.length && Math.hypot(p.x - p.escape[0].x, p.z - p.escape[0].z) < .47) p.escape.shift();
@@ -819,6 +954,7 @@ export class Crowd {
           if (p.timer <= 0 && !inRoad) {
             p.mode = 'stand'; p.timer = rr(2, 6); p.look = ang(dir + Math.PI); p.dive = null;
             p.escape = null; p.streetCrossing = null; p.escapeStuck = 0; want = 0;
+            this.street.settle(p, dir);
           }
           break;
         }
@@ -828,7 +964,11 @@ export class Crowd {
           if (p.timer <= 0) { p.mode = player && p.angry >= 2 && p.zone !== 'kid' ? 'fight' : 'flee'; p.timer = p.mode === 'fight' ? rr(8, 14) : rr(3, 5); p.cd = 0.5; const d = Math.hypot(p.kx, p.kz) || 1; p.fx = p.kx / d; p.fz = p.kz / d; }
           break;
         case 'down':
-          p.timer -= dt; p.fall = Math.min(1, (p.fall || 0) + dt * 3.2); p.downT = (p.downT || 0) + dt;
+          p.timer -= dt; p.fall = Math.min(1, (p.fall || 0) + dt * 3.2);
+          // The knock's last key, at .83 s, is its first pose again. A hair before the end they hung half raised over the road.
+          p.downT = Math.min((p.downT || 0) + dt, p.fallClip === 'knock' ? .79 : 1e9);
+          // With somebody kneeling beside them they stay down until they have their breath back.
+          if (p.tended && !p.nursed) { p.nursed = true; p.timer = Math.max(p.timer, rr(7, 11)); }
           if (p.timer <= 0) { p.mode = 'getup'; p.upT = 0; }
           break;
         case 'getup': {
@@ -843,6 +983,7 @@ export class Crowd {
           p.upT = (p.upT || 0) + dt; p.fall = Math.max(0, 1 - p.upT / 1.5);
           if (p.fall <= 0) {
             p.downT = 0; p.hp = 3; p.kx = p.kz = 0; p.mode = 'flee'; p.timer = rr(3, 6); p.fx = Math.sin(p.yaw + Math.PI); p.fz = Math.cos(p.yaw + Math.PI);
+            if (p.tended) { p.tended = p.nursed = false; p.angry = 0; p.mode = 'stand'; p.act = 'idle'; p.timer = rr(5, 9); p.look = p.yaw; p.sated = t + 40; this.street.gesture(p, 'head', rr(2.4, 4)); }
             if (p.scram) { p.scram = false; p.angry = 0; p.timer = rr(4, 6.5); }   // dragged out of his car: he legs it, like on the street
             if (p.from) {
               // run away along the road from the car (not across it); some square up to the thief first
@@ -903,7 +1044,8 @@ export class Crowd {
           break;
         }
       }
-      if (p.seeCar && (p.mode === 'stand' || p.mode === 'sit' || p.mode === 'watch')) {
+      if (p.deed && p.deed !== 'return') p.head = THREE.MathUtils.clamp(ang((dir ?? p.yaw) - p.yaw), -1.1, 1.1);
+      else if (p.seeCar && (p.mode === 'stand' || p.mode === 'sit' || p.mode === 'watch')) {
         p.head = Math.max(-1.2, Math.min(1.2, ang(Math.atan2(p.seeCar.x - p.x, p.seeCar.z - p.z) - p.yaw)));
       } else if (p.role === 'police' && p.sidewalk?.post && p.mode === 'stand') {
         // Pause at each end of the approach. Nearby walkers and moving
@@ -913,11 +1055,13 @@ export class Crowd {
           ? ang(Math.atan2(player.x-p.x,player.z-p.z)-p.yaw)
           : .52 * Math.tanh(2.3 * Math.sin(phase)) + .08 * Math.sin(phase*.41);
         p.head = THREE.MathUtils.clamp(target, -.96, .96);
-      } else if (p.mode === 'stand' || p.mode === 'sit' || p.mode === 'follow' || p.mode === 'watch') {
+      } else if (p.mode === 'stand' || p.mode === 'sit' || p.mode === 'follow' && !p.turned || p.mode === 'watch') {
         if (player && Math.abs(player.z - p.z) < 7 && Math.hypot(player.x - p.x, player.z - p.z) < 6) p.head = Math.max(-1.1, Math.min(1.1, ang(Math.atan2(player.x - p.x, player.z - p.z) - p.yaw)));
         else if (!p.G && R() < dt * 0.3) p.head = R() < 0.5 ? 0 : rr(-0.9, 0.9);
-      } else if (p.mode !== 'crossWait' && !(p.mode === 'crossing' && p.streetCrossing)) p.head = 0;
-      const pad = Math.max(0.37, 0.46 * p.s);
+      } else if (p.mode !== 'crossWait' && !(p.mode === 'crossing' && p.streetCrossing)) p.head = p.turned || 0;
+      // Hemmed in, people turn a shoulder and need little more than their own width.
+      p.slim = p.sideT > 0 || p.tight > t || (p.mode === 'walk' || p.deed) && p.path[0]?.round ? Math.max(p.tight > t ? .45 : .6, (p.slim ?? 1) - dt) : Math.min(1, (p.slim ?? 1) + dt * .5);
+      const room = Math.max(0.37, 0.46 * p.s), pad = room * p.slim;
       let walls = null;
       const getWalls = () => walls || (walls = W.walkerWalls ? W.walkerWalls(p.x, p.z) : W.near(p.z));
       const push = this._push ||= {};
@@ -935,6 +1079,7 @@ export class Crowd {
           if (p.mode === 'walk' && personality[0] === 'curious') want *= .67;
         }
       }
+      const asked = dir !== null && p.mode === 'walk' ? want : 0;
       if (dir !== null && want > 0.1 && p.mode !== 'fight') {
         const fx = Math.sin(dir), fz = Math.cos(dir), cell = cellAt(p.x, p.z);
         let bias = 0;
@@ -947,12 +1092,27 @@ export class Crowd {
             if (ahead < 0.62 && Math.abs(side) < 0.46) want = Math.min(want, 0.46 + (q.animSpeed || 0) * 0.42);
           }
         }
-        dir += THREE.MathUtils.clamp(bias, -0.65, 0.65);
+        if (!p.path[0]?.round) dir += THREE.MathUtils.clamp(bias, -0.65, 0.65);
+        // Face to face with somebody neither can take a step. Both go round on the same hand.
+        if (p.sideT > 0) { p.sideT -= dt; if (p.sideT > 1.4) dir += 1.7 * p.pass; want = Math.max(want, Math.min(asked, .8)); }
         const test = (yaw) => hard(p.x + Math.sin(yaw) * 0.65, p.z + Math.cos(yaw) * 0.65);
-        if (test(dir)) {
-          const next = [0.48, -0.48, 0.98, -0.98, 1.45, -1.45].find((turn) => !test(dir + turn));
-          if (next === undefined) want = 0;
-          else { dir += next; want *= 0.75; }
+        // A way round has been checked already. Looking further ahead than its next step would refuse it.
+        // Along a railing they turn off no more than it takes, and turn back in slowly: half a turn out and straight
+        // back again on the next step makes them waddle.
+        if ((p.mode === 'walk' || p.deed) && p.path[0]?.round) p.veer = 0;
+        else {
+          let veer = Math.sign(p.veer || 0) * Math.max(0, Math.abs(p.veer || 0) - dt * .8);
+          if (test(dir + veer)) {
+            const hand = Math.sign(veer) || 1;
+            let turn;
+            for (const a of TURNS) { if (!test(dir + a * hand)) { turn = a * hand; break; } if (!test(dir - a * hand)) { turn = -a * hand; break; } }
+            if (turn === undefined) want = 0;
+            // To within a degree or two: whole steps made them weave along a railing.
+            else for (let k = 0, lo = turn * (Math.abs(turn) > .16 ? .6 : 0); k < 4; k++) { const mid = (lo + turn) / 2; if (test(dir + mid)) lo = mid; else turn = mid; }
+            veer = turn || 0;
+          }
+          p.veer = veer; dir += veer;
+          if (Math.abs(veer) > .35) want *= .75;
         }
       }
       if (dir !== null && p.mode !== 'down' && p.mode !== 'getup') {
@@ -962,24 +1122,85 @@ export class Crowd {
       const facing = dir === null ? 0 : Math.max(0, Math.cos(ang(dir - p.yaw)));
       const goal = want * facing * personality[1] * (p.mode === 'walk' || p.mode === 'follow' ? this.envPace(p) : 1);
       p.spd = THREE.MathUtils.lerp(p.spd, goal, 1 - Math.exp(-(goal > p.spd ? 4.2 : 8) * dt));
-      if (p.spd < 0.045) p.spd = 0;
+      if (p.spd < 0.045 && goal < .1) p.spd = 0;   // not while they are setting off: a slow start would be stopped every tick
       const normalMove = p.spd > 0 && p.mode !== 'sit' && p.mode !== 'down' && p.mode !== 'getup';
       if (normalMove) {
         p.x += Math.sin(p.yaw) * p.spd * dt; p.z += Math.cos(p.yaw) * p.spd * dt;
+        const stepX = p.x, stepZ = p.z, gone = p.spd * dt;
         this.clamp(p);
+        // On the outside of a bend the edge of the promenade hands them back the very spot they left: half a step in
+        // from the railing and they are past the corner.
+        if (this.layout && !p.sidewalk && gone > .002 && Math.hypot(p.x - beforeX, p.z - beforeZ) < gone * .3) for (const hand of [1, -1]) {
+          const ex = p.x, ez = p.z;
+          p.x = beforeX + Math.cos(p.yaw) * gone * hand; p.z = beforeZ - Math.sin(p.yaw) * gone * hand;
+          this.clamp(p);
+          if (Math.hypot(p.x - beforeX, p.z - beforeZ) > gone * .6) break;
+          p.x = ex; p.z = ez;
+        }
+        // Whoever strayed off their strip of pavement walks back onto it.
+        const back = p.sidewalk ? Math.hypot(p.x - stepX, p.z - stepZ) : 0;
+        if (back > .04) { const k = Math.max(.04, 1.6 * dt) / back; p.x = stepX + (p.x - stepX) * k; p.z = stepZ + (p.z - stepZ) * k; if (back > .45) p.astray = true; }
         const cell = cellAt(beforeX, beforeZ);
         let occupied = false;
         for (let ix=-1; cell>=0 && ix<=1 && !occupied; ix++) for (let iz=-1; iz<=1 && !occupied; iz++) {
           for (const q of plaza[cell+ix*stride+iz] || EMPTY) {
             if (q===p || Math.abs(q.y-p.y)>.8) continue;
-            const clearance = q.mode === 'sit' ? .72 : .50 * Math.min(1,(p.s+q.s)/2);
+            const clearance = p.tight > t ? .2 : (q.mode === 'sit' ? .72 : .50 * Math.min(1,(p.s+q.s)/2)) * p.slim;
             const after = (p.x-q.x)**2 + (p.z-q.z)**2;
+            if (p.tight > t && (beforeX-q.x)**2 + (beforeZ-q.z)**2 < .09) continue;   // already shoulder in shoulder: any way out will do
             if (after < clearance**2 && after < (beforeX-q.x)**2 + (beforeZ-q.z)**2) { occupied=true; break; }
           }
         }
         if (occupied || (hard(p.x, p.z) && !hard(beforeX, beforeZ))) { p.x = beforeX; p.z = beforeZ; p.spd *= 0.36; }
       }
+      // Walking and getting nowhere: step aside first, then look for a way round, then think of something else to do.
+      if (asked > .3) {
+        p.jam = (p.jam || 0) + dt;
+        if (p.jamX === undefined || Math.hypot(p.x - p.jamX, p.z - p.jamZ) > .4) { p.jam = 0; p.jamX = p.x; p.jamZ = p.z; }
+        else if (p.jam > 1) {
+          p.jam = 0;
+          const end = p.path[p.path.length - 1], near = end && Math.hypot(end.x - p.x, end.z - p.z) < 2.4;
+          const bound = p.leaving || p.shelter || p.boarding || p.service;   // these have to get there
+          if (p.streetCrossing) { p.pass = -(p.pass || -1); p.sideT = 2.3; }
+          // Seven tries at the same gap on the way home: they turn round and leave by the other end.
+          else if (p.leaving && p.jams > 6) { p.jams = 0; p.tight = 0; p.sideT = 0; p.path = this.leavePath(p, p.x + Math.sin(p.yaw) * 6, p.z + Math.cos(p.yaw) * 6); }
+          // Somebody stands where they were going: near enough. And in a crush nobody pushes on for ever, they stop
+          // for a moment until it clears.
+          else if ((p.jams = (p.jams || 0) + 1) > 4 && !bound && p.zone !== 'stairs' || !bound && near) {
+            p.path.length = 0; p.jams = 0; p.sideT = 0;
+            if (near && p.after) p.zone = p.after;
+            p.after = null;
+            p.mode = 'stand'; p.act = 'idle'; p.timer = rr(1.5, 6); p.look = p.yaw;
+            if (p.cityWalk) p.footward = p.footward === 'next' ? 'prev' : 'next';   // no way through here: back the way they came
+          } else if (p.jams < 2) { p.pass = -(p.pass || -1); p.sideT = 2.3; }
+          else if (t > (this.detourAt || 0)) {
+            this.detourAt = t + .05;
+            if (p.jams > 3) p.tight = t + 8;   // still no way: sideways through whatever gap there is
+            const around = this.wayRound(p, this.people, mapped);
+            while (p.path[0]?.round) p.path.shift();
+            if (around) p.path.unshift(...around);
+            // A pole or a parked cart right on the next point of the footpath: make for the one after it.
+            else if (p.cityWalk && p.path.length > 2) this.layout.cityWalkers.reach(p, p.path.shift());
+          } else { p.jam = 1; p.jams--; }   // somebody else is looking just now: next tick, not next second
+        }
+      }
       const stepX = p.x - beforeX, stepZ = p.z - beforeZ;
+      // Nobody shares another person's space. Two who have ended up in it are eased apart, a shoulder's width.
+      if ((p.mode === 'walk' || p.mode === 'stand' || p.mode === 'follow' || p.mode === 'watch') && !p.deed && !p.service && !p.boarding && p.zone !== 'keeper') {
+        const cell = cellAt(p.x, p.z);
+        for (let ix = -1; cell >= 0 && ix <= 1; ix++) for (let iz = -1; iz <= 1; iz++) {
+          for (const q of plaza[cell + ix * stride + iz] || EMPTY) {
+            // A customer keeps their place at the counter, except beside another customer or for somebody who has to get by.
+            if (q === p || q.mode === 'sit' || q.mode === 'down' || q.deed || Math.abs(q.y - p.y) > .7 || p.zone === 'stall' && p.mode === 'stand' && q.zone !== 'stall' && !(q.tight > t)) continue;
+            const ax = p.x - q.x, az = p.z - q.z, apart = Math.hypot(ax, az), gap = (p.fixedSpot && p.mode === 'stand' && (p.mate === q || q.mate === p) ? .98 : p.tight > t ? .4 : .52) * Math.min(1, (p.s + q.s) / 2);   // and two in conversation at arm's length
+            if (apart >= gap) continue;
+            // In the very same spot there is no "away": each has a side of their own.
+            const far = apart > .02, a = p.ph * 40, nx = far ? ax / apart : Math.sin(a), nz = far ? az / apart : Math.cos(a), step = Math.min(gap - apart, .45 * dt);
+            if (hard(p.x + nx * step, p.z + nz * step)) continue;
+            p.x += nx * step; p.z += nz * step;
+          }
+        }
+      }
       if (p.kx || p.kz) {
         p.x += p.kx * dt; p.z += p.kz * dt;
         const decay = Math.exp(-dt * 8);
@@ -991,24 +1212,58 @@ export class Crowd {
           const ws = getWalls();
           for (let i = 0; i < ws.length; i++) {
             const hit = circleOBB(p.x, p.z, pad, ws[i], push, p.y);
-            if (hit) { p.x += hit.x; p.z += hit.z; }
+            if (!hit) continue;
+            // Out as fast as they walk in and a little more: whoever set off from inside a counter's box was put
+            // half a metre away in one tick.
+            const deep = Math.hypot(hit.x, hit.z), k = p.exDriver && p.mode !== 'stand' && p.mode !== 'walk' || p.kx || p.kz ? 1 : Math.min(1, Math.max(p.mode === 'flee' ? .09 : .035, 1.4 * Math.hypot(p.x - beforeX, p.z - beforeZ)) / (deep || 1));
+            p.x += hit.x * k; p.z += hit.z * k;
           }
+        } else if ((p.mode === 'walk' || p.mode === 'follow' || p.mode === 'flee' || p.mode === 'stand' && (p.wayOut || p.zone !== 'keeper' && p.zone !== 'stall')) && !p.service && !p.boarding &&
+                   (p.wallCheck -= dt) < 0) {
+          // Someone set down inside a stall, a pole or their own chair finds every way blocked and would never take
+          // a step. Walk them to the nearest clear spot.
+          // Standing close against a railing or a counter is fine. Standing in it is not.
+          const ws = getWalls(), inside = (x, z, room = .24) => ws.some(w => circleOBB(x, z, room, w, push, p.y));
+          p.wallCheck = .6;
+          if (inside(p.x, p.z, p.mode === 'stand' && !p.wayOut ? .06 : .24)) {
+            let out = p.wayOut;
+            for (let r = .3; !out && r < 2.6; r += .25) for (let k = 0; k < 12 && !out; k++) {
+              const x = p.x + Math.sin(k * Math.PI / 6) * r, z = p.z + Math.cos(k * Math.PI / 6) * r;
+              if (!inside(x, z) && !(mapped && W.pedestrianRoadAt(x, z, p.y))) out = { x, z };
+            }
+            if (out) {
+              const dx = out.x - p.x, dz = out.z - p.z, step = Math.min(1, 1.1 * dt / (Math.hypot(dx, dz) || 1));
+              p.x += dx * step; p.z += dz * step;
+              p.wayOut = step < 1 ? out : null; p.wallCheck = 0;
+            }
+          } else p.wayOut = null;
         }
       }
       // Apply to every pose, including seated, staggered and fallen pedestrians.
+      let shoved = false;
       if (!pavement || pavement.mayOverlap(p)) {
         const cars = traffic.near(p.x, p.z, 7, this._collisionCars ||= []);
-        for (const car of parked) cars.push(car);
-        if (separatePedestrian(p, cars, pad)) {
+        for (const car of parked) if (Math.abs(car.x - p.x) < 14 && Math.abs(car.z - p.z) < 14) cars.push(car);
+        const wasX = p.x, wasZ = p.z;
+        if (separatePedestrian(p, cars, room)) {
+          shoved = true;
+          // A wreck flung by a blast knocks people over. It does not carry them along on their feet.
+          const flung = cars.find((c) => { const m = c.wreck && (c.rigid ? c : c.wreck); return m && Math.hypot(m.vx, m.vz) > 4 && Math.hypot(c.x - wasX, c.z - wasZ) < c.dims.L / 2 + .9; });
+          if (flung) {
+            const k = Math.min(1, .1 / (Math.hypot(p.x - wasX, p.z - wasZ) || 1));
+            p.x = wasX + (p.x - wasX) * k; p.z = wasZ + (p.z - wasZ) * k;
+            if (p.mode !== 'down' && p.mode !== 'getup') this.hit(p, flung.x, flung.z, 3);
+          }
           p.spd *= 0.28;
           if (p.mode === 'sit') { p.mode = 'stand'; p.act = 'idle'; p.timer = 2; }
         }
       }
       if ((p.x !== beforeX || p.z !== beforeZ) && p.mode !== 'sit') p.y = this.layout ? this.layout.standY(p) : W.heightAt(p.x, p.z, p.zone === 'road' ? p.y : undefined);
-      if (mapped && !['crossing', 'down', 'getup'].includes(p.mode) && (p.x !== p.safeX || p.z !== p.safeZ || p.y !== p.safeY)) {
+      if (mapped && !together && !helping && !['crossing', 'down', 'getup'].includes(p.mode) && (p.x !== p.safeX || p.z !== p.safeZ || p.y !== p.safeY)) {
         const road = W.pedestrianRoadAt(p.x, p.z, p.y);
         if (!road) { p.safeX = p.x; p.safeZ = p.z; p.safeY = p.y; }
-        else if (inRoad || p.safeX === undefined || p.mode === 'stagger' || W.pedestrianRoadAt(beforeX, beforeZ, p.y)) {
+        // A car that pushed them over the kerb is still there: putting them back would stand them inside it.
+        else if (inRoad || shoved || p.safeX === undefined || p.mode === 'stagger' || W.pedestrianRoadAt(beforeX, beforeZ, p.y)) {
           if (['stand', 'watch', 'sit', 'follow', 'walk', 'crossWait'].includes(p.mode)) this.clearRoad(p);
         } else {
           // Keep new incursions off the carriageway without teleporting to a stale
@@ -1065,11 +1320,16 @@ export class Crowd {
     // a carjacked driver keeps his own rig (never swapped for the instanced crowd or dropped from the
     // pool) while he is within 60 m of the camera, seen or not
     for (const p of this.people) if (p.exDriver) p.pin = Math.hypot(p.x - cx, p.z - cz) < 60;
+    // The clips lie on the root itself: without a hand's breadth under them a back and a forearm sink into the road.
+    const fallen = this._fallen ||= [];
+    fallen.length = 0;
+    for (const p of this.people) if (p.fall > 0) { fallen.push(p, p.y); p.y += .065 * p.fall; }
     this.pool.update(this.people, cx, cz, poseDt, activeRange, (p) => {
       const dx = p.x - cx, dz = p.z - cz;
       return Math.abs(p.x - focus.x) < 220 && Math.abs(p.z - focus.z) < 230
         && (Math.abs(dx) + Math.abs(dz) < 12 || dx * dir.x + dz * dir.z > Math.hypot(dx, dz) * flat * 0.06);
     }, this.layout ? W.walkAt || W.heightAt : W.heightAt, !!this.layout, camera);
+    for (let i = 0; i < fallen.length; i += 2) fallen[i].y = fallen[i + 1];
     if (this.helmeted?.size) this.syncHelmets();
     for (const p of contacts) {
       const hand = p.av?.hand()?.getWorldPosition(this._fist ||= new THREE.Vector3());
@@ -1088,7 +1348,7 @@ export class Crowd {
   // runs every frame; followers share their leader's slot so couples and families stay in step.
   simDt(p, dt, tick, focus, threats, camera) {
     const calm = (p.mode === 'stand' || p.mode === 'walk' || p.mode === 'sit' || p.mode === 'follow') && !p.av && !p.pin
-      && !p.flinch && !p.kx && !p.kz && !p.attention && !p.exDriver;
+      && !p.flinch && !p.kx && !p.kz && !p.attention && !p.exDriver && !p.deed && !p.startle?.on;
     const dx = p.x - focus.x, dz = p.z - focus.z, d2 = dx * dx + dz * dz;
     // inside the streaming tier 0 (world.chunks.lodAt, src/stream/api.js LOD_TIERS) the finer SIM_NEAR / SIM_MID
     // steps apply; any further tier is the slowest rate
@@ -1163,7 +1423,12 @@ export class Crowd {
     if (!unseen && (p.av || p.vat || this.inView(p))) return;
     if (p.av) this.pool.release(p);
     p.dressed = true;
-    selectAppearance(p, A.pedestrians, A.castBase, this.hashOf(p, 29));
+    const role = p.role, roll = this.hashOf(p, 29);
+    // Two of the same body side by side read as copies, whatever they wear.
+    for (let turn = 0; turn < 4; turn++) {
+      p.role = role; selectAppearance(p, A.pedestrians, A.castBase, roll, turn);
+      if (p.visualTpl == null || role === 'police' || !this.people?.some((q) => q !== p && q.visualTpl === p.visualTpl && Math.abs(q.x - p.x) < 5 && Math.abs(q.z - p.z) < 5)) break;
+    }
   }
   // Within the frame of the last update, with room for a moving camera and for the person's shadow.
   inView(p) {
@@ -1201,8 +1466,17 @@ export class Crowd {
     const dx = p.x - this._cx, dz = p.z - this._cz, d = Math.hypot(dx, dz);
     return d < 165 && (d < 20 || this._flat < 0.25 || dx * this._dir.x + dz * this._dir.z > d * this._flat * 0.08);
   }
-  canAct(p) { return (p.mode === 'stand' || p.mode === 'walk' || p.mode === 'sit') && p.zone !== 'road' && p.zone !== 'follow' && !p.exDriver && !p.attention; }
+  canAct(p) { return (p.mode === 'stand' || p.mode === 'walk' || p.mode === 'sit') && p.zone !== 'road' && p.zone !== 'follow' && !p.exDriver && !p.attention && !p.deed; }
   startLeave(p, cx, cz, run = false) {
+    // Whoever belongs to a station yard or a strip of pavement cannot walk out of it: they go on with what they do until
+    // nobody looks. In the rain they make for the front of the station, or put up an umbrella when a road lies between.
+    if (p.districtLayout && !p.cityWalk) {
+      if (!this.raining || p.zone === 'keeper' || p.zone === 'coolie' || p.area?.kind === 'plat') return;
+      const W = this.world, to = p.area?.kind === 'fore' ? this.leavePath(p, cx, cz)[0] || p : null, n = to ? Math.ceil(Math.hypot(to.x - p.x, to.z - p.z) / 1.5) : 0;
+      let dry = !!to;
+      for (let i = 1; i <= n && dry; i++) dry = !W.pedestrianRoadAt?.(p.x + (to.x - p.x) * i / n, p.z + (to.z - p.z) * i / n, p.y);
+      if (!dry) { p.rs = 'umb'; p.umb = true; return; }
+    }
     p.leaving = true; p.inShelter = false; this.freeShelter(p);
     if (p.mode === 'sit') { p.x += Math.sin(p.yaw) * 0.25; p.z += Math.cos(p.yaw) * 0.25; p.y = this.layout ? this.layout.standY(p) : this.world.heightAt(p.x, p.z); }
     p.v0 ??= p.v; p.v = run ? 3.3 : Math.max(p.v0, 1.35);
@@ -1210,6 +1484,21 @@ export class Crowd {
   }
   leavePath(p, cx, cz) {
     if (p.cityWalk) return this.layout.cityWalkers.exitRoute(p, cx, cz);
+    if (p.area?.kind === 'fore') {
+      const [a, b, , d] = p.area.pts, ax = b[0] - a[0], az = b[1] - a[1], along = ((p.x - a[0]) * ax + (p.z - a[1]) * az) / (ax * ax + az * az);
+      const s = THREE.MathUtils.clamp(along + (this.hashOf(p, 71) - .5) * .12, .04, .96), u = .15 + .03 * this.hashOf(p, 73);
+      const x = a[0] + ax * s + (d[0] - a[0]) * u, z = a[1] + az * s + (d[1] - a[1]) * u;
+      return Math.hypot(x - p.x, z - p.z) > 4 ? [{ x, z }] : [];
+    }
+    // The promenade bends. A straight line leads into the railing, so they go home along the walking lanes at its kerb.
+    const L = this.layout, f = L?.promPath && L.areaOf(p).ar === 'prom' && !p.districtLayout ? L.F.near(p.x, p.z, p.fi ?? -1, {}) : null;
+    if (f && f.i >= 0) {
+      const at = L.F.at(f.s, 0, {}), kerb = person({ x: at.x, z: at.z, y: p.y, zone: 'prom', ar: 'prom', fi: f.i, path: [] });
+      L.clamp(kerb);
+      const u = L.F.near(kerb.x, kerb.z, f.i, {}).u + .3 + 2 * this.hashOf(p, 71), ahead = L.F.at(f.s + 5, 0, {});
+      const way = (at.x - cx) * (ahead.x - at.x) + (at.z - cz) * (ahead.z - at.z) >= 0 ? 1 : -1;
+      return L.promPath(f.s + 4 * way, f.s + 144 * way, u);
+    }
     // A district far from the shared road frame (the station) has its own; a spot outside every frame has no road
     // direction, and the person leaves the way they face.
     const own = p.districtLayout?.roadYaw && p.districtLayout.F ? p.districtLayout : this.layout;

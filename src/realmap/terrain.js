@@ -22,6 +22,7 @@ export const LAND_RGB = [
 
 // Height field on a regular grid (GRID m), sampled from the land raster: city/sand at ground level,
 // the river bed dips below the water surface. groundAt interpolates the same grid as the mesh.
+const RIM = 3;   // tiles searched outside the raster for mapped streets
 export class Terrain {
   constructor(land, GRID = 20) {
     this.land = land; this.G = GRID;
@@ -77,22 +78,36 @@ export class Terrain {
   }
   // 1 km tiles of the height grid (only tiles within `keep(x, z)`; cells where `skip(i, j)` are drawn elsewhere)
   meshes(material, TILE = 1000, keep = () => true, skip = null) {
-    const out = [], per = TILE / this.G;
-    for (let ti = 0; ti * per < this.nx - 1; ti++) for (let tj = 0; tj * per < this.nz - 1; tj++) {
-      const i0 = ti * per, j0 = tj * per, i1 = Math.min(this.nx - 1, i0 + per), j1 = Math.min(this.nz - 1, j0 + per);
+    const out = [], per = TILE / this.G, rows = Math.ceil((this.nx - 1) / per), cols = Math.ceil((this.nz - 1) / per);
+    // Mapped streets run on past the land raster. Its edge heights continue under them (as `at` already says), with
+    // one more tile round about, so that no street hangs over the void.
+    const beyond = (ti, tj) => {
+      if (ti >= rows) return false;   // north of the raster lies the far bank: no street leaves it there
+      const x = this.x0 + (ti + .5) * TILE, z = this.z0 + (tj + .5) * TILE;
+      if (this.at(x, z) < WATER_Y + .05) return false;
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+        const off = ti + a < 0 || tj + b < 0 || ti + a >= rows || tj + b >= cols;
+        if (off && keep(x + a * TILE, z + b * TILE)) return true;
+      }
+      return false;
+    };
+    for (let ti = -RIM; ti < rows + RIM; ti++) for (let tj = -RIM; tj < cols + RIM; tj++) {
+      const outside = ti < 0 || tj < 0 || ti >= rows || tj >= cols;
+      const i0 = ti < rows ? ti * per : this.nx - 1 + (ti - rows) * per, j0 = tj < cols ? tj * per : this.nz - 1 + (tj - cols) * per;
+      const i1 = ti < rows ? Math.min(this.nx - 1, i0 + per) : i0 + per, j1 = tj < cols ? Math.min(this.nz - 1, j0 + per) : j0 + per;
       const cx = this.x0 + (i0 + i1) / 2 * this.G, cz = this.z0 + (j0 + j1) / 2 * this.G;
-      if (!keep(cx, cz)) continue;
+      if (!(outside ? beyond(ti, tj) : keep(cx, cz))) continue;
       const W = i1 - i0 + 1, D = j1 - j0 + 1;
       const pos = new Float32Array(W * D * 3), uv = new Float32Array(W * D * 2);
       const L = this.land, ex = L.x1 - L.x0, ez = L.z1 - L.z0;
       for (let a = 0; a < W; a++) for (let b = 0; b < D; b++) {
         const i = i0 + a, j = j0 + b, k = a * D + b, x = this.x0 + i * this.G, z = this.z0 + j * this.G;
-        pos[k * 3] = x; pos[k * 3 + 1] = this.h[i * this.nz + j]; pos[k * 3 + 2] = z;
+        pos[k * 3] = x; pos[k * 3 + 1] = outside ? this.at(x, z) : this.h[i * this.nz + j]; pos[k * 3 + 2] = z;
         uv[k * 2] = (z - L.z0) / ez; uv[k * 2 + 1] = (x - L.x0) / ex;
       }
       const idx = [];
       for (let a = 0; a + 1 < W; a++) for (let b = 0; b + 1 < D; b++) {
-        if (skip && skip(i0 + a, j0 + b)) continue;   // [real-river] river region: src/realmap/riverside.js
+        if (!outside && skip && skip(i0 + a, j0 + b)) continue;   // [real-river] river region: src/realmap/riverside.js
         const p = a * D + b, q = (a + 1) * D + b, r = a * D + b + 1, s = (a + 1) * D + b + 1;
         // up-facing in (x north, z east): (q - p) x (r - p) = (+x) x (+z) = -y, so use p, r, q
         idx.push(p, r, q, s, q, r);

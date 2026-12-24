@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { streetCoat } from './finish.js';
 
 // Coordinates are in the source atlas, normalized to a 512px square. Body and
 // window islands share the albedo atlas, so they need separate surface responses.
@@ -8,21 +9,21 @@ const ATLASES = {
       [109,223,261,264], [80,253,145,309], [287,265,331,310],
       [128,358,277,390], [113,378,171,434], [291,388,330,434],
       [385,99,450,153], [425,123,470,260], [380,255,431,300]],
-    plate: [386,384,126,49],
+    grille: [[4,254,50,296]], plate: [386,384,126,49],
   },
   sedan: {
     glass: [[114,55,253,104], [39,98,124,140], [213,97,260,141],
       [121,202,257,232], [87,225,145,274], [224,227,276,275],
       [118,321,243,355], [89,350,127,393], [212,344,257,393],
       [468,136,512,211], [444,209,471,338], [472,323,512,382]],
-    plate: [389,0,123,50],
+    grille: [[340,328,364,384], [344,228,376,276]], plate: [389,0,123,50],
   },
   suv: {
     glass: [[128,51,306,85], [117,80,179,135], [326,81,373,138],
       [124,186,298,224], [105,210,153,272], [295,208,336,274],
       [126,321,279,354], [106,348,150,404], [275,364,302,404],
       [428,82,465,226], [463,210,512,255], [472,36,512,67]],
-    plate: [383,356,129,48],
+    grille: [[8,64,48,120]], plate: [383,356,129,48],
   },
   ev: {
     glass: [[110,54,285,92], [421,75,506,131],
@@ -32,6 +33,12 @@ const ATLASES = {
   },
 };
 
+// The atlas prints most of these bodies in primer grey, or as one drab wash. Showroom colours by source material.
+const FINISH = {
+  Traffic_Hatchback_01: [146, 22, 34], Traffic_Hatchback_01_1: [198, 84, 26],
+  Traffic_Luxury_01: [28, 52, 92], Traffic_Luxury_01_1: [104, 22, 34],
+  Traffic_SUV_01_3: [22, 92, 118], traffic_ev_01_body: [170, 196, 84],
+};
 const atlasFor = name => {
   if (/^Traffic_Hatchback_01/i.test(name)) return ATLASES.hatch;
   if (/^Traffic_Luxury_01/i.test(name)) return ATLASES.sedan;
@@ -88,6 +95,22 @@ function registration(ctx, atlas, scaleX, scaleY) {
   ctx.restore();
 }
 
+// The pack maps every plate top to bottom, which printed the numbers as a mirror image.
+export function uprightPlates(root) {
+  root.traverse((mesh) => {
+    const atlas = mesh.isMesh && atlasFor(mesh.material.name);
+    if (!atlas) return;
+    const uv = mesh.geometry.attributes.uv, [x, y, w, h] = atlas.plate, sideways = w < h, corners = [];
+    const get = (i) => (sideways ? uv.getX(i) : uv.getY(i));
+    for (let i = 0; i < uv.count; i++) {
+      const px = uv.getX(i) * 512, py = uv.getY(i) * 512;
+      if (px > x && px < x + w && py > y && py < y + h + 1) corners.push(i);
+    }
+    const edges = corners.map(get), sum = Math.min(...edges) + Math.max(...edges);
+    corners.forEach((i, k) => (sideways ? uv.setX(i, sum - edges[k]) : uv.setY(i, sum - edges[k])));
+  });
+}
+
 // Repaint the shared atlas once on load, never per frame or per traffic instance.
 const printed = new WeakSet();
 export function printTrafficPlate(material) {
@@ -106,7 +129,23 @@ export function printTrafficPlate(material) {
   printed.add(texture.source);
 }
 
-function bodyTextures(source, atlas) {
+// Spray only the pale body tone. Glass, black trim, chrome strips and printed lamps keep their own colour.
+function respray({ data, width, height }, [r, g, b], grilles) {
+  for (let i = 0; i < data.length; i += 4) {
+    const light = Math.max(data[i], data[i + 1], data[i + 2]);
+    const colour = light - Math.min(data[i], data[i + 1], data[i + 2]);
+    const x = (i / 4 % width) * 512 / width, y = Math.floor(i / 4 / width) * 512 / height;
+    const mesh = grilles.some((zone) => between(x, y, zone)) ? 50 : 0;   // bright slats are not paint
+    const cover = smooth(light, 88 + mesh, 122 + mesh) * (1 - smooth(light, 214, 236)) * (1 - smooth(colour, 58, 92));
+    if (!cover) continue;
+    const shade = Math.min(1.24, light / 156);
+    data[i] += (r * shade - data[i]) * cover;
+    data[i + 1] += (g * shade - data[i + 1]) * cover;
+    data[i + 2] += (b * shade - data[i + 2]) * cover;
+  }
+}
+
+function bodyTextures(source, atlas, finish) {
   const { width, height } = source.image;
   const canvas = makeCanvas(width, height), mask = makeCanvas(width, height);
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
@@ -128,9 +167,9 @@ function bodyTextures(source, atlas) {
         : 0;
       const paint = (1 - glass) * smooth(light, 39, 93);
       // R: clearcoat, G: roughness, B: metalness (the standard glTF packing).
-      surface.data[i] = isPlate ? 16 : 235 * glass + 182 * paint;
-      surface.data[i + 1] = isPlate ? 106 : 157 - 118 * glass - 86 * paint;
-      surface.data[i + 2] = isPlate ? 5 : 26 * paint;
+      surface.data[i] = isPlate ? 16 : 235 * glass + 246 * paint;
+      surface.data[i + 1] = isPlate ? 106 : 157 - 118 * glass - 82 * paint;
+      surface.data[i + 2] = isPlate ? 5 : 40 * paint;
       surface.data[i + 3] = 255;
       // Lift the baked shadow slightly in the surrounding paint. The sky and
       // clearcoat now provide the distinct highlight rather than the albedo.
@@ -146,6 +185,11 @@ function bodyTextures(source, atlas) {
   } else {
     ctx.putImageData(reuseMask.paint, 0, 0);
   }
+  if (finish) {
+    const sprayed = ctx.getImageData(0, 0, width, height);
+    respray(sprayed, finish, atlas.grille || []);
+    ctx.putImageData(sprayed, 0, 0);
+  }
   registration(ctx, atlas, width / 512, height / 512);
   const map = copyUV(new THREE.CanvasTexture(canvas), source);
   map.colorSpace = THREE.SRGBColorSpace;
@@ -156,12 +200,14 @@ export function detailTrafficBody(material) {
   const atlas = atlasFor(material.name);
   if (!atlas || !material.map?.image) return material;
   if (!materials.has(material)) {
-    const { map, pbr } = bodyTextures(material.map, atlas);
+    const { map, pbr } = bodyTextures(material.map, atlas, FINISH[material.name]);
     materials.set(material, new THREE.MeshPhysicalMaterial({
       name: material.name, map, alphaMap: material.alphaMap, alphaTest: material.alphaTest, color: material.color, side: material.side,
       roughness: 1, roughnessMap: pbr, metalness: 1, metalnessMap: pbr,
-      clearcoat: 1, clearcoatMap: pbr, clearcoatRoughness: .18, envMapIntensity: 1.28,
+      clearcoat: 1, clearcoatMap: pbr, clearcoatRoughness: .07, envMapIntensity: 1.28,
     }));
+    materials.get(material).onBeforeCompile = streetCoat;
+    materials.get(material).customProgramCacheKey = () => 'traffic-street-coat';
     materials.get(material).userData.cabinLining = material.userData.cabinLining;
     materials.get(material).userData.plateIsland = atlas.plate;
   }

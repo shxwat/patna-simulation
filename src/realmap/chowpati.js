@@ -600,7 +600,7 @@ export function buildChowpati(scene, W, layout, quality = {}) {
     S.add(shared, locs, 0, near);   // boards and pools share one visibility test
     S.add([im], locs, 0, Math.min(near, 95));
     // point lights borrowed by main.js: one per ~4 stalls
-    stalls.forEach((st, i) => { if (i % 4 === 0) { const p = new THREE.Vector3(-0.9, 2.0, 0).applyMatrix4(st.M); W.lampPos.push([p.x, p.y, p.z, 0.35]); } });
+    stalls.forEach((st, i) => { if (i % 4 === 0) { const p = new THREE.Vector3(-0.9, 2.0, 0).applyMatrix4(st.M); W.lampPos.push(Object.assign([p.x, p.y, p.z, 0.35], { stall: true })); } });
   }
   // ---- chairs and tables ----
   const chairs = layout.chairs || [];

@@ -15,7 +15,7 @@ try {
       saveKey, JSON.stringify({ ...fresh(), run }),
     ]);
   }
-  const { page, errors } = await openPage(context, (process.argv.includes('--short') ? '?scale=short&' : '?') + 'debug&live=0&q=balanced&loc=marine-drive&mode=custom&hour=14');
+  const { page, errors } = await openPage(context, (process.argv.includes('--short') ? '?scale=short&' : '?') + 'storymode&debug&live=0&q=balanced&loc=marine-drive&mode=custom&hour=14');
   page.setDefaultTimeout(120000);
   await page.click(resume ? '#playCity' : '#playStory');
   if (process.argv.includes('--short')) {

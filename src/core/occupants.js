@@ -34,7 +34,7 @@ function bakePose(tpl, clip, t, who) {
   for (const side of ['Left','Right']) poseHand(bones, side, driving ? 'wheel' : 'rest');
   root.updateMatrixWorld(true);
   root.traverse((o) => {
-    if (!o.isSkinnedMesh) return;
+    if (!o.isSkinnedMesh || o.userData.crowdDetail === 2) return;   // not the far copy of the same person
     o.skeleton.update();
     const g = o.geometry.clone(),
       pos = g.attributes.position;
@@ -100,7 +100,10 @@ export function statueFigure(who = 1, clip = 'walk', t = 0.32) {
 }
 // Shared baked poses keep seated drivers and families inexpensive to instance.
 export function seatedPerson(who, pose = 'sitC') {
-  const tpl = who === HERO.name ? A.hero : A.people[who];
+  // 'police' is the uniformed officer; without the cast's extra models an ordinary driver takes the wheel
+  const officer = who === 'police' && (A.templates?.find((t) => t.checkpoint) || A.templates?.find((t) => t.role === 'police'));
+  if (who === 'police' && !officer) who = 0;
+  const tpl = officer || (who === HERO.name ? A.hero : A.people[who]);
   const poses = (tpl.seated ||= new Map());
   if (!poses.has(pose)) poses.set(pose, bakePose(tpl, pose, CAR_SEATED_TIME, who));
   return poses.get(pose);

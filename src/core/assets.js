@@ -9,11 +9,14 @@ import { AVATARS, HERO } from './avatar-roster.js';
 import { isUnifiedCity } from '../locations/geography.js';
 import { delivery } from './delivery.js';
 import { loadModels } from './model-pack.js';
+import { retryLoad } from './net.js';
 import { CARS } from './car-roster.js';
 import { applyPortrait } from '../pedestrians/portraits.js';
 import { bikes } from '../vehicles/bike-specs.js';
+import { INDIAN_CARS, dressIndianCar, fitIndianCabin } from '../vehicles/indian-cars.js';
 import { roadBike } from '../vehicles/road-bike.js';
 import { commuterBike } from '../vehicles/commuter.js';
+import { dressUsedBike } from '../vehicles/used-bike.js';
 import { roadPaint, crackedGlass } from '../vehicles/finish.js';
 import * as THREE from 'three';
 import { gltfLoader, initAssetCache, texture as sharedTexture } from './asset-cache.js';
@@ -25,11 +28,11 @@ import { loadPedestrianCast } from '../pedestrians/cast.js';
 import { loadScanReview } from '../pedestrians/scan-review.js';
 import { waterNormal } from './tex.js';
 import { SCORPIO_S11, Z_BLACK } from '../vehicles/scorpio-s11.js';
-import { printTrafficPlate, glazeTrafficCar } from '../vehicles/traffic-car-detail.js';
+import { printTrafficPlate, uprightPlates, glazeTrafficCar } from '../vehicles/traffic-car-detail.js';
 import { fitRegistrations, repaintModelPlate } from '../vehicles/plates.js';
 import { loadFacadePBR } from '../render/house-pbr.js';   // rx-houses: PBR facade scans (texture arrays)
 import { initPBRTextures } from '../realmap/pbr-textures.js';
-import { lampKind, movingPart, buildAux, paintedLamps } from '../vehicles/vehicle-lamps.js';   // lights4
+import { lampKind, movingPart, fitLamps, lampPatches } from '../vehicles/vehicle-lamps.js';   // lights4
 
 // Real assets: Indian traffic pack (traffic.glb), scanned/modelled Indian people (skinned),
 // Mixamo clips (Xbot) retargeted onto them, Poly Haven PBR textures + HDRIs.
@@ -39,12 +42,12 @@ export const TYRE_LIFT = .027;
 
 // Ambient Bihar fleet. Player-selectable models are listed separately.
 export const VARIANTS = {
-  hatch: ['Swift', 'Baleno', 'Alto', 'Swift', 'Alto', 'Baleno'],
-  sedan: ['Creta', 'Brezza', 'Ertiga', 'Swift', 'Innova', 'Creta', 'Ertiga'],
+  hatch: ['Swift', 'M800', 'Alto', 'Omni', 'Baleno', 'Swift', 'Omni', 'M800', 'Alto', 'Eeco', 'Nano'],
+  sedan: ['Creta', 'AmbyTaxi', 'Ertiga', 'Eeco', 'City', 'Swift', 'Innova', 'Ambassador', 'Creta', 'Ertiga', 'AmbyTaxi', 'Eeco', 'City', 'Brezza'],
   suv: ['Scorpio', 'Bolero', 'Scorpio', 'Bolero', 'ScorpioS11', 'Roxx', 'Scorpio', 'Innova', 'Brezza', 'ScorpioS11', 'Roxx', 'Scorpio'],
   auto: ['Auto', 'Erick', 'Auto', 'Erick', 'Auto'],
   bus: ['Bus'],
-  truck: ['Truck'],
+  truck: ['Ace'],   // the big truck stays off the roads (user's call): garage only
   bike: ['Motorbike_02', 'Motorbike_03', ...Object.keys(bikes)],
 };
 export { A, bikeRider };
@@ -172,15 +175,6 @@ const tiny = (m) => !m.map || !m.map.image || (m.map.image.width || 0) <= 128;
 // Per variant: geometry grouped by material (body + wheels merged, vehicle space), head/tail light geos,
 // wheel list for the drivable copy, dims. Flat-coloured materials collapse into one vertex-coloured
 // material so a car with 40 materials still draws in a few calls.
-let _lampTex;
-export function lampGlowMat() {
-  if (!_lampTex) {
-    const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
-    const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.25, 'rgba(255,255,255,.8)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = gr; g.fillRect(0, 0, 64, 64); _lampTex = new THREE.CanvasTexture(c);
-  }
-  return new THREE.MeshBasicMaterial({ color: 0xffffff, map: _lampTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
-}
 export function vehiclePartName(mesh, root) {
   for (let node = mesh; node && node !== root; node = node.parent) {
     const prefix = node.name.split('_')[0];
@@ -189,11 +183,13 @@ export function vehiclePartName(mesh, root) {
   return mesh.name.split('_')[0];
 }
 
-const RAY_MAT = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+// Sorts out what is a lamp on a loaded model, once (vehicle-lamps.js, lamp-plan.js).
+const vehicleId = (node) => node.name.replace(/^veh_/, '');
 function prepVehicle(node, fix = {}) {
+  fitLamps(node, vehicleId(node), vehiclePartName);
   node.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(node.matrixWorld).invert();
-  const byMat = new Map(), head = [], tail = [], wheels = [], auxIn = [];
+  const byMat = new Map(), head = [], tail = [], wheels = [];
   const bike = /Motorbike|Activa|Bullet/.test(node.name) || Object.hasOwn(bikes, node.name.replace(/^veh_/, ''));
   const box = new THREE.Box3();
   // traffic draws every material as its own instanced mesh: keep only the biggest textured ones,
@@ -215,11 +211,8 @@ function prepVehicle(node, fix = {}) {
     if (!g.attributes.normal) g.computeVertexNormals();
     if (!g.attributes.uv) ensureBoxUV(g);
     const nm = vehiclePartName(o, node);
-    // lights4: indicator / fog / reverse lenses keep their own material and light up as signal lamps;
-    // the rest of a head / tail cluster is the lamp itself
-    const lk = movingPart(o, node) ? -1 : lampKind(o.material.name);
-    if (lk >= 0) auxIn.push({ g, kind: lk });
-    else if (nm === 'head' || nm === 'tail') { (nm === 'head' ? head : tail).push(g); auxIn.push({ g, kind: nm }); return; }
+    // indicator / fog / reverse lenses keep their own material; the rest of a head / tail cluster is the lamp
+    if ((nm === 'head' || nm === 'tail') && (movingPart(o, node) || lampKind(o.material.name) < 0)) { (nm === 'head' ? head : tail).push(g); return; }
     g.computeBoundingBox(); box.union(g.boundingBox);
     // only wheel<N> nodes are wheels (some exports name their whole body node 'wheel_rf_...')
     const isWheel = /^wheel\d/.test(nm);
@@ -275,18 +268,11 @@ function prepVehicle(node, fix = {}) {
     pt.geo = weldVehicle(mergeGeometries(pt.gs.map(({ g }) => g)));
     delete pt.gs;
   }
-  // Cars whose lamps are only painted in the texture get soft glow lenses laid on the body over the painted
-  // lamps: additive, so they are invisible by day and glow at night / when braking (lights4: on the surface,
-  // not floating in front of the bounding box).
-  const synthLamp = !head.length;
-  const targets = parts.filter((pt) => !pt.wheel).map((pt) => new THREE.Mesh(pt.geo, RAY_MAT));
-  if (!head.length) head.push(...paintedLamps(targets, box, true));
-  if (!tail.length) tail.push(...paintedLamps(targets, box, false));
-  for (const g of [...head, ...tail]) for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && !(synthLamp && k === 'uv')) g.deleteAttribute(k);
-  for (const g of [...head, ...tail]) if (!g.attributes.normal) g.computeVertexNormals();
-  const aux = buildAux(auxIn.map((e) => typeof e.kind === 'number' ? e : { g: e.g, kind: e.kind }), targets, box);
-  const tireBase = real.length ? Math.min(...real.map((w) => w.bb.min.y)) : box.min.y;
-  return { parts, head: mergeOr(head), tail: mergeOr(tail), aux, synthLamp, wheels: real, lift: TYRE_LIFT - tireBase, L: s.z, W: s.x, H: s.y, node };
+  for (const g of [...head, ...tail]) for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+  const tireBase = real.length ? Math.min(...real.map((w) => w.bb.min.y)) : box.min.y, lift = TYRE_LIFT - tireBase;
+  // the lit patches (indicators, bulbs, painted lamps) all lie on the model's own lens surface
+  const aux = lampPatches(node, vehicleId(node), vehiclePartName, lift);
+  return { parts, head: mergeOr(head), tail: mergeOr(tail), aux, wheels: real, lift, L: s.z, W: s.x, H: s.y, node };
 }
 
 // Real Indian cars (Sketchfab CC-BY, re-exported with assets/models/cars/<Name>.glb)
@@ -419,7 +405,7 @@ const CAR_FIX = {
 };
 
 // Cars that have a separate full-detail model in assets/models/cars/hi/
-const HI = [SCORPIO_S11, 'Thar', 'Roxx', 'Fortuner', 'Creta', 'Scorpio', 'Baleno', 'Swift', 'Innova', 'Alto', 'Ertiga', 'Brezza', 'Truck', 'Bus', 'Motorbike_02'];
+const HI = [...INDIAN_CARS, SCORPIO_S11, 'Thar', 'Roxx', 'Fortuner', 'Creta', 'Scorpio', 'Baleno', 'Swift', 'Innova', 'Alto', 'Ertiga', 'Brezza', 'Truck', 'Bus', 'Motorbike_02'];
 // Real car materials: clear-coated paint on the biggest painted surface, proper tinted glass, env reflections.
 const HI_GLASS = new THREE.MeshPhysicalMaterial({
   ...glassOptions, name: 'Vehicle glazing', clearcoat: 0.46, clearcoatRoughness: 0.16,
@@ -441,14 +427,19 @@ const FORTUNER_GLASS = new THREE.MeshPhysicalMaterial({
 FORTUNER_GLASS.onBeforeCompile = glassPatch;
 FORTUNER_GLASS.customProgramCacheKey = () => 'fortuner-glazing';
 const S11_GLASS = new THREE.MeshPhysicalMaterial({
-  ...glassOptions, name: 'glass_tint', color: 0x0f1419, opacity: .78, roughness: .12,
-  envMapIntensity: 1.05, clearcoat: .48, clearcoatRoughness: .10,
+  ...glassOptions, name: 'glass_tint', color: 0x0f1419, opacity: .92, roughness: .06, specularIntensity: .55,
+  envMapIntensity: 1.6, clearcoat: .2, clearcoatRoughness: .04,
 });
-S11_GLASS.onBeforeCompile = glassPatch; S11_GLASS.customProgramCacheKey = () => 'car-glass-s11';
+// Dark film from the street, an easy view out from the seats.
+const filmPatch = (sh) => {
+  glassPatch(sh);
+  sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', 'if (!gl_FrontFacing) diffuseColor.a *= .5;\n#include <opaque_fragment>');
+};
+S11_GLASS.onBeforeCompile = filmPatch; S11_GLASS.customProgramCacheKey = () => 'car-glass-s11';
 // Keep both sides of the hinged windows visible while matching the fixed panes.
 const S11_DOOR_GLASS = S11_GLASS.clone();
 S11_DOOR_GLASS.side = THREE.DoubleSide;
-S11_DOOR_GLASS.onBeforeCompile = glassPatch;
+S11_DOOR_GLASS.onBeforeCompile = filmPatch;
 S11_DOOR_GLASS.customProgramCacheKey = S11_GLASS.customProgramCacheKey;
 // Some exports leave tread blocks in the body's rubber mesh along with
 // the spare. Split by hub in model space before either LOD builds its batches.
@@ -519,8 +510,9 @@ function polishCar(node, hi = false) {
     if (classic) {
       m.userData.real = true;
       if (m.name === 'carpaint') {
+        if (!m.userData.paint) roadPaint(m);   // the same lacquer as the other cars: it mirrors a street, not an open white sky
         m.userData.paint = true;
-        m.envMapIntensity = .78;
+        m.envMapIntensity = 1.05;
       }
       if (m.transparent) { m.depthWrite = false; m.forceSinglePass = true; }
       return;
@@ -528,6 +520,10 @@ function polishCar(node, hi = false) {
     // The Dzire's sidewall texture is a white lettering mask: tyres read as toy wheels. Darken it to rubber.
     if (/^sidewall/i.test(m.name) && !m.userData.rubber) { m.userData.rubber = m.userData.real = true; m.color.setScalar(.11); m.roughness = .9; m.metalness = 0; }
     realMaterial(m);
+    // Bare wheel faces came through as chalky white paint: they are machined alloy.
+    if (!m.map && !m.userData.alloy && m.metalness < .3 && /^wheel\d/.test(vehiclePartName(o, node)) && m.color.getHSL({}).l > .5) {
+      m.userData.alloy = true; m.metalness = .82; m.roughness = .3; m.color.multiplyScalar(.74);
+    }
     // Real-time transmission redraws the entire opaque world. Coloured lenses and
     // trim use their alpha, roughness and environment reflections in the driving view.
     if (m.transmission > 0) { m.transmission = 0; m.needsUpdate = true; }
@@ -551,7 +547,7 @@ function polishCar(node, hi = false) {
 }
 // Share original full-detail assets between player cars and nearby traffic.
 const _hiLoading = {};
-const highSource = (name) => ROOT + `assets/models/cars/hi/${name}.glb` + (name === 'Auto' ? '?v=7' : '');
+const highSource = (name) => ROOT + `assets/models/cars/hi/${name}.glb` + ({ Auto: '?v=7', ScorpioS11: '?v=3' }[name] || '');
 export const hasHighModel = (name) => HI.includes(name);
 export function loadHi(name) {
   if (!hasHighModel(name) || !A.veh[name]) return Promise.resolve();
@@ -574,7 +570,10 @@ async function finishHighModel(name, pending) {
     debadge(h, name, true);
     polishCar(h, true);
     fitRegistrations(h, name);
+    dressIndianCar(h, name);
     if (name === 'Erick') h.add(localTrim(name));
+    fitLamps(h, name, vehiclePartName, A.veh[name].lift);
+    lampPatches(h, name, vehiclePartName, A.veh[name].lift);
     A.veh[name].hi = h;
   } catch (e) { delete _hiLoading[name]; console.warn('hi', name, e); }
 }
@@ -596,6 +595,8 @@ async function loadVehicles(quality, requested) {
     // The bundled Defender is excluded from the playable fleet.
     if (name === 'SUV_03') continue;
     ch.traverse(o => { if (o.isMesh) printTrafficPlate(o.material); });
+    uprightPlates(ch);
+    if (name === 'Motorbike_03') dressUsedBike(ch);
     const clearCabin = /^(Hatchback_0[12]|Luxury_0[12]|EV_0[12]|SUV_04)$/.test(name) && glazeTrafficCar(ch);
     A.veh[name] = prepVehicle(ch);
     if (clearCabin) {
@@ -611,6 +612,7 @@ async function loadVehicles(quality, requested) {
     debadge(node, CARS[i]);
     polishCar(node);
     fitRegistrations(node, CARS[i]);
+    dressIndianCar(node, CARS[i]);
     const bolero = CARS[i] === 'Bolero' && glazeTrafficCar(node, true);
     if (bolero) {
       // Retain the authored hinges, grip anchors and wheel geometry.
@@ -625,12 +627,14 @@ async function loadVehicles(quality, requested) {
       const trim = localTrim(CARS[i]);
       node.add(trim);
       car.parts.push({geo:trim.geometry,mat:trim.material});
+      car.aux = lampPatches(node, CARS[i], vehiclePartName, car.lift, true);   // the trim carries lamps of its own
     }
     if (bolero) {
-      car.cabinProfile = { body:.814, rear:-.145, front:.665, sill:.55, belt:1.18, roof:1.724 };
+      car.cabinProfile = { body:.814, rear:-.145, front:.665, sill:.55, belt:1.18, roof:1.724, seat:.13 };
       car.clearCabin = trafficCabin(car.cabinProfile, car.L, false);
       car.parts.push({geo:car.clearCabin.geometry,mat:car.clearCabin.material});
     }
+    fitIndianCabin(car, CARS[i]);
     if (CARS[i] === SCORPIO_S11) A.veh[SCORPIO_S11].paint = Z_BLACK;
   });
   // Traffic and parking request the original meshes as they approach the camera.
@@ -880,7 +884,10 @@ async function loadStreetKit(people) {
     const source = await sources.get(fit.model);
     const make = far => source ? roadBike(source, rider, id, far) : commuterBike(rider, id, far);
     const vehicle = prepVehicle(make(true));
-    vehicle.closeBike = () => vehicle.bikeNode ??= make(false);
+    vehicle.closeBike = () => {
+      if (!vehicle.bikeNode) { vehicle.bikeNode = make(false); fitLamps(vehicle.bikeNode, id, vehiclePartName, vehicle.lift); }
+      return vehicle.bikeNode;
+    };
     A.veh[id] = vehicle;
   }
   for (const [i, name] of codes.entries()) {
@@ -902,7 +909,7 @@ export async function loadAll(renderer, quality = { high: true }, hero, real = f
   const roadside = loadTextures(Math.min(renderer.capabilities.getMaxAnisotropy(), quality.high ? 16 : quality.low ? 4 : 8), real);
   progress('Loading Patna');
   const people = loadPeople();
-  const shadows = loader.loadAsync(ROOT + 'assets/models/traffic-shadows.glb?v=7').then(({ scene }) => {
+  const shadows = loader.loadAsync(ROOT + 'assets/models/traffic-shadows.glb?v=9').then(({ scene }) => {
     A.shadows = new Map();
     scene.traverse((mesh) => {
       if (!mesh.isMesh) return;
@@ -913,7 +920,7 @@ export async function loadAll(renderer, quality = { high: true }, hero, real = f
     if (!A.shadows.has('Roxx') && A.shadows.has('Thar')) A.shadows.set('Roxx', A.shadows.get('Thar'));
     if (!A.shadows.has(SCORPIO_S11) && A.shadows.has('Scorpio')) A.shadows.set(SCORPIO_S11, A.shadows.get('Scorpio'));
   });
-  await Promise.all([roadside, loadVehicles(quality, hero), loadTrees(), loadStreetKit(people), shadows, loadRoadFonts() /* rx-road */, loadFacadePBR(quality) /* rx-houses */]);
+  await Promise.all([roadside, loadVehicles(quality, hero), loadTrees(), loadStreetKit(people), shadows, loadRoadFonts() /* rx-road */, retryLoad(() => loadFacadePBR(quality)) /* rx-houses */]);
   progress('Unpacking models');
   return A;
 }

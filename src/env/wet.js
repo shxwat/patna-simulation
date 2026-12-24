@@ -28,6 +28,7 @@ export const WU = {
   uWetP: { value: 0 },                       // puddle amount 0..1
   uWetR: { value: 0 },                       // rain intensity 0..1 (ripple rings)
   uWetT: { value: 0 },                       // own clock (s), wrapped
+  uWetN: { value: 0 },                       // night 0..1
   uWetOff: { value: new THREE.Vector2() },   // wind-carried offset (m) for gust patches, integrated here
   uWetWind: { value: new THREE.Vector3(1, 0, 0) },   // wind towards x, z (unit) and speed m/s
   uWetLvl: { value: 0 },                     // river level offset from the modelled level (m)
@@ -64,6 +65,7 @@ export function updateWet(dt) {
   WET.windSpeed = Math.hypot(WET.wind[0], WET.wind[1]);
   first = false;
   WU.uWetW.value = WET.wet; WU.uWetP.value = WET.puddles; WU.uWetR.value = WET.rain;
+  WU.uWetN.value = clamp01((-fin(ENV.sun?.altitude, 0) * 57.3 - 2) / 8);
   WU.uWetT.value = (WU.uWetT.value + dt) % 3600;
   const o = WU.uWetOff.value; o.x += WET.wind[0] * dt; o.y += WET.wind[1] * dt;
   if (Math.abs(o.x) > 2e4 || Math.abs(o.y) > 2e4) o.set(0, 0);   // hours of gale: accept one jump
@@ -76,12 +78,18 @@ export function updateWet(dt) {
 export function resetWet() { first = true; waters.length = 0; }
 
 // ------------------------------------------------------------------ shared GLSL
-export const WET_DECL = 'uniform float uWetW, uWetP, uWetR, uWetT, uWetLvl, uWetAbs, uWetFlow; uniform vec2 uWetOff; uniform vec3 uWetWind;';
+export const WET_DECL = 'uniform float uWetW, uWetP, uWetR, uWetT, uWetN, uWetLvl, uWetAbs, uWetFlow; uniform vec2 uWetOff; uniform vec3 uWetWind;';
 export const WET_GLSL = /* glsl */`
 float wetH(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 float wetN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
   return mix(mix(wetH(i), wetH(i + vec2(1., 0.)), f.x), mix(wetH(i + vec2(0., 1.)), wetH(i + vec2(1., 1.)), f.x), f.y); }
 float wetF(vec2 p) { float a = 0., w = .5; for (int k = 0; k < 3; k++) { a += w * wetN(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p + 17.1; w *= .5; } return a / .875; }
+// gradient noise, about -.6 .. .6. Water levels are cut from this one: a threshold through the value noise above
+// follows its square lattice and leaves pointed stars and wedges on the road.
+float wetG(vec2 p) { vec2 i = floor(p), f = fract(p), u = f * f * f * (f * (f * 6. - 15.) + 10.); vec4 h = 6.2831853 *
+  vec4(wetH(i), wetH(i + vec2(1., 0.)), wetH(i + vec2(0., 1.)), wetH(i + vec2(1., 1.))); vec4 c = cos(h), s = sin(h);
+  return mix(mix(c.x * f.x + s.x * f.y, c.y * (f.x - 1.) + s.y * f.y, u.x),
+    mix(c.z * f.x + s.z * (f.y - 1.), c.w * (f.x - 1.) + s.w * (f.y - 1.), u.x), u.y); }
 // rain-drop rings: each cell gets a drop at a random spot and time; the ring runs out and fades.
 // Returns the surface slope (x, z). rate = rain 0..1 (share of cells hit per cycle), sc = cells per metre.
 vec2 wetRings(vec2 p, float t, float rate, float sc) {
@@ -103,11 +111,20 @@ vec2 wetRings(vec2 p, float t, float rate, float sc) {
 // puddle coverage at world point p: broad blotches with ragged edges, never tiling or swimming.
 // low = how much this spot collects water (gutters, ruts > 0, crowns < 0). pud = 0..1 core, halo = damp rim.
 void wetPuddle(vec2 p, float low, out float pud, out float halo) {
-  float m = wetF(p * .15) * .66 + wetN(p * .93 + 3.7) * .34 + low;
+  vec2 q = p + .9 * vec2(wetG(p * .45 + 5.), wetG(p * .45 + 19.)), o = q * .15;
+  float m = wetG(o) * .571; o = mat2(1.6, 1.2, -1.2, 1.6) * o + 17.1;
+  m += wetG(o) * .286; o = mat2(1.6, 1.2, -1.2, 1.6) * o + 17.1;
+  m = .5 + (m + wetG(o) * .143) * .804 + wetG(p * .93 + 3.7) * .131 + low;   // covers the same share of the road as before
   float thr = mix(1.3, .56, uWetP);
   float fw = fwidth(m) + .015;
-  pud = smoothstep(thr, thr + fw + .03, m) * step(.02, uWetP);
+  pud = smoothstep(thr, thr + fw + .045, m) * step(.02, uWetP);
   halo = smoothstep(thr - .16, thr, m) * uWetP;
+}
+// What a wet surface mirrors of the sky. The baked environment is the clear one: under rain clouds it has no blue.
+// By night it also holds one bright patch of the horizon, which turned puddles and wet road into white sheets.
+vec3 wetSky(vec3 s) {
+  float light = dot(s, vec3(.3, .5, .2));
+  return mix(s, vec3(light), smoothstep(.04, .3, uWetR)) / (1. + uWetN * 120. * light);
 }
 // slope of a puddle's surface: rain rings close up, a fine shiver in the wind
 vec2 wetPuddleSlope(vec2 p, float dist) {
@@ -178,7 +195,8 @@ export function wetPatch(mat, kind = 'stone', { puddles = true, reflect = false 
       .replace('#include <project_vertex>', '#include <project_vertex>\n' + VBODY);
     let f = sh.fragmentShader
       .replace('#include <common>', '#include <common>\n' + VDECL + (hasWet ? '' : WET_DECL + WET_GLSL))
-      .replace('#include <lights_physical_fragment>', fragBody(K, puddles) + '\n#include <lights_physical_fragment>');
+      .replace('#include <lights_physical_fragment>', fragBody(K, puddles) + '\n#include <lights_physical_fragment>')
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n reflectedLight.indirectSpecular = wetSky(reflectedLight.indirectSpecular);');
     if (reflect) f = f.replace('#include <dithering_fragment>', '#include <dithering_fragment>\n gl_FragColor.a = 1.7 + wetPudA * 1.3;');
     sh.fragmentShader = f;
   };

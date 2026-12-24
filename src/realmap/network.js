@@ -14,6 +14,27 @@ export const streetWidth = (s) => s.w || STREET_WIDTHS[s.cls];
 export const streetFootpath = (s) => s.crossSection?.kind === 'atal-main' ? 0
   : s.crossSection?.kind === 'atal-service' ? 1.6
   : FOOTPATH[s.cls] + (STREET_WIDTHS[s.cls] - streetWidth(s)) / 2;
+// Whether (x, z) lies on, or within `margin` of, the paved footpath or the carriageway of a street that has one.
+// Elsewhere the ground is bare, and what stands there stands on the terrain.
+export function pavedStreets(W) {
+  if (W.paved) return W.paved;
+  const C = 40, grid = new Map(), key = (x, z) => Math.floor(x / C) * 100003 + Math.floor(z / C);
+  for (const s of W.streets || []) {
+    if (s.br || s.cls > 2) continue;
+    const reach = streetWidth(s) / 2 + streetFootpath(s);
+    for (let i = 1; i < s.pts.length; i++) {
+      const [ax, az] = s.pts[i - 1], [bx, bz] = s.pts[i], row = [ax, az, bx - ax, bz - az, reach], far = reach + 2;
+      for (let gx = Math.floor((Math.min(ax, bx) - far) / C); gx <= Math.floor((Math.max(ax, bx) + far) / C); gx++)
+        for (let gz = Math.floor((Math.min(az, bz) - far) / C); gz <= Math.floor((Math.max(az, bz) + far) / C); gz++) {
+          const k = gx * 100003 + gz; if (!grid.has(k)) grid.set(k, []); grid.get(k).push(row);
+        }
+    }
+  }
+  return (W.paved = (x, z, margin = 0) => !!grid.get(key(x, z))?.some(([ax, az, dx, dz, reach]) => {
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+    return Math.hypot(x - ax - dx * t, z - az - dz * t) < reach + margin;
+  }));
+}
 // street-widths.json key: the street's end points in metres (tools/osm/street-widths.py)
 export const streetWidthKey = (pts) => { const a = pts[0], b = pts.at(-1); return `${a[0].toFixed(1)},${a[1].toFixed(1)}/${b[0].toFixed(1)},${b[1].toFixed(1)}`; };
 // Both the offline union and the runtime road queries must use the same

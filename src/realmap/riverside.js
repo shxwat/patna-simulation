@@ -15,8 +15,11 @@ import { WET, WU, LEVEL_MAX, waterY as liveWaterY } from '../env/wet.js';   // [
 import { Tiles } from './batch.js';
 import { GROUND, WATER_Y, CW_OUT, PARAPET } from './data.js';
 import { RiverModel, G2 } from './river-model.js';
+import { streetWidth } from './network.js';
 import { splatMaterial, pitchingMaterial as stonePitching, NOISE_GLSL } from '../render/ground-pbr.js';   // [rx-ground]
-import { impostorCard, impostorMaterial, treeMatrix, pickSpecies, speciesTint } from './trees.js';   // [rx-ground]
+import { treeMatrix, pickSpecies, speciesTint } from './trees.js';
+import { treeCards } from './tree-impostor.js';   // [rx-ground]
+import { underpassCut, slopeAround } from './kurji-underpass.js';
 import { promenadeAt, PU1 as PROM_U1, PY as PROM_Y, BANK_TOP, LEDGE as PROM_LEDGE } from './promenade.js';   // real-life
 
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -286,20 +289,49 @@ export function buildRiverside(scene, { land, terrain, eb, streets, sites, strea
     if (dNear < FP_KEEP || settlements.tiles.has(TI+':'+TJ)) floodTiles.push({ TI, TJ, I0, J0, I1, J1, coarse: dNear > FP_FINE });
   }
   const averageEdge = (a, mid, b) => { H[mid] = (H[a] + H[b]) / 2; };
+  // the fine nodes of a 20 m cell onto the two triangles that the coarse grid makes of it
+  const straighten = (I, J) => {
+    const p = 2 * I * NZ + 2 * J, q = p + 2 * NZ, r = p + 2, t = q + 2;
+    averageEdge(p, p + 1, r);
+    averageEdge(q, q + 1, t);
+    averageEdge(p, p + NZ, q);
+    averageEdge(r, r + NZ, t);
+    averageEdge(q, p + NZ + 1, r);
+  };
   for (const { I0, J0, I1, J1, coarse } of floodTiles) {
     if (!coarse) continue;
     // Match the entire coarse tile to its two rendered triangles per cell.
     // The fine tiles share these samples at their edges.
-    for (let I = I0; I < I1; I++) for (let J = J0; J < J1; J++) {
-      if (!mine[I * TNZ + J]) continue;
-      const p = 2 * I * NZ + 2 * J, q = p + 2 * NZ, r = p + 2, t = q + 2;
-      averageEdge(p, p + 1, r);
-      averageEdge(q, q + 1, t);
-      averageEdge(p, p + NZ, q);
-      averageEdge(r, r + NZ, t);
-      averageEdge(q, p + NZ + 1, r);
+    for (let I = I0; I < I1; I++) for (let J = J0; J < J1; J++) if (mine[I * TNZ + J]) straighten(I, J);
+  }
+  // The street tiles are draped on the 20 m grid (street-worker.js). Under a street the fine ground follows the same
+  // two triangles per cell, or the sand between its extra nodes stands up through the asphalt.
+  const underStreet = new Map();   // 20 m cell -> the street segments over it
+  for (const road of streets || []) {
+    if (road.br) continue;
+    const half = streetWidth(road) / 2 + 5;   // with its footpaths and their kerbs
+    for (let n = 1; n < road.pts.length; n++) {
+      const [ax, az] = road.pts[n - 1], [bx, bz] = road.pts[n], len = Math.hypot(bx - ax, bz - az);
+      if (len < 0.05) continue;
+      const nx = (bz - az) / len, nz = (ax - bx) / len, along = Math.ceil(len / 6), across = Math.ceil(half / 6);
+      for (let a = 0; a <= along; a++) for (let b = -across; b <= across; b++) {
+        const x = ax + (bx - ax) * a / along + nx * half * b / across, z = az + (bz - az) * a / along + nz * half * b / across;
+        const I = Math.floor((x - terrain.x0) / terrain.G), J = Math.floor((z - terrain.z0) / terrain.G);
+        if (I >= 0 && J >= 0 && I < TNX - 1 && J < TNZ - 1 && mine[I * TNZ + J]) {
+          const cell = I * TNZ + J, list = underStreet.get(cell) || underStreet.set(cell, []).get(cell);
+          if (list.at(-1)?.road !== road || list.at(-1).n !== n) list.push({ road, n, ax, az, dx: -nz, dz: nx, len, half });
+        }
+      }
     }
   }
+  for (const cell of underStreet.keys()) straighten(Math.floor(cell / TNZ), cell % TNZ);
+  const onStreet = (x, z) => {
+    const cell = Math.floor((x - terrain.x0) / terrain.G) * TNZ + Math.floor((z - terrain.z0) / terrain.G);
+    return !!underStreet.get(cell)?.some(({ ax, az, dx, dz, len, half }) => {
+      const px = x - ax, pz = z - az, along = Math.max(0, Math.min(len, px * dx + pz * dz));
+      return Math.hypot(px - along * dx, pz - along * dz) < half;
+    });
+  };
   let fpTris = 0;
   for (const { TI, TJ, I0, J0, I1, J1, coarse } of floodTiles) {
     const i0 = 2 * I0, j0 = 2 * J0, i1 = Math.min(NX - 1, 2 * I1), j1 = Math.min(NZ - 1, 2 * J1), Wd = j1 - j0 + 1;
@@ -360,6 +392,10 @@ export function buildRiverside(scene, { land, terrain, eb, streets, sites, strea
       const B = ST.get(mx, mz, 'pitch');
       // real-life: where the promenade runs, the pitching starts under its outer edge (steeper, same toe)
       const pr = promenadeAt(eb, i) && promenadeAt(eb, j), ua = pr ? PROM_U1 : u0, ya = pr ? BANK_TOP : -0.4, ta = pr ? 3 : 0;
+      if (underpassCut(eb, i)) {   // a lane passes below the road here: the pitching stops round its mouth
+        slopeAround(eb, i, 'river', (...p) => B.quad(...p.map((v) => v.slice(0, 3)), up, p.map(([, y, , s]) => [ta + (8.9 - ta) * Math.min(1, (y - ya) / (-10.3 - ya)) + Math.max(0, -10.3 - y), s / 2.5])), { u: u2, y: -11.6 });
+        continue;
+      }
       // the slope in rows across, each corner pushed under a ramp that cuts through it
       const at = (k, f) => { const u = ua + (u1 - ua) * f, p = Q(k, u, ya + (-10.3 - ya) * f); p[1] = Math.min(p[1], lowerAt(p[0], p[2])); return p; };
       const tex = (f) => ta + (8.9 - ta) * f;
@@ -712,15 +748,16 @@ export function buildRiverside(scene, { land, terrain, eb, streets, sites, strea
     for (const [key, list0] of chunks) {
       const list = keep < 1 ? list0.filter(() => R() < keep) : list0; if (!list.length) continue;
       const im = new THREE.InstancedMesh(clump, mat, list.length);
-      let sx = 0, sz = 0;
-      list.forEach(([x, y, z, s], i) => { o.position.set(x, y - 0.05, z); o.rotation.set(0, R() * 6.28, 0); o.scale.set(s, s * rr(0.85, 1.3), s); o.updateMatrix(); im.setMatrixAt(i, o.matrix); sx += x; sz += z; });
+      let sx = 0, sz = 0, drawn = 0;
+      list.forEach(([x, y, z, s]) => { o.position.set(x, y - 0.05, z); o.rotation.set(0, R() * 6.28, 0); o.scale.set(s, s * rr(0.85, 1.3), s); o.updateMatrix(); if (!onStreet(x, z)) im.setMatrixAt(drawn++, o.matrix); sx += x; sz += z; });
+      im.count = drawn;
       const cx = sx / list.length, cz = sz / list.length;
       im.castShadow = false; im.receiveShadow = true; im.name = 'kans ' + key;
       im.computeBoundingSphere();
       scene.add(im);
       stream.items.push({ mesh: im, range: 420, c: new THREE.Vector3(cx, 0, cz), r: 180 });
       kansItems.push([im, cx, cz]);
-      kansCount += list.length;
+      kansCount += drawn;
     }
     // The city bank lies outside the river flood-fill. Share the existing
     // kans mesh and material, without advancing the river's placement RNG.
@@ -762,13 +799,11 @@ export function buildRiverside(scene, { land, terrain, eb, streets, sites, strea
       if (R() < line + grove + 0.004) spots.push([x, groundY(x, z), z, rr(1.1, 1.8)]);
     }
     if (spots.length > max) { for (let i = spots.length - 1; i > 0; i--) { const j = (R() * (i + 1)) | 0; [spots[i], spots[j]] = [spots[j], spots[i]]; } spots.length = max; }
-    const card = impostorCard(), im = impostorMaterial('river', 0xd4d8c4);   // [rx-ground] neem impostor
     const byZ = new Map();
     for (const s of spots) { const bz = Math.floor(s[2] / 2500); let a = byZ.get(bz); if (!a) byZ.set(bz, a = []); a.push(s); }
     for (const list of byZ.values()) {
-      const mesh = new THREE.InstancedMesh(card, im, list.length);
-      list.forEach(([x, y, z, s], i) => { const k = pickSpecies(R()); mesh.setMatrixAt(i, treeMatrix(x, y - 0.2, z, s * 0.85, k, R() * 6.28)); mesh.setColorAt(i, speciesTint(k)); });
-      mesh.computeBoundingSphere(); mesh.name = 'far bank trees'; scene.add(mesh);
+      const mesh = treeCards(list.map(([x, y, z, s]) => { const k = pickSpecies(R()); return [k === 1 ? 1 : 0, treeMatrix(x, y - 0.2, z, s * 0.85, k, R() * 6.28), speciesTint(k)]; }), 'far bank trees');
+      scene.add(mesh);
     }
     treeCount = spots.length;
   }
@@ -1109,16 +1144,24 @@ function kansClump(R) {
   for (let j = 0; j < 14; j++) parts.push(leaf());
   for (let j = 0; j < 7; j++) {
     const x = (R() - 0.5) * 0.35, z = (R() - 0.5) * 0.35, h = 1.3 + R() * 1.4, lean = (R() - 0.5) * 0.35, ang = R() * Math.PI * 2;
-    const st = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([x - 0.008, 0, z, x + 0.008, 0, z, x + lean, h, z], 3));
+    // Two crossed ribbons that keep their width: a single tapering sliver vanished a few metres away and left the plume in mid-air.
+    const X = x + lean, W = 0.013, w1 = 0.009, stem = [];
+    for (const [ux, uz] of [[1, 0], [0, 1]]) {
+      const l = [x - W * ux, 0, z - W * uz], r = [x + W * ux, 0, z + W * uz], tl = [X - w1 * ux, h, z - w1 * uz], tr = [X + w1 * ux, h, z + w1 * uz];
+      stem.push(...l, ...r, ...tr, ...l, ...tr, ...tl);
+    }
+    const st = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(stem, 3));
     st.computeVertexNormals(); parts.push(paint(st, 0x9a9466));
-    // plume: 7 feathery strands fanning from the culm top
+    // plume: feathery strands that leave the culm together, swell and close to a point
     for (let k = 0; k < 7; k++) {
-      const a = ang + (k - 3) * 0.22, L = 0.35 + R() * 0.25, dx = Math.cos(a) * 0.1 + lean * 0.3, dz = Math.sin(a) * 0.1, w = 0.03;
-      const px = x + lean, py = h - 0.1;
+      const a = ang + (k - 3) * 0.9, L = 0.35 + R() * 0.25, dx = Math.cos(a) * 0.075 + lean * 0.3, dz = Math.sin(a) * 0.075, w = 0.034;
+      const tint = R() < 0.6 ? 0xd9d3c2 : 0xc4bba4;
+      if (k > 4) continue;
+      const low = h - 0.12 - k * 0.03, sx = -Math.sin(a) * w, sz = Math.cos(a) * w, mx = X + dx * 0.55, mz = z + dz * 0.55, my = low + L * 0.42;
       const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([
-        px - w * Math.sin(a), py, z + w * Math.cos(a), px + w * Math.sin(a), py, z - w * Math.cos(a), px + dx, py + L, z + dz,
+        X + lean * -0.05, low, z, mx + sx, my, mz + sz, mx - sx, my, mz - sz, mx - sx, my, mz - sz, mx + sx, my, mz + sz, X + dx, low + L, z + dz,
       ], 3));
-      g.computeVertexNormals(); parts.push(paint(g, R() < 0.6 ? 0xe4e0d4 : 0xcfc8b6));
+      g.computeVertexNormals(); parts.push(paint(g, tint));
     }
   }
   return merge(parts);

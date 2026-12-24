@@ -272,7 +272,7 @@ export class Navigation {
     const a = edge.start,
       b = edge.end,
       u = 1 - f;
-    const reach = edge.parallel ? 6 : 3;
+    const reach = edge.parallel || edge.back ? 6 : 3;
     const x1 = a.x + reach * Math.sin(a.yaw),
       z1 = a.z + reach * Math.cos(a.yaw);
     const x2 = b.x - reach * Math.sin(b.yaw),
@@ -286,6 +286,73 @@ export class Navigation {
       u * u * (z1 - a.z) + 2 * u * f * (z2 - z1) + f * f * (b.z - z2)
     );
     return out;
+  }
+  // Where the traffic goes when its mapped street runs out. A mapped exit comes first, then any street that meets
+  // the end, then turning back along the other side. ids are the lanes to look at.
+  onward(v, path, ids) {
+    const lanes = this.traffic.paths,
+      last = path.len - 1.5;
+    const ways = this.index.has(path)
+      ? this.exits(path).filter((e) => e.from > v.s + 6 && e.dest.len - e.to > 40 && !e.dest.autoStand && this.fits(v, e))
+      : [];
+    if (ways.length) return ways[Math.floor((v.rank || 0) * 97) % ways.length];
+    const { bubble, local } = this.traffic;
+    let best = null,
+      least = Infinity;
+    for (const id of ids) {
+      const dest = lanes[id];
+      if (!dest?.nearest || dest === path || dest.autoStand || (dest.bikesOnly && v.type !== 'bike')) continue;
+      const known = bubble?.s[id] ?? local?.windows.get(id)?.s;
+      // At the end itself, or a little short of it when the end is walled in.
+      for (const short of [4, 14, 28]) {
+        const from = last - short;
+        if (from < v.s + 2 || best?.short < short) break;
+        const start = path.sample(from, {}),
+          fx = Math.sin(start.yaw),
+          fz = Math.cos(start.yaw);
+        const near = dest.nearest(start.x, start.z, known ?? dest.len / 2, known === undefined ? dest.n : 420),
+          at = dest.sample(near, {});
+        if (Math.abs(at.y - start.y) > 0.9 || distance(at, start) > 16) continue;
+        for (const ahead of [1, 5, 9, 14]) {
+          const to = near + ahead;
+          if (dest.len - to < 30) break;
+          const end = dest.sample(to, {}),
+            dx = end.x - start.x,
+            dz = end.z - start.z,
+            len = Math.hypot(dx, dz);
+          const heading = Math.cos(end.yaw - start.yaw),
+            back = heading < -0.8;
+          if (len < (back ? 2.4 : 4) || len > 17 || Math.abs(end.y - start.y) > 0.9 || (back && v.dims.L > 5)) continue;
+          if (!back && (heading < -0.4 || dx * fx + dz * fz < 1 || dx * Math.sin(end.yaw) + dz * Math.cos(end.yaw) < 1)) continue;
+          const cost = len + (1 - heading) * 6 + (dest.connector ? 6 : 0) + short;
+          if (cost >= least) continue;
+          const edge = { path, dest, lane: id, from, to, start, end, back, short };
+          if (!this.fits(v, edge)) continue;
+          least = cost;
+          best = edge;
+        }
+      }
+    }
+    if (best) {
+      // A turn back is several times longer than the gap between the two lanes.
+      let length = 0,
+        a = best.start;
+      for (let i = 1; i <= 12; i++) {
+        const b = this.turn(best, i / 12, {});
+        length += distance(a, b);
+        a = b;
+      }
+      best.length = length;
+    }
+    return best;
+  }
+  // The body has to clear the kerbs and walls all the way round.
+  fits(v, edge) {
+    const clear = this.traffic.local?.clearAt;
+    if (!clear) return true;
+    const pose = { dims: v.dims };
+    for (let f = 0.125; f <= 1; f += 0.125) if (!clear(this.turn(edge, f, pose))) return false;
+    return true;
   }
   foot(p, m) {
     if (!p.sidewalk || !m.destination || p.streetCrossing || p.sidewalk.verge) return;

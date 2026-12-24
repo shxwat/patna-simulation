@@ -1,9 +1,10 @@
+import { Roadside } from './roadside.js';
 import { frameBudget, Job } from '../core/frame-budget.js';
 import { Journeys } from './journeys.js';
 import { Routines } from './routines.js';
 import { priority } from './behaviour.js';
 import { Fares } from './fares.js';
-import { mind, enter, distance, level, excess, Incidents } from './minds.js';
+import { mind, enter, distance, level, excess, Incidents, onDuty } from './minds.js';
 import { Dispatch } from './dispatch.js';
 
 const periods = [0.19, 0.7, 3.6];
@@ -12,12 +13,15 @@ export class LivingWorld {
   constructor(traffic, crowd, police, env, quality, sound) {
     Object.assign(this, { traffic, crowd, env, quality, sound });
     traffic.living = crowd.living = this;
+    crowd.sound ??= sound;
     if (traffic.physics) traffic.physics.mind = this;
     this.obstacles = [];
     this.events = new Incidents();
     this.dispatch = new Dispatch(traffic, police, this.events, crowd);
     this.routines = new Routines(env, traffic);
     this.fares = new Fares(this);
+    this.roadside = new Roadside(this);
+    traffic.physics?.on?.('impact', (hit) => this.roadside.bang(hit));
     this.memory = new Map();
     this.near = [];
     this.t = 0;
@@ -91,6 +95,8 @@ export class LivingWorld {
     const delta = Math.max(impulse / ma, impulse / mb);
     if (closing < 3.5 || delta < 2) {
       this.contacts.minor++;
+      const v = a.lane === undefined ? b : a, other = v === a ? b : a;
+      if (closing > 0.9 && v.lane !== undefined && !v.parked && v.active && other.driven) this.roadside.nudge(v);
       return;
     }
     this.contacts.damaging++;
@@ -105,6 +111,7 @@ export class LivingWorld {
         m.lastImpact = { time: this.t, dv, damage: v.damageLevel };
         enter(m, 'accident', this.t);
       }
+    for (const v of [a, b]) if (v.lane !== undefined && !v.parked && v.active) this.roadside.crash(v, v === a ? b : a, point, impulse / (v === a ? ma : mb));
     const source = a.lane !== undefined ? a : b;
     if (source.lane === undefined) return;
     const e = this.events.publish('crash', source, this.t, delta, 'impact');
@@ -128,10 +135,11 @@ export class LivingWorld {
   recover(v, focus) {
     if (v.mech?.drivable === false || v.wreck.t < 20 || this.events.closest(v, 18, 'crash') || !focus)
       return false;
-    // A cleared vehicle can resume only where its existing body still fits the lane.
+    // A cleared vehicle can resume only where its existing body still fits the lane
+    // and no longer touches the other one.
     const path = this.traffic.paths[v.lane];
     const q = path.sample(v.s, (this.recoveryPose ||= {}));
-    if (v.condition?.health !== 0 && (!v.rigid || v.rigid.up > 0.95) && distance(q, v) < 0.6 && Math.cos(q.yaw - v.yaw) > 0.97 && level(q, v)) {
+    if (!v.vacant && v.condition?.health !== 0 && (!v.rigid || v.rigid.up > 0.95) && distance(q, v) < 0.6 && Math.cos(q.yaw - v.yaw) > 0.97 && level(q, v) && this.traffic.roomAt(v, [])) {
       v.lat = (v.x - q.x) * Math.cos(q.yaw) - (v.z - q.z) * Math.sin(q.yaw) - v.latOff;
       v.wreck = null;
       v.stuck = 0;
@@ -150,6 +158,7 @@ export class LivingWorld {
     return false;
   }
   retire(v) {
+    this.roadside.release(v);
     this.journeys.retire(v);
   }
   // Safety and emergency branches preempt the discretionary utility selector.
@@ -201,12 +210,7 @@ export class LivingWorld {
       else if (m.dodge <= t && path.straight(v.s, 20)) m.dodge = t + 4;
       if (v.lat + v.latOff < -path.borrow && m.dodge > t) this.violation(v, 'wrong side');
     }
-    if (queued && m.stress > 0.36 && a.patience < 0.55 && t > m.horn && t > this.horn && lod === 0) {
-      this.horn = t + 2;
-      m.horn = t + 11 + 14 * a.patience;
-      this.sound?.ambientHorn(v);
-      this.crowd.hearHorn(v.x, v.y, v.z, t);
-    }
+    if (lod === 0) this.roadside.temper(v, m, t, queued, red);
     m.runRed = risk > 0.72 && m.stress > 0.5 && t > m.ticket && t > m.caution && v.gap > 7;
     if (excess(path, v) > 1.1) {
       m.fastSince ||= t;
@@ -223,6 +227,7 @@ export class LivingWorld {
     if (
       p.service ||
       p.away ||
+      p.deed ||
       p.leaving ||
       p.exDriver ||
       p.streetCrossing ||
@@ -262,8 +267,9 @@ export class LivingWorld {
       p.look = Math.atan2(at.x - p.x, at.z - p.z);
       return enter(m, 'observe incident', t);
     }
+    // Everyone from the cast has a role. Only the ones at work have none of this.
     if (
-      p.role ||
+      onDuty(p) ||
       (p.zone !== 'sidewalk' &&
         p.zone !== 'keeper' &&
         p.zone !== 'wait' &&
@@ -319,7 +325,7 @@ export class LivingWorld {
         return true;
       }
     }
-    if (p.zone !== 'sidewalk' || p.mate || p.role || p.leaving || p.streetCrossing || p.shelter) return false;
+    if (p.zone !== 'sidewalk' || p.mate || onDuty(p) || p.leaving || p.streetCrossing || p.shelter) return false;
     const m = this.pedestrian(p),
       t = this.t,
       a = m.traits;
@@ -379,6 +385,7 @@ export class LivingWorld {
     if (t >= (this.journeys.next || 0) && frameBudget.take(Job.journeys)) this.journeys.update(t);
     if (this.fares.jobs.size || this.fares.arrivals.size) this.fares.update(t);
     this.dispatch.update(t, dt, focus, obstacles, solids, scene);
+    this.roadside.update(t, solids);
     const budget =
       this.quality.low || this.quality.budget >= 2 || this.cost > 0.65 ? 7 : this.quality.balanced ? 13 : 20;
     this.schedule(this.traffic.vehicles, 0, budget, focus, t);

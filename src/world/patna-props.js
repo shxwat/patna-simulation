@@ -319,6 +319,20 @@ export function tetherNaav(scene, boats) {
   if (parts.length) addMesh(scene,merge(parts),new THREE.MeshStandardMaterial({ vertexColors:true,roughness:.91 }));
 }
 
+// The steel of the stacked pans is a woven pattern in the shared texture (third cell of the second row) that read as
+// wood grain across them: they take their colour from one small spot of it instead.
+function plainPans(geometry) {
+  const uv = geometry.attributes.uv;
+  if (geometry.userData.plainPans) return;
+  geometry.userData.plainPans = true;
+  for (let i = 0; i < uv.count; i++) {
+    const u = uv.getX(i), v = uv.getY(i);
+    if (u > .5 && u < .75 && v > .25 && v < .5) uv.setXY(i, .625 + (u - .625) * .03, .375 + (v - .375) * .03);
+  }
+  uv.needsUpdate = true;
+}
+
+const WORN = new THREE.Color();
 export function installThelas(scene, world, spots) {
   if (!A.thela || !spots.length) return;
   A.thela.updateMatrixWorld(true);
@@ -331,15 +345,18 @@ export function installThelas(scene, world, spots) {
     if (steam) eyes.push(steam.clone().applyMatrix4(o.matrix));
     if (lamp) {
       const p = lamp.clone().applyMatrix4(o.matrix); bulbs.push(p);
-      world.lampPos.push([p.x,p.y,p.z,.46]);
+      world.lampPos.push(Object.assign([p.x,p.y,p.z,.46],{ stall:true }));
     }
     return o.matrix.clone();
   });
   const meshes = [];
   A.thela.traverse((part) => {
     if (!part.isMesh) return;
+    if (part.material.name === 'Galvanized metal') plainPans(part.geometry);
     const mesh = new THREE.InstancedMesh(part.geometry, part.material, kit.length);
     kit.forEach((tf, i) => mesh.setMatrixAt(i, m.multiplyMatrices(tf,part.matrixWorld)));
+    // Sun-bleached sal wood, some carts oiled and some gone grey: the baked colour alone is near black on the street.
+    if (part.material.name === 'Patna surfaces') kit.forEach((tf, i) => mesh.setColorAt(i, WORN.setRGB(...[[2, 2.7, 2.5], [1.7, 2.5, 2.7], [2.2, 2.5, 1.9]][i % 3])));
     mesh.receiveShadow = true;
     mesh.castShadow = !part.material.transparent;   // rx-light: carts sit on the ground
     scene.add(mesh); meshes.push(mesh);

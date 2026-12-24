@@ -3,6 +3,7 @@
 import { roadFrame, STREET_WIDTHS, streetWidth, cityStreetProfile } from './network.js';
 import { GROUND, ring, streetKey } from './data.js';
 import * as THREE from 'three';
+import { boardForPoi, paintBoard } from './sign-art.js';
 
 const STOREY = 3.2;
 // Authentic Patna facades: weathered chalk lime, dusty sandstone, muted ochre, raw cement, terracotta brick
@@ -294,22 +295,25 @@ export function buildSignMeshes(signs) {
     const pos = [], nor = [], uv = [], idx = [];
     list.forEach((s, k) => {
       const col = k % 4, row = (k / 4) | 0, X = col * 512, Y = row * 128;
-      const [bg, fg] = s.col;
-      g.fillStyle = bg; g.fillRect(X, Y, 512, 128);
-      g.strokeStyle = fg; g.globalAlpha = 0.5; g.lineWidth = 4; g.strokeRect(X + 6, Y + 6, 500, 116); g.globalAlpha = 1;
-      g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
-      const name = s.p.n.toUpperCase(), hi = s.p.hi;
-      const fit = (txt, max, size, weight = 'bold', fam = '"Helvetica Neue", Arial, sans-serif') => {
-        let f = size; g.font = `${weight} ${f}px ${fam}`;
-        while (g.measureText(txt).width > max && f > 14) { f -= 2; g.font = `${weight} ${f}px ${fam}`; }
-      };
-      if (hi) {
-        fit(name, 480, 50); g.fillText(name, X + 256, Y + 44);
-        fit(hi, 480, 38, 'bold', '"Kohinoor Devanagari", "Noto Sans Devanagari", sans-serif'); g.fillText(hi, X + 256, Y + 96);
-      } else { fit(name, 480, 64); g.fillText(name, X + 256, Y + 66); }
+      const [bg, fg] = s.col, invented = boardForPoi(s.p, a + k);
+      g.save(); if (invented >= 0) paintBoard(g, invented, X, Y, 512, 128, .7); g.restore();
+      if (invented < 0) { g.fillStyle = bg; g.fillRect(X, Y, 512, 128); }
+      if (invented < 0) {
+        g.strokeStyle = fg; g.globalAlpha = 0.5; g.lineWidth = 4; g.strokeRect(X + 6, Y + 6, 500, 116); g.globalAlpha = 1;
+        g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
+        const name = s.p.n.toUpperCase(), hi = s.p.hi;
+        const fit = (txt, max, size, weight = 'bold', fam = '"Helvetica Neue", Arial, sans-serif') => {
+          let f = size; g.font = `${weight} ${f}px ${fam}`;
+          while (g.measureText(txt).width > max && f > 14) { f -= 2; g.font = `${weight} ${f}px ${fam}`; }
+        };
+        if (hi) {
+          fit(name, 480, 50); g.fillText(name, X + 256, Y + 44);
+          fit(hi, 480, 38, 'bold', '"Kohinoor Devanagari", "Noto Sans Devanagari", sans-serif'); g.fillText(hi, X + 256, Y + 96);
+        } else { fit(name, 480, 64); g.fillText(name, X + 256, Y + 66); }
+      }
       // geometry: quad facing (nx, nz)
       const ux = s.nz, uz = -s.nx;   // left-to-right for a viewer facing the sign (looking along -n)
-      const hw = s.w / 2, y0 = s.y, y1 = s.y + s.h;
+      const hw = (invented >= 0 ? Math.min(s.w, s.h * 6.2) : s.w) / 2, y0 = s.y, y1 = s.y + s.h;
       const i0 = pos.length / 3;
       pos.push(s.x - ux * hw, y0, s.z - uz * hw, s.x + ux * hw, y0, s.z + uz * hw, s.x + ux * hw, y1, s.z + uz * hw, s.x - ux * hw, y1, s.z - uz * hw);
       for (let q = 0; q < 4; q++) nor.push(s.nx, 0, s.nz);

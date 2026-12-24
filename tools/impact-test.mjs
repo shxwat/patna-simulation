@@ -123,7 +123,8 @@ try {
     assert.ok(hit > 6 && gain < 1, 'Rollover energy at ' + speed + ' m/s');
     // Past 8.25 m/s a Fortuner goes over on this kerb (tools/contact-test.mjs, kerb). A rigid one would past
     // 6.83 m/s, but springs, rims and sill take part of the push. A slower slide may stay on its wheels.
-    assert.ok(hit <= 8.25 || min < 0, 'Trip outcome at ' + speed + ' m/s');
+    // Over means at least onto its side (80 degrees): a car that comes to rest on its doors has tripped.
+    assert.ok(hit <= 8.25 || min < 0.17, 'Trip outcome at ' + speed + ' m/s');
   }
   const [suv, hatch, plateTravel, hop] = results.out.at(-1);
   // Mount follows the shallowest fold, not the maximum vertex displacement.

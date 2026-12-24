@@ -11,10 +11,13 @@ import { extrude } from '../realmap/building-surface.js';
 import { maidanOutline, patchLandmarks, dropParkDetections } from '../realmap/landmark-patch.js';
 import { buildingWater, filterWaterBuildings } from '../realmap/building-water.js';
 
-async function unpack(url, signal) {
+const STALL_MS = 20000;   // a download that delivers nothing for this long is given up
+async function unpack(url, signal, arrived) {
   const res = await fetch(url, { signal });
-  if (!res.ok) throw new Error('District download failed (' + res.status + ')');
-  return new Response(res.body.pipeThrough(new DecompressionStream('gzip')));
+  if (!res.ok) throw Object.assign(new Error('District download failed (' + res.status + ')'), { status: res.status });
+  arrived();
+  const watched = new TransformStream({ transform(chunk, out) { arrived(); out.enqueue(chunk); } });
+  return new Response(res.body.pipeThrough(watched).pipeThrough(new DecompressionStream('gzip')));
 }
 
 let grid, land, river, maidan, courtModel, wetBuilding, clearance;
@@ -32,13 +35,19 @@ self.onmessage = async ({ data }) => {
   const { id, url } = data;
   if (data.cancel) { requests.get(id)?.abort(); return; }
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 20000);
+  // Counted from the last piece that arrived, so a slow link still finishes its tile.
+  let timeout, told = 0;
+  const arrived = () => {
+    clearTimeout(timeout); timeout = setTimeout(() => controller.abort(), STALL_MS);
+    if (performance.now() - told > 1000) { told = performance.now(); self.postMessage({ id, arriving: true }); }
+  };
+  timeout = setTimeout(() => controller.abort(), STALL_MS);
   requests.set(id, controller);
   try {
     const [input, allBuildings, foliageBuffer] = await Promise.all([
-      url ? unpack(url, controller.signal).then(r => r.arrayBuffer()) : null,
-      data.buildings ? unpack(data.buildings, controller.signal).then(r => r.json()) : [],
-      data.foliage ? unpack(data.foliage, controller.signal).then(r => r.arrayBuffer()) : new ArrayBuffer(0),
+      url ? unpack(url, controller.signal, arrived).then(r => r.arrayBuffer()) : null,
+      data.buildings ? unpack(data.buildings, controller.signal, arrived).then(r => r.json()) : [],
+      data.foliage ? unpack(data.foliage, controller.signal, arrived).then(r => r.arrayBuffer()) : new ArrayBuffer(0),
     ]);
     // procedural infill is flagged `estimated`: hidden entirely (drawn and solid alike) when the player turns it off
     const candidates = data.hideEstimated ? allBuildings.filter((b) => !b.estimated && !b.infill) : allBuildings;
@@ -80,6 +89,7 @@ self.onmessage = async ({ data }) => {
     buffers.push(foliageBuffer);
     self.postMessage({ id, parts, buildings, contact, foliage: new Float32Array(foliageBuffer) }, buffers);
   } catch (err) {
-    self.postMessage({ id, error: err.message });
+    controller.abort();   // the tile's other downloads
+    self.postMessage({ id, error: err.message, status: err.status });
   } finally { clearTimeout(timeout); requests.delete(id); }
 };

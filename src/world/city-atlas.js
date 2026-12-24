@@ -53,7 +53,11 @@ export function buildAtlas({ low = false } = {}) {
     M.fillStyle = '#000'; M.fillRect(...a);
     if (em) { E.fillStyle = em; E.fillRect(...a); }
   };
-  const shade = (x, y, w, h, col, a) => { C.globalAlpha = a; C.fillStyle = col; C.fillRect(X(x), Y(y + h), w * PX, h * PX); C.globalAlpha = 1; };
+  // cut off at the cell: rust runs of the tin sheet spilled over the wall of the cell above it
+  const shade = (x, y, w, h, col, a) => {
+    const l = Math.max(0, x), b = Math.max(0, y);
+    C.globalAlpha = a; C.fillStyle = col; C.fillRect(X(l), Y(Math.min(W, y + h)), Math.max(0, Math.min(W, x + w) - l) * PX, Math.max(0, Math.min(W, y + h) - b) * PX); C.globalAlpha = 1;
+  };
   const cell = ([c, r]) => { ox = c * CPX; oy = r * CPX; };
   // plaster: flat near white (the PBR scan and the house paint give it its look), a few hairline cracks,
   // a faint shadow under the slab
@@ -247,6 +251,19 @@ export function buildAtlas({ low = false } = {}) {
   // ---------- row 1: ground floor ----------
   const SIGN = [['#962b2b', '#f2ece0'], ['#b9932f', '#221810'], ['#244d7a', '#f2ece0'], ['#265c3e', '#f2ece0'], ['#ded6c4', '#7d2024'], ['#4e2664', '#f2dc8a']];
   const GOOD_COL = ['#8c7a62', '#6f5a3e', '#9c9586', '#7b3e35', '#425946', '#374c60', '#a88749', '#615043'];
+  // Printed packaging on a carton or tin: a label panel, two lines of type, a coloured flash, a lit top edge. Drawn
+  // over the plain goods from their position, so the layout's random sequence does not move.
+  const LABEL = ['#e9dfc3', '#d7b13f', '#c9452f', '#e6e3da', '#2f6b9a', '#3f8a53'];
+  const packet = (x, y, w, h, n) => {
+    const a = LABEL[n % LABEL.length], b = LABEL[(n * 5 + 2) % LABEL.length];
+    rect(x + w * .1, y + h * .24, w * .8, h * .46, a);
+    rect(x + w * .18, y + h * .52, w * .62, h * .09, '#2a2320');
+    rect(x + w * .18, y + h * .38, w * .4, h * .06, '#4a3f36');
+    rect(x, y + h * .8, w, h * .08, b);
+    shade(x, y + h * .95, w, h * .05, '#fff', .35);
+    shade(x + w * .9, y, w * .1, h, '#000', .35);
+    shade(x, y, w, h * .07, '#000', .4);
+  };
   const shop = (c, open, k) => {
     cell(c); plaster();
     const [bg, fg] = SIGN[k % SIGN.length];
@@ -264,13 +281,24 @@ export function buildAtlas({ low = false } = {}) {
         for (let g = 0; g < 12; g++) {
           const gw = 0.13 + R() * 0.06, gh = 0.10 + R() * 0.19;
           rect(0.26 + g * 0.225, sy + 0.04, gw, gh, GOOD_COL[(k * 5 + s * 7 + g * 3 + ((R() * 4) | 0)) % GOOD_COL.length]);
-          shade(0.26 + g * 0.225, sy + 0.04, gw * 0.35, gh, '#000', 0.28);
+          packet(0.26 + g * 0.225, sy + 0.04, gw, gh, k * 7 + s * 5 + g * 3);
+          if (gh < .2) {   // a second row stacked behind the short ones
+            rect(0.265 + g * 0.225, sy + 0.04 + gh, gw * .9, .085, GOOD_COL[(g * 3 + s + k) % GOOD_COL.length]);
+            shade(0.265 + g * 0.225, sy + 0.04 + gh, gw * .9, .085, '#000', .35);
+          }
+          shade(0.26 + g * 0.225, sy + 0.04, gw * 0.35, gh, '#000', 0.2);
         }
+        shade(0.22, sy + .3, W - .44, .12, '#000', .42);   // the shelf above throws its shadow
       }
       // display counter with worn glass showcase & steel jars
       rect(0.15, 0, W - 0.3, 0.72, '#4c3d30');
       rect(0.18, 0.42, W - 0.36, 0.22, '#2d3739'); shade(0.18, 0.42, W - 0.36, 0.04, '#8fa2a6', 0.22);
       rect(0.15, 0.68, W - 0.3, 0.06, '#7a6c59');
+      // sweets, soap and phone covers under the counter glass; laminate edges and years of hands below it
+      for (let j = 0; j < 17; j++) packet(.22 + j * .163, .435, .12, .15, j * 3 + k);
+      shade(0.18, 0.42, W - 0.36, 0.22, '#9fb4b8', 0.16);
+      for (const u of [.98, 1.62, 2.26]) shade(u, .02, .012, .4, '#000', .5);
+      shade(0.15, .2, W - 0.3, 0.2, '#a08a6a', 0.12);
       shade(0.15, 0, W - 0.3, 0.16, '#000', 0.45);
       for (let j = 0; j < 4; j++) rect(0.45 + j * 0.58, 0.74, 0.14, 0.18, j % 2 ? '#8f8b80' : '#7b5834');
       // galvanized side shutter tracks + rolled-up corrugated hood at top

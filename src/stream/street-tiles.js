@@ -28,24 +28,39 @@ export class StreetTiles {
     this.running = new Map(); this.queue = []; this.ready = [];
     this.serial = this.bytes = this.evictions = this.retryAt = 0;
     this.failed = 0;
+    // Failures in a row since the last download that worked: the whole queue then waits longer each time instead
+    // of asking a dead connection or a struggling server for every tile. `outage` is when that began (0: fine).
+    this.misses = this.outage = this.pausedUntil = this.lastArrival = 0;
+    addEventListener('online', () => {
+      this.misses = this.pausedUntil = this.retryAt = this.restartAt = 0;
+      for (const tile of this.tiles) tile.retryAt = 0;
+    });
     this.startWorker();
+  }
+  missed(error, status) {
+    const now = performance.now();
+    this.lastError = error; this.lastStatus = status; this.failed++;
+    this.outage ||= now;
+    this.pausedUntil = now + Math.min(10000, 500 * 2 ** this.misses++);
   }
   startWorker() {
     this.worker = new Worker(new URL('./street-worker.js', import.meta.url), { type: 'module' });
     this.worker.postMessage(this.workerInit);
     this.worker.onerror = event => {
-      this.lastError = event.message;
+      this.missed(event.message);
       for (const tile of this.running.values()) { tile.pending = false; tile.retryAt = performance.now() + 3000; }
-      this.running.clear(); this.failed++; this.worker.terminate(); this.worker = null;
+      this.running.clear(); this.worker.terminate(); this.worker = null;
       this.restartAt = performance.now() + 3000;
     };
     this.worker.onmessage = ({ data }) => {
       const tile = this.running.get(data.id);
       if (!tile) return;
+      if (data.arriving) { this.lastArrival = performance.now(); return; }
+      if (!data.error) this.misses = this.outage = this.pausedUntil = 0;
       this.running.delete(data.id); tile.pending = false; tile.cancelling = false;
       if (tile.wanted && !data.error) { tile.pending = true; this.ready.push({ tile, data }); }
       else if (tile.wanted && data.error) {
-        tile.retryAt = performance.now() + 3000; this.lastError = data.error; this.failed++;
+        tile.retryAt = performance.now() + 1500; this.missed(data.error, data.status);
       }
     };
   }
@@ -141,7 +156,9 @@ export class StreetTiles {
       const { tile, data } = next; tile.pending = false;
       if (tile.wanted) this.install(tile, data);
     }
-    while (this.running.size + this.ready.length < 2 && this.queue.length) {
+    // one request at a time feels out a connection that just failed
+    const paused = performance.now() < this.pausedUntil, limit = this.misses ? 1 : 2;
+    while (!paused && this.running.size + this.ready.length < limit && this.queue.length) {
       const t = this.queue.shift();
       if (t.pending || t.mesh || !t.wanted) continue;
       const id = ++this.serial; t.pending = true; t.cancelling = false; this.running.set(id, t);

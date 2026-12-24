@@ -1,0 +1,55 @@
+<!doctype html><meta charset="utf-8"><title>tree bake</title>
+<script type="importmap">{"imports":{"three":"/lib/three.module.min.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { BOTANY, barkMaterial } from '/src/realmap/botany.js';
+import { cardFoliageMaterial, plantCards, neemSpray } from '/src/realmap/trees.js';
+import { WU } from '/src/env/wet.js';
+const n = 5, kinds = ['neem', 'peepal', 'ashoka', 'eucalyptus', 'palm'];
+// Output the surface itself, not its shading: mode 0 = colour, mode 1 = model-space normal (bark at half length).
+const mode = { value: 0 };
+function flat(material, leaf) {
+  const before = material.onBeforeCompile;
+  material.onBeforeCompile = (sh, r) => {
+    before.call(material, sh, r); sh.uniforms.bakeMode = mode;
+    sh.vertexShader = 'varying vec3 vBake;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvBake = normal;');
+    sh.fragmentShader = 'varying vec3 vBake; uniform float bakeMode;\n' + sh.fragmentShader.replace('#include <colorspace_fragment>',
+      `gl_FragColor = bakeMode < .5 ? sRGBTransferOETF(vec4(diffuseColor.rgb, 1.)) : vec4(normalize(vBake) * ${leaf ? '.5' : '.25'} + .5, 1.);`);
+  };
+  material.customProgramCacheKey = () => 'bake' + leaf + material.id; material.alphaToCoverage = false; return material;
+}
+window.bake = async (cell) => {
+  await new Promise((done) => { const t = setInterval(() => { if (plantCards().image && neemSpray().image) { clearInterval(t); done(); } }, 50); });
+  WU.uWetWind.value.set(0, 0, 0); WU.uWetW.value = 0;
+  const r = new THREE.WebGLRenderer({ alpha: true, antialias: false, preserveDrawingBuffer: true });
+  r.setPixelRatio(1); r.setSize(n * cell, n * cell); r.setClearColor(0, 0); r.outputColorSpace = THREE.LinearSRGBColorSpace;
+  const bark = barkMaterial(true); await new Promise((done) => { const t = setInterval(() => { if (bark.map.image) { clearInterval(t); done(); } }, 50); });
+  const out = {};
+  for (const [k, name] of kinds.entries()) {
+    const { wood, leaves } = BOTANY[name].build(BOTANY[name].seed), scene = new THREE.Scene(), box = new THREE.Box3();
+    for (const g of [wood, leaves]) { g.computeBoundingBox(); box.union(g.boundingBox); }
+    const M = [[wood, flat(barkMaterial(true), false)], [leaves, flat(cardFoliageMaterial('bake' + name, { vertexColors: true, wind: 0, alphaTest: .45, neem: k === 0 }), true)]];
+    for (const [g, m] of M) { const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; scene.add(mesh); }
+    const center = box.getCenter(new THREE.Vector3()), views = [], p = new THREE.Vector3(); let reach = 0;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const u = 2 * i / (n - 1) - 1, w = 2 * j / (n - 1) - 1, x = (u + w) / 2, z = (u - w) / 2;
+      const ray = new THREE.Vector3(x, 1 - Math.abs(x) - Math.abs(z), z).normalize();
+      const right = ray.y > .999 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0).cross(ray).normalize(), up = ray.clone().cross(right);
+      for (const g of [wood, leaves]) { const a = g.attributes.position; for (let q = 0; q < a.count; q++) { p.fromBufferAttribute(a, q).sub(center); reach = Math.max(reach, Math.abs(p.dot(right)), Math.abs(p.dot(up))); } }
+      views.push({ i, j, ray });
+    }
+    const side = reach * 2 * 1.02, cam = new THREE.OrthographicCamera(-side / 2, side / 2, side / 2, -side / 2, .01, side * 4), shots = [];
+    r.setScissorTest(true);
+    for (mode.value = 0; mode.value < 2; mode.value++) {
+      for (const { i, j, ray } of views) {
+        cam.position.copy(center).addScaledVector(ray, side * 2); cam.up.set(0, 1, 0); if (ray.y > .999) cam.up.set(0, 0, -1); cam.lookAt(center);
+        r.setViewport(i * cell, j * cell, cell, cell); r.setScissor(i * cell, j * cell, cell, cell); r.render(scene, cam);
+      }
+      shots.push(r.domElement.toDataURL('image/png').split(',')[1]);
+    }
+    out[name] = { center: center.toArray(), side, shots, tris: (wood.index.count + leaves.index.count) / 3 };
+  }
+  r.dispose(); return out;
+};
+window.ready = true;
+</script>

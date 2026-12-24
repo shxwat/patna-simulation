@@ -1,4 +1,5 @@
-// Render the loading loop with the real scene. Requires ffmpeg with libx264.
+// Render the title still, the loading loop and the link preview with the real scene. Requires ffmpeg with libx264.
+// --stills leaves the loop alone.
 import { launch, openPage } from './headless.mjs';
 import { spawn, execFileSync } from 'node:child_process';
 import { once } from 'node:events';
@@ -13,7 +14,7 @@ try {
   await page.waitForFunction(() => window.__step, null, { timeout: 180000 });
   await page.evaluate(() => {
     for (let i = 0; i < 50; i++) __step(1 / 60, [], true);
-    window.shot = (t, poster) => {
+    window.shot = (t, poster, left = 295) => {
       const g = __game,
         c = g.car,
         cam = g.camera;
@@ -23,7 +24,7 @@ try {
       cam.position.set(c.x + Math.sin(a) * d, c.y + 1 + 0.4 * phase, c.z + Math.cos(a) * d);
       cam.lookAt(c.x, c.y + 1.54, c.z);
       cam.fov = 35;
-      cam.setViewOffset(1600, 900, -295, 0, 1600, 900);
+      cam.setViewOffset(1600, 900, -left, 0, 1600, 900);
       cam.updateProjectionMatrix();
       cam.updateMatrixWorld();
       g.draw();
@@ -34,6 +35,17 @@ try {
     for (let i = 0; i < 5; i++) window.shot(0, true);
   });
   fs.writeFileSync(out + 'kurji.webp', Buffer.from(await page.evaluate(() => window.shot(0, true)), 'base64'));
+  // The link preview (og-image.jpg): the car nearer the middle, cut to 1200 x 630.
+  execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-i', '-', '-vf', 'crop=1600:840:0:50,scale=1200:630', '-q:v', '3', 'og-image.jpg'], {
+    input: Buffer.from(await page.evaluate(() => window.shot(0.35, false, 130)), 'base64'),
+  });
+  if (process.argv.includes('--stills')) process.exitCode = errors.length ? 1 : 0;
+  else await loop(page, errors);
+} finally {
+  await browser.close();
+}
+
+async function loop(page, errors) {
   const enc = spawn(
     'ffmpeg',
     [
@@ -95,6 +107,4 @@ try {
     '4',
     out + 'kurji-mobile.mp4',
   ]);
-} finally {
-  await browser.close();
 }

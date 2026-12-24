@@ -45,7 +45,7 @@ const started = Date.now();
 try {
   const { page, errors } = await openPage(
     context,
-    '?debug&live=0&q=balanced&loc=marine-drive&mode=custom&hour=14' +
+    '?storymode&debug&live=0&q=balanced&loc=marine-drive&mode=custom&hour=14' +
       (check
         ? '&simSeed=77&traffic=48&weather=clear'
         : process.argv.includes('--seeded')

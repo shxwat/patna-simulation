@@ -7,7 +7,7 @@ import { shellDoorProfile } from './shell-doors.js';
 const TABLE = {
   // matches FORTUNER_CABIN.doorOpening in car-interior.js (x .80 at the frame, sill .50, z .74 .. -.15)
   Fortuner:   { body: .86, sill: .50, rear: -.15, front: .74 },
-  ScorpioS11: { body: .98, sill: .60 },
+  ScorpioS11: { body: .98, sill: .56 },
   Thar:       { body: .90, sill: .62 },
   Roxx:       { body: .93, sill: .62 },
 };

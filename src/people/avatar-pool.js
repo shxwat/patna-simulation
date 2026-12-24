@@ -106,6 +106,9 @@ export class AvatarPool {
       lod.m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       lod.frustum.setFromProjectionMatrix(lod.m);
     }
+    // A long lens (a phone picture, a film shot) brings people closer: their detail goes by size on screen.
+    const zoom = camera ? THREE.MathUtils.clamp(camera.projectionMatrix.elements[5] / 1.96, 1, 3) : 1;
+    rIn *= Math.min(zoom, 2);
     const t0 = performance.now(),
       budget = this.budgetMs ?? 4;
 
@@ -132,7 +135,10 @@ export class AvatarPool {
           cIdx++;
         } else if (d2 < (rIn + (p.av ? 5 : 0)) ** 2 && visible(p)) {
           const e = candPool[cIdx] || (candPool[cIdx] = { score: 0, p: null });
-          e.score = Math.sqrt(d2) - (p.av ? 4 : 0);
+          // In a crowd there are not enough rigs for everybody around. Those behind the lens only lend their shadow,
+          // so they come after the faces nine metres further off that can be seen.
+          const inView = !camera || lod.frustum.intersectsSphere(lod.sphere.set(lod.s.set(p.x, p.y + 0.9, p.z), 1.6));
+          e.score = Math.sqrt(d2) - (p.av ? 4 : 0) + (inView ? 0 : 9);
           e.p = p;
           candidates.push(e);
           cIdx++;
@@ -143,6 +149,8 @@ export class AvatarPool {
       limit = Math.min(candidates.length, this.limit || this.capacity);
     selected.clear();
     for (let i = 0; i < limit; i++) selected.add(candidates[i].p);
+    // The reused rows must not keep a person alive: one from an unloaded district holds that whole district.
+    for (const e of candidates) e.p = null;
     // far tier: everyone past farPose (back to a full avatar inside farPose - 3 m) who is just standing,
     // sitting or walking about, once their template's poses are baked
     const far = this.far,
@@ -158,13 +166,15 @@ export class AvatarPool {
           p.fall ||
           p.body ||
           p.doPunch ||
+          p.gesture?.kind ||
+          p.act === 'film' ||
           p.mode === 'fight' ||
           p.umbO > 0.02 ||
           p.coverO > 0.02 ||
           (p.av && (p.av.pt || p.av.fw > 0.01))
         )
           continue;
-        const r = p.vat ? this.farPose - 3 : this.farPose;
+        const r = (p.vat ? this.farPose - 3 : this.farPose) * zoom;
         if ((p.x - fx) ** 2 + (p.z - fz) ** 2 > r * r && far.add(p, dt)) farSet.add(p);
       }
       for (const p of this.farPeople) if (!farSet.has(p)) p.vat = false;
@@ -213,6 +223,8 @@ export class AvatarPool {
         a.pt = 0;
         a.strike = null;
         a.hy = 0;
+        a.hands = null;
+        a.heldW = 0;
         a.cur = null;
         a.fw = 0;
         for (const f of a.feet) {
@@ -310,7 +322,7 @@ export class AvatarPool {
         p.gait,
         (p.head || 0) + (p.balance?.turn || 0) * 0.55,
         {
-          gesture: p.mode === 'stand' && !f && !down ? p.attention?.gesture : null,
+          gesture: f || down ? null : p.gesture?.kind ? p.gesture : p.mode === 'stand' ? p.attention?.gesture : null,
           phase: p.phase ?? p.ph,
           groundAt: levelAware ? this._boundGround : groundAt,
           lockFeet: d2 < 22 ** 2 && !down,
@@ -325,7 +337,7 @@ export class AvatarPool {
           balance: !down && !f && p.mode !== 'sit' && p.mode !== 'fight' ? p.balance : null,
           standing:
             p.mode === 'stand' &&
-            /^(idle|idle2|talk|talkI|phoneI|phone|fold|agree|yes|no|headShake)$/.test(p.act || 'idle'),
+            /^(idle|idle2|talk|talkI|phoneI|phone|fold|agree|yes|no|headShake|film|eat)$/.test(p.act || 'idle'),
           alignFeet: Boolean(a.tpl.pedestrian) && d2 < 12 ** 2,
           reaction:
             f > 0 && d2 < 22 ** 2

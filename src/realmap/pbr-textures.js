@@ -43,11 +43,11 @@ export function getHoardingAtlas() {
   const BOARDS = [
     { bg: '#c4161c', accent: '#ffd52b', fg: '#ffffff', hi: 'मगध ज्वेलर्स · बोरिंग रोड', en: 'MAGADH JEWELLERS  •  GOLD & DIAMOND', sub: 'BIS 916 HALLMARK  |  PATNA' },
     { bg: '#0c3b82', accent: '#ff9d1c', fg: '#ffffff', hi: 'पाटलिपुत्र क्लासेस · IIT / NEET', en: 'PATLIPUTRA ACADEMY  •  ADMISSIONS OPEN', sub: 'KANKARBAGH  •  FRASER ROAD  •  BORING ROAD' },
-    { bg: '#f7f4eb', accent: '#126b36', fg: '#14202b', hi: 'बिहार पर्यटन · अपना बिहार', en: 'BIHAR TOURISM  •  BLISSFUL BIHAR', sub: 'PATNA SAHIB  •  BODH GAYA  •  RAJGIR  •  NALANDA' },
+    { bg: '#f7f4eb', accent: '#126b36', fg: '#14202b', hi: 'वैशाली यात्रा · बस व टैक्सी', en: 'VAISHALI YATRA  •  BUS & TAXI BOOKING', sub: 'PATNA SAHIB  •  BODH GAYA  •  RAJGIR  •  NALANDA' },
     { bg: '#f2c21a', accent: '#1b1d22', fg: '#151515', hi: 'गंगा डेयरी · शुद्ध दूध व पनीर', en: 'GANGA FRESH DAIRY  •  PURE MILK & SWEETS', sub: 'PATNA JUNCTION  •  MAURYA LOK' },
     { bg: '#181e2c', accent: '#29b6f6', fg: '#ffffff', hi: 'पटना इलेक्ट्रॉनिक्स मार्ट', en: 'PATNA ELECTRONICS  •  AC · TV · SMARTPHONES', sub: '0% EMI  •  STATION ROAD  •  DAKBUNGLOW' },
     { bg: '#7a1236', accent: '#f7c95c', fg: '#fff8ec', hi: 'मिथिला सिल्क एम्पोरियम', en: 'MITHILA SILK & SAREE EMPORIUM', sub: 'WEDDING COLLECTION  •  BHAGALPURI TASAR' },
-    { bg: '#0f5c43', accent: '#ffe169', fg: '#ffffff', hi: 'महावीर आरोग्य संस्थान', en: 'MAHAVIR DIAGNOSTIC & HEALTHCARE', sub: '24x7 EMERGENCY  •  CT / MRI  •  PATNA' },
+    { bg: '#0f5c43', accent: '#ffe169', fg: '#ffffff', hi: 'गंगोत्री जाँच घर', en: 'GANGOTRI DIAGNOSTIC & X-RAY', sub: '24x7 EMERGENCY  •  CT / MRI  •  PATNA' },
     { bg: '#e65814', accent: '#ffffff', fg: '#ffffff', hi: 'राजधानी चाय · हर सुबह ताज़गी', en: 'RAJDHANI CHAI  •  ASSAM GOLD LEAF', sub: 'BIHAR KA APNA SWAD' },
   ];
   const deva = '"Kohinoor Devanagari", "Noto Sans Devanagari", Arial, sans-serif';

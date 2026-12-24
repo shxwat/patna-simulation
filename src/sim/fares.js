@@ -1,5 +1,6 @@
 import { door } from './interactions.js';
-import { distance, enter, level } from './minds.js';
+import { distance, enter, level, onDuty } from './minds.js';
+import { person } from '../people/person.js';
 
 // One extra seat per participating auto. Seat instance capacity is reserved
 // once at startup. Never keep a streamed sidewalk or avatar alive on a ride.
@@ -25,7 +26,7 @@ export class Fares {
       (!station && p.zone !== 'sidewalk') ||
       !p.citizen ||
       p.mode !== 'stand' ||
-      p.role ||
+      onDuty(p) ||
       p.shelter ||
       p.inShelter ||
       p.attention ||
@@ -198,7 +199,7 @@ export class Fares {
           const step = door(v, 1, -0.4);
           if (!dispatch.police.canReach(step, { x: node.x, y: q.y, z: node.z }) || distance(step, node) > 3)
             continue;
-          const p = {
+          const p = person({
             citizen: job.key,
             mind: job.mind,
             tpl: job.seat.who,
@@ -218,7 +219,7 @@ export class Fares {
             timer: 1,
             v: 1.2,
             boarding: true,
-          };
+          });
           crowd.initPerson(p);
           p.mind.fare = t + 90;
           p.mind.hold = t + 1;

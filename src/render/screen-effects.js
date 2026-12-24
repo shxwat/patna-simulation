@@ -148,12 +148,20 @@ export function screenEffects(renderer, compact, force, options = {}) {
             if (m.z - viewDepth(texture2D(depth, mc.xy / mc.w * .5 + .5).r) < 0.) b = m; else a = m;
           }
           clip = projection * vec4(b, 1.); uv = clip.xy / clip.w * .5 + .5;
+          // The ray slipped behind something in front of it (a pole, a bumper) and never touched it. Taking its
+          // colour would leave loose scraps of car lying on the road.
+          if (abs(b.z - viewDepth(texture2D(depth, uv).r)) > .12 + stepSize * .22) { prior = offset; continue; }
           vec2 border = smoothstep(vec2(.004), vec2(.10), min(uv, 1. - uv));
           amount = border.x * border.y * (1. - float(i) / 26.);
-          // wet asphalt smears what it mirrors along the line of sight
-          vec2 smear = vec2(0., pixel.y * (2. + float(i) * .9)) * (1. - sharp * .75);
-          return (texture2D(source, uv).rgb * 2. + texture2D(source, uv + smear).rgb + texture2D(source, uv - smear).rgb
-            + texture2D(source, uv + smear * 2.2).rgb * .5 + texture2D(source, uv - smear * 2.2).rgb * .5) / 5.;
+          // Wet asphalt is no mirror: it draws a lamp out into a long soft streak towards the eye. Only standing water is sharp.
+          float span = mix(.034 + float(i) * .0012, pixel.y * 1.5, smoothstep(0., .6, sharp));
+          vec3 sum = texture2D(source, uv).rgb; float total = 1.;
+          for (int k = 1; k <= 5; k++) {
+            float o = float(k) / 5., w = 1. - o * o * .85;
+            sum += (texture2D(source, vec2(uv.x, min(.998, uv.y + span * o))).rgb + texture2D(source, vec2(uv.x, max(.002, uv.y - span * o))).rgb) * w;
+            total += w * 2.;
+          }
+          return sum / total;
         }
         prior = offset;
       }
@@ -196,7 +204,7 @@ export function screenEffects(renderer, compact, force, options = {}) {
               vec3 glossy = reflectionRay(p, tilted, .2 + .6 * noise(world.xz * 1.7), pud, confidence);
               float f = pow(1. - max(0., dot(n, normalize(-p))), 3.);
               float film = mix(.55 + .45 * noise(world.xz * .23), 1., pud);
-              float strength = mix(.05 + .62 * f, .3 + .62 * f, pud);
+              float strength = mix(.02 + .25 * f, .2 + .52 * f, pud);
               color = mix(color, glossy, gate * confidence * strength * film);
             }
           }
@@ -374,6 +382,7 @@ export function screenEffects(renderer, compact, force, options = {}) {
     const targetAO = (force || !budget) && aoMode ? 1.02 : 0;
     const strength = options.balanced && !force && aoMode
       ? THREE.MathUtils.clamp(targetAO, uniforms.aoStrength.value - .085, uniforms.aoStrength.value + .085) : targetAO;
+    scene.userData.ao = Math.min(1, strength);   // far tree cards take the same occlusion as near crowns
     const ao = strength > .001 ? ensureAO(camera, w, h) : null;
     if (ao) {
       ao.render(renderer, null, target);

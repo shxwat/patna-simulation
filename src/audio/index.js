@@ -306,7 +306,7 @@ export class Sound {
 
   play(event, point, strength = 1, recording = null) {
     if (!this.on || this.paused || this.ctx?.state !== 'running') return;
-    if ((this.shots.size >= 24 && event !== 'horn') || (point && this.ears && this.ears.distanceTo(point) > 45)) return;
+    if ((this.shots.size >= 24 && event !== 'horn') || (point && this.ears && this.ears.distanceTo(point) > (event === 'blast' ? 320 : 45))) return;
     const c = this.ctx, now = c.currentTime;
     const counter = this.stats.events[event] || 0;
     this.stats.events[event] = counter + 1;
@@ -314,7 +314,7 @@ export class Sound {
     let buffer = recording || this.generated.get(key);
     if (!buffer) { buffer = foley(event, c, variant); this.generated.set(key, buffer); }
     const source = c.createBufferSource(), gain = c.createGain();
-    const spatial = point ? positional(this.listener, this.outside, event === 'crash' ? 6 : 2.8, 55) : null;
+    const spatial = point ? positional(this.listener, this.outside, event === 'blast' ? 26 : event === 'crash' ? 6 : 2.8, event === 'blast' ? 340 : 55) : null;
     source.buffer = buffer;
     source.playbackRate.value = .97 + Math.random() * .065;
     const level = strength * (recording ? .64 : 1);

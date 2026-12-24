@@ -65,7 +65,7 @@ try {
       page.on('console',m=>{if (/skipped incomplete|bundled base cast|Audio recording unavailable/.test(m.text()) || (!fallback && m.text().includes("pack unavailable"))) errors.push(m.text());});
       await page.addInitScript(()=>{let n=77;Math.random=()=>((n=(Math.imul(n,1664525)+1013904223)>>>0)/4294967296);});
       if (normal) await seedCompletedIntro(page);
-      await page.goto('http://127.0.0.1:'+server.address().port+'/'+(normal ? '' : story ? '?debug&live=0&q=balanced&simSeed=77&traffic=48' : capture ? query + '&capture&intro=0' : query));
+      await page.goto('http://127.0.0.1:'+server.address().port+'/'+(normal ? '' : story ? '?storymode&debug&live=0&q=balanced&simSeed=77&traffic=48' : capture ? query + '&capture&intro=0' : query));
       if (story) {
         await page.locator('#playStory').click({timeout:120000});
         for (const id of ['train','notification','smile','flashback']) {

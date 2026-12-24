@@ -10,12 +10,14 @@ import { vehicleCaster } from '../../vehicles/vehicle-shadows.js';
 import { rng, merge } from '../../core/geo.js';
 import * as TX from '../../core/tex.js';
 import { Crowd } from '../../people/crowd.js';
+import { Luggage } from '../../people/luggage.js';
 import { noLife } from '../marine-drive/world.js';
 import { stationKiosks } from './kiosks.js';
 import { installThelas } from '../../world/patna-props.js';
 import { ensureSceneryRows } from '../../realmap/promenade.js';
 import { pointIn, centroid } from '../../realmap/houses.js';
 import { forecourtAt, FC_AXIS, FC_FRONT, AUTO_BAY_U, templeAutoBays } from './forecourt.js';
+import { person } from '../../people/person.js';
 
 const MEN = [0, 1, 3, 5, 6], WOMEN = [2, 4];
 
@@ -241,7 +243,17 @@ export function stationCrowdLayout(W, quality, ctx, stalls = [], R = rng(9119)) 
     a.area = Math.abs(a.pts.reduce((s, p, i) => { const q = a.pts[(i + 1) % a.pts.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2;
   }
   const inArea = (a, x, z) => pointIn(a.pts, x, z);
-  const randIn = (a) => { for (let k = 0; k < 30; k++) { const x = rr(a.bb[0], a.bb[2]), z = rr(a.bb[1], a.bb[3]); if (inArea(a, x, z)) return [x, z]; } return a.c; };
+  // On a platform people wait clear of the coping and of the boundary wall behind it.
+  const edgeGap = (a, x, z) => {
+    let d = 1e9;
+    for (let i = 0, j = a.pts.length - 1; i < a.pts.length; j = i++) {
+      const [ax, az] = a.pts[j], ex = a.pts[i][0] - ax, ez = a.pts[i][1] - az;
+      const t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1)));
+      d = Math.min(d, Math.hypot(x - ax - ex * t, z - az - ez * t));
+    }
+    return d;
+  };
+  const randIn = (a) => { for (let k = 0; k < 30; k++) { const x = rr(a.bb[0], a.bb[2]), z = rr(a.bb[1], a.bb[3]); if (inArea(a, x, z) && (a.kind !== 'plat' || edgeGap(a, x, z) > (k < 20 ? 1.7 : 1.1))) return [x, z]; } return a.c; };
   const entrance = () => front(rr(-37.2, -33.7), 10.4);
   // Arrivals, waiting families and porters use the strips beside the
   // crossing and the sheltered fronts, not the centre of the taxi loop.
@@ -258,23 +270,29 @@ export function stationCrowdLayout(W, quality, ctx, stalls = [], R = rng(9119)) 
     shelters: [], F: { near: () => ({ s: 0, i: 0 }) },
     roadYaw: () => Math.atan2(FC_AXIS[0], FC_AXIS[1]),
     attach(c) { this.crowd = c; },
-    active: new Set(), cool: 0, t: 0,
+    active: new Set(), cool: 0, t: 0, luggage: null,
     stream(crowd, focus, t) {
-      const dt = t - (this.t || t); this.t = t; this.cool -= Math.max(0, dt);
+      const dt = t - (this.t || t); this.t = t; this.cool -= Math.max(0, dt); this.crowd = crowd;
+      this.luggage?.update(crowd.street, focus, Math.max(0, dt));
       if (this.cool > 0) return; this.cool = 0.4;
       for (const a of areas) {
         const d = Math.hypot(Math.max(a.bb[0] - focus.x, 0, focus.x - a.bb[2]), Math.max(a.bb[1] - focus.z, 0, focus.z - a.bb[3]));
         if (d < 260 && !this.active.has(a)) { this.active.add(a); spawn(crowd, a); }
-        else if (d > 360 && this.active.has(a)) {
-          this.active.delete(a);
-          crowd.people = crowd.people.filter((p) => p.area !== a);
-          if (crowd.away) crowd.away = crowd.away.filter((p) => p.area !== a);
-          crowd.groups = crowd.groups.filter((g) => g.area !== a);
-          for (const stall of stalls) if (stall.crowdArea === a) stall.crowdArea = null;
-        }
+        else if (d > 360 && this.active.has(a)) this.drop(crowd, a);
       }
       if (!ctx.project) crowd.people = crowd.people.filter((p) => p.area || Math.hypot(p.x - focus.x, p.z - focus.z) < 420);
     },
+    drop(crowd, a) {
+      this.active.delete(a);
+      this.luggage?.drop(a);
+      crowd.people = crowd.people.filter((p) => p.area !== a);
+      if (crowd.away) crowd.away = crowd.away.filter((p) => p.area !== a);
+      crowd.groups = crowd.groups.filter((g) => g.area !== a);
+      for (const stall of stalls) if (stall.crowdArea === a) stall.crowdArea = null;
+    },
+    // The station itself is being unloaded, perhaps in the same frame that took the player elsewhere: nobody and no
+    // conversation may stay behind and hold on to it.
+    leave() { for (const a of [...this.active]) this.drop(this.crowd, a); },
     areaOf(p) { const q = p.zone === 'follow' && p.lead ? p.lead : p; return q; },
     clamp(p) {
       if (p.mode === 'sit' || p.zone === 'road' || p.zone === 'keeper' || p.zone === 'stall' || !p.area) return;
@@ -284,8 +302,10 @@ export function stationCrowdLayout(W, quality, ctx, stalls = [], R = rng(9119)) 
     },
     toRail() {},
     standY(p) { return standAt(p.x, p.z, p.y); },
-    decide(p, { go, stand }) {
+    decide(p, { go, stand, sitBack }) {
       const a = p.area; if (!a) return false;
+      // ran and left the case behind: go back for it, unless there is no way to it
+      if (p.case?.down && p.case.tries++ < 4) { go([{ x: p.case.x, z: p.case.z }], rr(1.3, 1.7)); return true; }
       switch (p.zone) {
         case 'pass': {
           const r = R();
@@ -303,6 +323,16 @@ export function stationCrowdLayout(W, quality, ctx, stalls = [], R = rng(9119)) 
           go([{ x, z }], rr(1.3, 1.7)); return true;
         }
         case 'wait': {
+          const s = p.spot;   // their bags are here, or their people
+          if (s) {
+            if (Math.hypot(s.x - p.x, s.z - p.z) > 0.6) { go([{ x: s.x, z: s.z }]); return true; }
+            p.look = s.look;
+            if (p.floor) { p.y = standAt(p.x, p.z, p.y) - 0.04; p.act = 'sitG'; sitBack(); return true; }
+            if (p.G) { stand(1e9, 1e9, s.look); return true; }
+            stand(10, 50, s.look);
+            if (!p.phone && R() < 0.2) p.act = 'crouch';
+            return true;
+          }
           if (R() < 0.8) { stand(10, 50, p.look ?? p.yaw); return true; }
           const [x, z] = randIn(a); go([{ x, z }]); return true;
         }
@@ -328,11 +358,43 @@ export function stationCrowdLayout(W, quality, ctx, stalls = [], R = rng(9119)) 
       : a.kind === 'plat' ? (quality.low ? 13 : 25) : (quality.low ? 24 : 45);
     const budget = () => list.length < areaLimit && crowd.people.length + list.length < layout.capacity - 8;
     const add = (zone, x, z, o = {}) => {
-      const p = { districtLayout: layout, zone, x, z, y: standAt(x, z, (ctx.baseY || 0)+2), yaw: o.yaw ?? rr(-Math.PI, Math.PI), mode: 'stand', spd: 0, v: rr(1.1, 1.5), timer: rr(0, 6), path: [], hp: 3, area: a, ar: a.kind, tpl: R() < 0.28 ? WOMEN[(R() * 2) | 0] : MEN[(R() * MEN.length) | 0], lx: x, lz: z, keep: rr(0, 0.22), ...o };   // keep: a station is busy at every hour (crowd.js envTick)
+      const p = person({ districtLayout: layout, zone, x, z, y: standAt(x, z, (ctx.baseY || 0)+2), yaw: o.yaw ?? rr(-Math.PI, Math.PI), mode: 'stand', spd: 0, v: rr(1.1, 1.5), timer: rr(0, 6), path: [], hp: 3, area: a, ar: a.kind, tpl: R() < 0.28 ? WOMEN[(R() * 2) | 0] : MEN[(R() * MEN.length) | 0], lx: x, lz: z, keep: rr(0, 0.22), ...o });   // keep: a station is busy at every hour (crowd.js envTick)
       if (W.pedestrianRoadAt?.(x, z, p.y)) return;
       if (a.kind === 'fore' && zone !== 'keeper' && list.some(q => (x-q.x)**2+(z-q.z)**2 < .55**2)) return;
       p.citizen='junction:'+areas.indexOf(a)+':'+zone+':'+list.length;
       list.push(p); return p;
+    };
+    const things = (layout.luggage ||= new Luggage(crowd.pool.scene, R));
+    const put = (p, kind, ahead, side, yaw = p.look + rr(-0.5, 0.5)) => {
+      const x = p.x + Math.sin(p.look) * ahead + Math.cos(p.look) * side, z = p.z + Math.cos(p.look) * ahead - Math.sin(p.look) * side;
+      return W.pedestrianRoadAt?.(x, z, p.y) ? null : things.add(kind, x, standAt(x, z, p.y), z, yaw, p);
+    };
+    const some = () => { const k = R(); return k < 0.42 ? 'trolley' : k < 0.76 ? 'airbag' : 'sack'; };
+    const wheel = (p) => { p.look ??= p.yaw; p.case = put(p, 'trolley', -0.6, 0.24, p.yaw); if (p.case) p.case.wheeled = true; };
+    const sitDown = (p) => { p.floor = true; p.mode = 'sit'; p.act = 'sitG'; p.timer = 1e9; p.y -= 0.04; };
+    // somebody on their own: standing by a bag, on the ground with their back to it, or just waiting
+    const waiting = (x, z, look) => {
+      const p = add('wait', x, z, { look, yaw: look }); if (!p) return;
+      const k = R();
+      if (k < 0.24) sitDown(p); else if (k > 0.72) return;
+      p.spot = { x, z, look };
+      if (k < 0.12) put(p, some(), -0.42, 0.1); else put(p, some(), 0.05, R() < 0.5 ? 0.46 : -0.46);
+      if (k > 0.6) put(p, some(), -0.35, 0.3);
+    };
+    // a family or friends together with their things: in a ring talking, or settled on a sheet for a long wait
+    const family = (x, z, m) => {
+      const a0 = rr(0, 6.28), sit = R() < 0.36, G = { x, z, mem: [], spk: 0, t: rr(1, 5), sit, keep: rr(0, 0.22), area: a };
+      for (let j = 0; j < m && budget(); j++) {
+        const ang = a0 + j / m * 6.28, rad = (sit ? 0.62 : 0.55) + m * 0.06, qx = x + Math.cos(ang) * rad, qz = z + Math.sin(ang) * rad;
+        const look = Math.atan2(x - qx, z - qz), p = add('wait', qx, qz, { look, yaw: look, keep: G.keep, timer: 1e9 });
+        if (!p) continue;
+        p.G = G; p.spot = { x: qx, z: qz, look }; G.mem.push(p);
+        if (sit) sitDown(p);
+        if (j < 2) put(p, some(), sit ? -0.55 : -0.32, sit ? 0.15 : 0.4);
+      }
+      if (!G.mem.length) return;
+      if (sit) things.add('sheet', x, standAt(x, z, G.mem[0].y + 0.04), z, rr(0, 3), G.mem[0]);
+      groups.push(G);
     };
     const n = Math.round(a.area * a.density * (quality.low ? 0.5 : 1));
     for (let k = 0; k < n && budget(); k++) {
@@ -340,20 +402,14 @@ export function stationCrowdLayout(W, quality, ctx, stalls = [], R = rng(9119)) 
       const [x, z] = a.kind === 'fore' ? concourse() : randIn(a), r = R();
       if (a.kind === 'fore') {
         if (r < 0.13) add('coolie', x, z, { tpl: coolie, v: rr(1.25, 1.6) });
-        else if (r < 0.55) add('pass', x, z, { mode: R() < 0.6 ? 'walk' : 'stand' });
-        else if (r < 0.75) add('wait', x, z, { look: stationYaw + rr(-2, 2) });
-        else {   // a family or friends standing together with their bags, facing each other
-          const m = 2 + ((R() * 3) | 0), a0 = rr(0, 6.28), G = { keep: rr(0, 0.22) };
-          for (let j = 0; j < m && budget(); j++) {
-            const ang = a0 + j / m * 6.28, rad = 0.55 + m * 0.06, qx = x + Math.cos(ang) * rad, qz = z + Math.sin(ang) * rad;
-            add('wait', qx, qz, { look: Math.atan2(x - qx, z - qz), yaw: Math.atan2(x - qx, z - qz), keep: G.keep, timer: rr(20, 80) });
-          }
-        }
+        else if (r < 0.55) { const p = add('pass', x, z, { mode: R() < 0.6 ? 'walk' : 'stand' }); if (p && R() < 0.34) wheel(p); }
+        else if (r < 0.75) waiting(x, z, stationYaw + rr(-2, 2));
+        else family(x, z, 2 + ((R() * 3) | 0));
       } else if (a.kind === 'plat') {
         if (r < 0.1) add('coolie', x, z, { tpl: coolie, zone: 'wait', look: rr(-3, 3) });
-        else if (r < 0.3) add('wait', x, z, { mode: 'sit', act: 'sitG', timer: 1e9, y: standAt(x, z, (ctx.baseY || 0)+2) - 0.46 + 0.42 });
-        else if (r < 0.75) add('wait', x, z, { look: rr(-3, 3) });
-        else add('pass', x, z, { mode: 'walk' });
+        else if (r < 0.2) family(x, z, 2 + ((R() * 2) | 0));
+        else if (r < 0.75) waiting(x, z, rr(-3, 3));
+        else { const p = add('pass', x, z, { mode: 'walk' }); if (p && R() < 0.4) wheel(p); }
       } else add('devotee', x, z, { look: Math.atan2(temple[0]-x, temple[1]-z) });
     }
     // vendors at the thelas in this area, and a customer or two

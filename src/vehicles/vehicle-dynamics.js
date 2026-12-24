@@ -10,6 +10,8 @@
 // s = (cos yaw, -sin yaw), and a positive yaw rate r turns f towards s (that is the direction a positive
 // steer turns the car, matching the v1 model in player.js).
 
+import { specFor, pull, resistance } from './vehicle-specs.js';
+
 const G = 9.81;
 const options = new URLSearchParams(globalThis.location?.search);
 export const PHYSICS_V2 = options.get('physics') !== 'v1';
@@ -54,7 +56,7 @@ export const DYN_VARIANT = {
   // Battery pack under the seat: about 0.60 m with a driver (estimate).
   Erick: { mass: 380, h: .60, mu: .86, kRoll: .61, kPitch: .42 },
 };
-export const dynamicsFor = (type, variant) => ({ ...(DYN_TYPE[type] || DYN_TYPE.sedan), ...(type === 'bike' ? { mass: 220 } : DYN_VARIANT[variant]) });
+export const dynamicsFor = (type, variant) => ({ ...(DYN_TYPE[type] || DYN_TYPE.sedan), ...DYN_VARIANT[variant], mass: specFor(type, variant).mass });
 
 // Tyre side-force curves (Pacejka-shaped, normalised to 1 at the peak): the force rises with slip angle,
 // peaks near 7-8 deg and falls away when sliding. The fronts fall off further (an overdriven front
@@ -163,10 +165,10 @@ export const sideslip = (u, w) => Math.atan2(w, Math.max(Math.abs(u), 1));
 // 80 km/h, and the tyres, not a fixed rate, decide when they lock (ABS holds them just under).
 export function driverControls(P, m, s) {
   const { forward } = s;
-  let drive = 0, brake = 0, resist = (s.driven ? .68 : 2.8) + forward * forward * .0022;
+  let drive = 0, brake = 0, resist = s.driven ? resistance(s.spec, forward, s.offRoad) : 2.8 + forward * forward * .0022;
   if (!s.hand && ((s.brake && !s.reversing) || (s.throttle && forward < -.18))) brake = m * Math.min(P.brake * .62, s.offRoad ? 6 : 8.4) * Math.max(s.brake, s.throttle) * s.aquaK;
-  else if (s.reversing) { drive = forward > -6.2 ? -m * P.accel * .32 : 0; resist = 0; }
-  else if (!s.hand) drive = m * s.pedal * P.accel * .69 * Math.min(1, Math.max(0, 1 - Math.max(0, forward) / s.vmax));
+  else if (s.reversing) { drive = forward > -6.2 ? -m * Math.min(2.4, s.spec.launch * .6) : 0; resist = 0; }
+  else if (!s.hand) drive = m * s.pedal * pull(s.spec, forward, s.tune);
   // full lock shrinks with speed, less than v1 did: past the front tyres' grip the car pushes wide
   const maxTurn = P.steer / (1 + (Math.abs(forward) / 17) ** 1.5);
   // counter-steer help: past a few degrees of slide the front wheels turn towards where the car is going

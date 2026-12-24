@@ -1,6 +1,10 @@
 import * as C from '../core/config.js';
+import { Dial } from './gauges.js';
 
 const $ = (id) => document.getElementById(id);
+// "F  Get out · S/Space  Flare" and "K · Repair": what a key does, the key first
+const KEY = '(?:[A-Z\\d]|Space|Tab|Esc|Enter)', KEYS = `(${KEY}(?: ?/ ?${KEY})*)`;
+const KEYED = new RegExp(`(^| · )${KEYS} · (?=\\S)`, 'g'), ACTION = new RegExp(`^${KEYS}\\s{2,}(.+)$`);
 
 export function drawPatrolMarkers(g, units, time) {
   const flash = Math.floor(time * 3) % 2;
@@ -25,7 +29,8 @@ export class HUD {
     this.mapSize = this.map.width;
     const density = Math.min(2, window.devicePixelRatio || 1);
     this.map.width = this.map.height = Math.round(this.mapSize * density); this.mg.scale(density, density);
-    this.zoneEl = $('zone'); this.zoneSub = $('zoneSub'); this.speedEl = $('spd'); this.unitEl = $('spdBar'); this.speedoEl = $('speedo');
+    this.zoneEl = $('zone'); this.zoneSub = $('zoneSub'); this.speedEl = $('spd'); this.speedoEl = $('speedo');
+    this.dial = new Dial(this.speedoEl);
     this.clockEl = $('clock'); this.promptEl = $('prompt'); this.toastEl = $('toast'); this.modeEl = $('vehName');
     this.wantedEl = $('wanted'); this.wantedState = $('wantedState'); this.wantedStars = [...$('wantedStars').children];
     this.wantedProgress = $('wantedProgress');
@@ -50,7 +55,11 @@ export class HUD {
     this.zoneT -= dt;
     this.fade(this.zoneEl.parentElement, this.zoneT > 0 ? Math.min(1, this.zoneT) : 0);
   }
-  toast(msg, t = 2.2) { this.text(this.toastEl, msg); this.toastT = t; }
+  toast(msg, t = 2.2) {
+    // touch players open the map by tapping it and leave with the Get out button
+    if (document.body.classList.contains('touch')) msg = msg.replace('M →', 'Map →').replace('exit with F', 'tap Get out').replace('Press F to escape', 'Tap Get out');
+    this.text(this.toastEl, msg); this.toastT = t;
+  }
   tick(dt) { this.toastT -= dt; this.fade(this.toastEl, this.toastT > 0 ? Math.min(1, this.toastT * 2) : 0); }
   // The DOM is only touched when a shown value changes: these run every simulation tick.
   fade(el, opacity) {
@@ -60,20 +69,36 @@ export class HUD {
   text(el, value) { if (el._text !== value) { el._text = value; el.textContent = value; } }
   // The speedometer belongs to the car: on foot it is hidden.
   speedo(on) { if (this.speedoEl._on !== on) { this.speedoEl._on = on; this.speedoEl.style.display = on ? '' : 'none'; } }
-  speed(kmh, maxKmh, label) {
+  speed(kmh, label) {
     this.text(this.speedEl, Math.round(kmh));
-    const bar = Math.round(Math.min(100, kmh / maxKmh * 100));
-    if (this.unitEl._bar !== bar) { this.unitEl._bar = bar; this.unitEl.style.width = bar + '%'; }
     this.text(this.modeEl, label);
+  }
+  // `wait`: the least time between two drawings, in ms. The hands are eased by simulation time in between.
+  instruments(dt, car, engine, wait) {
+    if (car) this.dial.update(dt, car, engine, wait);
   }
   clock(label) {
     if (label === this.lastClock) return;
     this.lastClock = label; (this.clockTime || this.clockEl).textContent = label;
   }
+  // Every key named in the text is drawn as a key.
+  keyed(el, text) {
+    el.replaceChildren(...text.replace(KEYED, '$1$2  ').split(' · ').filter(Boolean).flatMap((part, i) => {
+      const [, keys, action] = part.match(ACTION) || [];
+      if (!keys) return [(i ? ' · ' : '') + part];
+      const caps = keys.split('/').map((key) => { const cap = document.createElement('kbd'); cap.textContent = key.trim(); return cap; });
+      caps[0].classList.toggle('next', i > 0);
+      return [...caps, '  ' + action];
+    }));
+  }
   prompt(text) {
     // touch players have an In · Out button, not an F key
     if (text && document.body.classList.contains('touch')) text = text.replace(/^F\s+(.)/, (_, c) => c.toUpperCase());
-    this.text(this.promptEl, text || ''); this.fade(this.promptEl, text ? 1 : 0);
+    if (this.promptEl._text !== (text || '')) {
+      this.promptEl._text = text || '';
+      this.keyed(this.promptEl, text || '');
+    }
+    this.fade(this.promptEl, text ? 1 : 0);
   }
 
   wanted(level, status, progress, reason = '', warning = '', detail = '') {

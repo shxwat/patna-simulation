@@ -16,6 +16,25 @@ const {smoothstep,clamp}=THREE.MathUtils;
 const STEP=1/120;
 export const FALL_SECONDS=1.05, RECOVERY_SECONDS=.92;
 
+// From the fallen pose to the animated one, always round the same side. The shortest way changes sides when the two
+// poses pass half a turn from each other, and the foot at the end of that leg would leap across.
+const flip=(r)=>r.set(-r.x,-r.y,-r.z,-r.w);
+function turnTo(segment,k) {
+  const to=segment.animated, from=segment.bone.quaternion, was=segment.turn;
+  if (was) {
+    if (from.dot(was.from)<0) flip(from);
+    if (to.dot(was.to)<0) flip(to);
+    was.from.copy(from); was.to.copy(to);
+  } else {
+    if (from.dot(to)<0) flip(to);
+    segment.turn={from:from.clone(),to:to.clone()};
+  }
+  const angle=Math.acos(clamp(from.dot(to),-1,1)), sin=Math.sin(angle);
+  if (sin<1e-4) { if (angle<1) from.copy(to); return; }
+  const u=Math.sin((1-k)*angle)/sin, w=Math.sin(k*angle)/sin;
+  from.set(from.x*u+to.x*w,from.y*u+to.y*w,from.z*u+to.z*w,from.w*u+to.w*w).normalize();
+}
+
 export class Ragdoll {
   constructor(walker,jobs,car,side,officer) {
     const {x,y,z,yaw,av,group}=walker;
@@ -185,9 +204,7 @@ export class Ragdoll {
       q.multiply(bind).premultiply(parent.invert());
       bone.quaternion.copy(q).normalize();
     }
-    if (blend<1) for (const {bone,animated} of this.segments) {
-      bone.quaternion.slerp(animated,1-blend);
-    }
+    if (blend<1) for (const segment of this.segments) turnTo(segment,1-blend);
     // Rotation interpolation can sweep a knee or foot through the road
     // between two valid poses. Project the blended skeleton onto the plane.
     let lift=0;

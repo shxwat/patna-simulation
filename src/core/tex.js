@@ -244,7 +244,7 @@ export function waterNormal() {
 }
 
 // Text board. Returns a texture.
-export function signTexture(lines, { w = 512, h = 128, bg = '#0b4f9c', fg = '#ffffff', border = '#ffffff', font = 'bold 56px "Helvetica Neue", Arial, sans-serif', sub = null, hwy = false } = {}) {
+export function signTexture(lines, { w = 512, h = 128, bg = '#0b4f9c', fg = '#ffffff', border = '#ffffff', font = 'bold 56px "Helvetica Neue", Arial, sans-serif', sub = null, hwy = false, inset = 0 } = {}) {
   // [rx-road] hwy: road-sign typefaces (Noto Sans Devanagari / Overpass) and dust + weathering
   if (hwy) { const f0 = font, map = (f) => f.replace(/"Kohinoor Devanagari"/, FONT_DEVA).replace(/\bArial\b/, FONT_HWY); font = typeof f0 === 'function' ? (i) => map(f0(i)) : map(f0); }
   const [c, g] = cv(w, h);
@@ -254,7 +254,10 @@ export function signTexture(lines, { w = 512, h = 128, bg = '#0b4f9c', fg = '#ff
   const n = lines.length;
   lines.forEach((ln, i) => {
     g.font = (typeof font === 'function') ? font(i) : font;
-    g.fillText(ln, w / 2, h * (i + 0.5) / n + (sub ? 0 : 0));
+    // A long name is set smaller, inside the border, never cut off by the edge of the board.
+    const wide = g.measureText(ln).width, room = w - 52;
+    if (wide > room) g.font = g.font.replace(/([\d.]+)px/, (_, px) => (px * room / wide).toFixed(1) + 'px');
+    g.fillText(ln, w / 2, h * (inset + (1 - 2 * inset) * (i + 0.5) / n));
   });
   if (hwy) weatherSign(g, w, h);   // [rx-road]
   const t = tex(c, { repeat: false }); return t;

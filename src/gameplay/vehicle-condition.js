@@ -1,3 +1,5 @@
+import { FIRE, specFor } from '../vehicles/vehicle-specs.js';
+
 // Per-vehicle condition is independent of panel deformation and player HP.
 // PhysicsEvents pools contacts. Consume values immediately and retain only
 // the peak within the same impact, including a later, stronger solver hit.
@@ -14,7 +16,12 @@ export function recordImpact(car, hit) {
   // damage the running gear even away from the engine compartment.
   const engineEnd = car.type === 'auto' ? -front : front;
   const factor = engineEnd > car.dims.L * 0.18 ? 0.75 : side ? 0.32 : 0.19;
-  const loss = Math.min(100, (severity - 3) ** 1.42 * factor);
+  // dvA and dvB already carry the two masses: a truck hands most of the blow to the hatchback.
+  // The shell decides how much of what is left gets past the crumple zone.
+  const spec = specFor(car.type, car.variant);
+  // Past about 65 km/h the crumple zone is used up and the engine itself takes the rest.
+  const beyond = 1 + Math.max(0, severity - 18) / 18;
+  const loss = Math.min(100, (severity - 3) ** 1.42 * factor * spec.shell * beyond);
   const threshold = exposed ? 4 : side ? 5.5 : 7;
   const injury = Math.max(0, severity - threshold) ** 1.45 * (exposed ? 1.25 : side ? 1 : 0.78);
   const c = (car.condition ??= { health: 100, burnUntil: 0 });
@@ -32,14 +39,30 @@ export function recordImpact(car, hit) {
     }
   }
   const extra = Math.max(0, injury - peak.injury);
-  c.health = Math.max(0, c.health - Math.max(0, loss - peak.loss));
+  wear(car, Math.max(0, loss - peak.loss), hit.t);
   peak.loss = Math.max(loss, peak.loss);
   peak.injury = Math.max(injury, peak.injury);
-  if (c.health <= 8 && !c.burnUntil) {
-    c.health = 0;
-    c.burnUntil = hit.t + 14;
-  }
   return extra;
+}
+
+// Takes engine health off and lights the car once it is down to what its fuel stands.
+export function wear(car, loss, t) {
+  const c = (car.condition ??= { health: 100, burnUntil: 0 });
+  c.health = Math.max(0, c.health - loss);
+  const fire = FIRE[specFor(car.type, car.variant).fuel];
+  if (c.health > fire.at || c.burnUntil) return;
+  c.health = 0;
+  c.burnUntil = t + fire.burn;
+}
+
+// Once, when a fire has burnt its time: the tank goes. Returns the strength of the blast.
+export function burst(car, t) {
+  const c = car.condition;
+  if (!c?.burnUntil || c.blown || c.burnUntil > t) return 0;
+  c.blown = true;
+  // Burnt out while nobody was near (a remembered car streaming back in): the wreck is already cold.
+  if (t - c.burnUntil > 2) return 0;
+  return FIRE[specFor(car.type, car.variant).fuel].blast;
 }
 
 export function engineState(car, t) {

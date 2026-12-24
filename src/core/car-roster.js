@@ -1,1 +1,1 @@
-export const CARS = ['Scorpio', 'ScorpioS11', 'Bolero', 'Thar', 'Roxx', 'Fortuner', 'Creta', 'Baleno', 'Swift', 'Innova', 'Alto', 'Ertiga', 'Brezza', 'Auto', 'Erick', 'Truck', 'Bus', 'Motorbike_02'];
+export const CARS = ['Scorpio', 'ScorpioS11', 'Bolero', 'Thar', 'Roxx', 'Fortuner', 'Creta', 'Baleno', 'Swift', 'Innova', 'Alto', 'Ertiga', 'Brezza', 'Omni', 'Eeco', 'M800', 'Ambassador', 'AmbyTaxi', 'Nano', 'City', 'Ace', 'Auto', 'Erick', 'Truck', 'Bus', 'Motorbike_02'];

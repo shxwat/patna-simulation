@@ -109,31 +109,33 @@ function makeMat(opts, { vertexBody, fragColor = '', key }) {
   return m;
 }
 
-// One clump of grass blades (blade = quad + tip, 3 triangles); colour gradient root -> tip in `color`.
+// One clump of grass (each card = two quads, cut into thin stems by the fragment shader); colour gradient root ->
+// tip in `color`, place across the card and its own number in `aCut`.
 function grassClump(R, blades, wide) {
-  const P = [], C = [], H = [], I = [];
+  const P = [], C = [], H = [], K = [], I = [];
   for (let b = 0; b < blades; b++) {
     const a = R() * Math.PI * 2, r = Math.sqrt(R()) * 0.26, x0 = Math.cos(a) * r, z0 = Math.sin(a) * r;
-    const h = 0.12 + R() * R() * 0.4, w = (0.016 + R() * 0.014) * wide, yaw = R() * Math.PI * 2, bend = 0.05 + R() * 0.25 * h / 0.3;
+    const h = 0.12 + R() * R() * 0.4, w = (0.034 + R() * 0.03) * wide, yaw = R() * Math.PI * 2, bend = 0.05 + R() * 0.25 * h / 0.3;
     const dx = Math.cos(yaw), dz = Math.sin(yaw), lx = -dz, lz = dx;   // blade faces (dx, dz), leans along it
     const base = P.length / 3;
     const pt = (t, side) => {
-      const lean = bend * t * t, ww = w * (1 - t * 0.85) * side;
+      const lean = bend * t * t, ww = w * (0.7 + t * 0.7) * side;   // stems spread upwards
       P.push(x0 + lx * ww + dx * lean, h * t, z0 + lz * ww + dz * lean);
-      H.push(t);
+      H.push(t); K.push(side * .5 + .5, b);
     };
-    pt(0, -1); pt(0, 1); pt(0.55, -1); pt(0.55, 1); pt(1, 0);
+    pt(0, -1); pt(0, 1); pt(0.55, -1); pt(0.55, 1); pt(1, -1); pt(1, 1);
     const straw = R();   // per-blade colour: yellow-green, olive or straw
     // linear colours: dusty yellow-green, olive and bleached straw tips over dark roots
     const tip = straw < 0.4 ? [0.24, 0.23, 0.075] : straw < 0.7 ? [0.17, 0.19, 0.06] : [0.36, 0.3, 0.15];
-    const root = [0.05, 0.045, 0.02];
-    for (const t of [0, 0, 0.55, 0.55, 1]) C.push(root[0] + (tip[0] - root[0]) * t, root[1] + (tip[1] - root[1]) * t, root[2] + (tip[2] - root[2]) * t);
-    I.push(base, base + 1, base + 2, base + 1, base + 3, base + 2, base + 2, base + 3, base + 4);
+    const root = [0.085, 0.08, 0.034];
+    for (const t of [0, 0, 0.55, 0.55, 1, 1]) C.push(root[0] + (tip[0] - root[0]) * t, root[1] + (tip[1] - root[1]) * t, root[2] + (tip[2] - root[2]) * t);
+    I.push(base, base + 1, base + 2, base + 1, base + 3, base + 2, base + 2, base + 3, base + 4, base + 3, base + 5, base + 4);
   }
   const g = new THREE.InstancedBufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
   g.setAttribute('aH', new THREE.Float32BufferAttribute(H, 1));
+  g.setAttribute('aCut', new THREE.Float32BufferAttribute(K, 2));
   g.setIndex(I);
   return g;
 }
@@ -207,19 +209,27 @@ export function buildGroundDetail(scene, { sample, quality = {}, R }) {
         float sway = sin(uTime * 2.1 + c.x * .7 + c.y * .4) * (.05 + .1 * gust) * aH * aH;
         transformed.xz += vec2(.8, .6) * sway * s;
         transformed += vec3(c.x, nf.r - .02, c.y);
-        vTint = dHash(c + 11.) * .4 + gust * .1; vAO = aH;
+        vTint = dHash(c + 11.) * .4 + gust * .1; vAO = aH; vCut = vec3(aCut, dHash(c + 13.));
       }
     }`;
   const grassFS = `
+    { // six stems per card, each its own height and taper; a stem thinner than a pixel is drawn a pixel wide
+      float along = vCut.x * 6., stem = min(floor(along), 5.), px = fwidth(along);
+      float own = fract(sin(dot(vec3(stem, vCut.yz), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+      float tall = .5 + .5 * own, wide = .34 * (1. - vAO / tall);
+      if (vAO > tall || abs(along - stem - .5 - (own - .5) * .4 * vAO) > max(wide, min(.5, px * .45))) discard;
+      diffuseColor.rgb *= .82 + .36 * fract(own * 7.); }
     diffuseColor.rgb *= mix(vec3(1.06, 1.0, .86), vec3(.92, .95, .82), vTint) * (.55 + .45 * vAO);`;
   const grassMat = (spacing, inner) => {
     const m = makeMat({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.92 }, {
-      key: 'grass' + inner,
+      key: 'grass-stems' + inner,
       vertexBody: grassVS(spacing, inner),
       fragColor: grassFS,
     });
     const prev = m.onBeforeCompile;
-    m.onBeforeCompile = (sh, r) => { prev(sh, r); sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aH;'); };
+    m.onBeforeCompile = (sh, r) => { prev(sh, r);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aH; attribute vec2 aCut; varying vec3 vCut;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vCut;'); };
     return m;
   };
   const innerSp = low ? 0.65 : 0.5, innerWin = low ? 32 : 40, outerSp = 1.8;
@@ -241,7 +251,7 @@ export function buildGroundDetail(scene, { sample, quality = {}, R }) {
       else {
         float a = dHash(c + 1.9) * 6.2832, ca = cos(a), sa = sin(a);
         vec3 p = position * s;
-        float tilt = (dHash(c + 6.6) - .5) * .5;
+        float tilt = (dHash(c + 6.6) - .5) * ${kind < 2 ? '.5' : '0.'};   // a tilted group of leaves would be half in the ground
         p.yz = vec2(p.y * cos(tilt) - p.z * sin(tilt), p.y * sin(tilt) + p.z * cos(tilt));
         transformed = vec3(p.x * ca - p.z * sa, p.y, p.x * sa + p.z * ca);
         transformed += vec3(c.x, nf.r - ${sink.toFixed(3)}, c.y);
@@ -252,11 +262,14 @@ export function buildGroundDetail(scene, { sample, quality = {}, R }) {
   const dwin = low ? 32 : 44;
   // stones: jittered octahedra in grey / buff / brown
   const stoneGeo = (() => {
-    const g = new THREE.OctahedronGeometry(0.06, 0); const p = g.attributes.position;
-    const sx = 0.8 + R() * 0.6, sy = 0.45 + R() * 0.3, sz = 0.8 + R() * 0.5;
-    for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) * sx, p.getY(i) * sy, p.getZ(i) * sz);
+    const g = new THREE.IcosahedronGeometry(0.042, 0); const p = g.attributes.position;
+    const sx = 0.8 + R() * 0.6, sy = 0.5 + R() * 0.25, sz = 0.8 + R() * 0.5;
+    for (let i = 0; i < p.count; i++) {   // every corner worn by its own amount, the same for each face that meets there
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i), n = Math.sin(x * 911 + y * 577 + z * 1301) * 43758.5, wear = 0.78 + 0.34 * (n - Math.floor(n));
+      p.setXYZ(i, x * sx * wear, y * sy * wear, z * sz * wear);
+    }
     g.deleteAttribute('uv'); g.computeVertexNormals();
-    const col = []; for (let i = 0; i < g.attributes.position.count; i++) col.push(0.62, 0.58, 0.52);
+    const col = []; for (let i = 0; i < g.attributes.position.count; i++) col.push(0.27, 0.245, 0.21);
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     const ig = new THREE.InstancedBufferGeometry(); ig.copy(g); return ig;
   })();
@@ -266,7 +279,7 @@ export function buildGroundDetail(scene, { sample, quality = {}, R }) {
     const b = new THREE.BoxGeometry(0.2, 0.065, 0.1).toNonIndexed(); const p = b.attributes.position;
     for (let i = 0; i < p.count; i++) if (p.getX(i) > 0) p.setX(i, p.getX(i) * (p.getY(i) > 0 ? 0.35 : 0.75) * (p.getZ(i) > 0 ? 0.8 : 1));   // broken end
     b.computeVertexNormals();
-    const col = []; for (let i = 0; i < p.count; i++) col.push(0.62, 0.32, 0.2);
+    const col = []; for (let i = 0; i < p.count; i++) col.push(0.34, 0.13, 0.075);
     b.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     b.deleteAttribute('uv');
     const ig = new THREE.InstancedBufferGeometry(); ig.copy(b); return ig;
@@ -276,11 +289,12 @@ export function buildGroundDetail(scene, { sample, quality = {}, R }) {
   const leafGeo = (() => {
     const P = [], C = [], I = [];
     for (let k = 0; k < 3; k++) {
-      const x = (R() - 0.5) * 0.5, z = (R() - 0.5) * 0.5, a = R() * 6.28, L = 0.05 + R() * 0.04, W = L * 0.45, ca = Math.cos(a), sa = Math.sin(a), b = P.length / 3;
-      for (const [u, v, y] of [[-L, 0, 0.01], [0, -W, 0.004], [L, 0, 0.012], [0, W, 0.004]]) P.push(x + u * ca - v * sa, y, z + u * sa + v * ca);
-      const t = R(); const c = t < 0.4 ? [0.5, 0.36, 0.2] : t < 0.75 ? [0.62, 0.5, 0.26] : [0.42, 0.34, 0.24];
-      for (let q = 0; q < 4; q++) C.push(...c);
-      I.push(b, b + 1, b + 2, b, b + 2, b + 3);
+      const x = (R() - 0.5) * 0.5, z = (R() - 0.5) * 0.5, a = R() * 6.28, L = 0.032 + R() * 0.026, W = L * (0.34 + R() * 0.16), ca = Math.cos(a), sa = Math.sin(a), b = P.length / 3;
+      // stalk end, two shoulders, the drawn-out tip; the edges curl up from the midrib
+      for (const [u, v, y] of [[-L, 0, 0.007], [-L * 0.45, -W, 0.014], [L * 0.3, -W * 0.8, 0.012], [L, 0, 0.018], [L * 0.3, W * 0.8, 0.013], [-L * 0.45, W, 0.015], [0, 0, 0.005]]) P.push(x + u * ca - v * sa, y, z + u * sa + v * ca);
+      const t = R(); const c = t < 0.4 ? [0.19, 0.115, 0.055] : t < 0.75 ? [0.24, 0.17, 0.07] : [0.13, 0.095, 0.06];
+      for (let q = 0; q < 7; q++) C.push(...c.map((v) => v * (q === 6 ? 0.7 : 1)));
+      for (let q = 0; q < 6; q++) I.push(b + 6, b + q, b + (q + 1) % 6);
     }
     const g = new THREE.InstancedBufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setIndex(I);
@@ -290,12 +304,17 @@ export function buildGroundDetail(scene, { sample, quality = {}, R }) {
   // litter: crumpled paper, polythene and snack wrappers (a few colours), flat on the ground
   const litterGeo = (() => {
     const P = [], C = [], I = [];
-    const cols = [[0.45, 0.44, 0.4], [0.08, 0.16, 0.36], [0.5, 0.1, 0.12], [0.38, 0.38, 0.4], [0.55, 0.42, 0.08], [0.05, 0.05, 0.06], [0.3, 0.26, 0.2]];
+    const cols = [[0.3, 0.285, 0.25], [0.035, 0.07, 0.16], [0.24, 0.04, 0.045], [0.22, 0.22, 0.225], [0.27, 0.19, 0.035], [0.03, 0.03, 0.035], [0.16, 0.135, 0.1]];
     for (let k = 0; k < 2; k++) {
-      const x = (R() - 0.5) * 0.6, z = (R() - 0.5) * 0.6, a = R() * 6.28, L = 0.06 + R() * 0.08, ca = Math.cos(a), sa = Math.sin(a), b = P.length / 3;
-      for (const [u, v, y] of [[-L, -L * 0.7, 0.01], [L, -L * 0.6, 0.03], [L * 0.8, L * 0.7, 0.012], [-L * 0.9, L * 0.6, 0.025], [0, 0, 0.04]]) P.push(x + u * ca - v * sa, y, z + u * sa + v * ca);
-      const c = cols[(R() * cols.length) | 0]; for (let q = 0; q < 5; q++) C.push(...c);
-      I.push(b + 4, b, b + 1, b + 4, b + 1, b + 2, b + 4, b + 2, b + 3, b + 4, b + 3, b);
+      const x = (R() - 0.5) * 0.6, z = (R() - 0.5) * 0.6, a = R() * 6.28, L = 0.035 + R() * 0.045, ca = Math.cos(a), sa = Math.sin(a), b = P.length / 3;
+      // a creased sheet: eight points round an uneven edge, alternately lifted, folded about an off-centre peak
+      const c = cols[(R() * cols.length) | 0];
+      for (let q = 0; q < 8; q++) {
+        const t = q / 8 * 6.283, r = L * (q & 1 ? 1.15 : 0.82) * (0.8 + R() * 0.4), shade = 0.72 + R() * 0.4;
+        P.push(x + Math.cos(t + a) * r, 0.006 + (q & 1 ? 0.004 : 0.012 + R() * 0.012), z + Math.sin(t + a) * r * 0.8); C.push(...c.map((v) => v * shade));
+      }
+      P.push(x + ca * L * 0.2, 0.012 + L * 0.35, z + sa * L * 0.2); C.push(...c);
+      for (let q = 0; q < 8; q++) I.push(b + 8, b + q, b + (q + 1) % 8);
     }
     const g = new THREE.InstancedBufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setIndex(I);

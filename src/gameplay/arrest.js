@@ -40,6 +40,8 @@ export class Arrest {
     this.source=this.zone=this.car=this.path=null;
     this.elapsed=this.reach=this.exitTime=this.blocked=0;
     this.pulled=false;
+    this.trail=null;
+    this.wind=1; this.stuck=0;
   }
 
   begin(source, car) {
@@ -117,9 +119,66 @@ export class Arrest {
     av.handTo('Right',grip,weight);
   }
 
+  chaseGap(target) {
+    const pos=this.officer.root.position;
+    return Math.hypot(pos.x-target.x,pos.z-target.z);
+  }
+
+  // After a runner, along the way they themselves took, so never through a wall. The officer is a shade quicker
+  // than a sprint to begin with and tires: a good start or a long chase gets away. True on laying hands on them.
+  pursue(dt, target) {
+    this.elapsed+=dt;
+    const pos=this.officer.root.position, trail=this.trail ||= [], last=trail.at(-1);
+    if (!last || Math.hypot(last.x-target.x,last.z-target.z)>.8) trail.push({x:target.x,y:target.y,z:target.z});
+    if (this.source.model && this.elapsed<1.22) { this.approach(0,this.source,target,false); return false; }
+    const door=this.patrolDoor;
+    if (door) { door.request(this,false); door.step(dt); }
+    while (trail.length>1 && Math.hypot(trail[0].x-pos.x,trail[0].z-pos.z)<.7) trail.shift();
+    // Cut the corner when the way is open.
+    this.lookout=(this.lookout || 0)-dt;
+    if (this.lookout<=0 && trail.length>2) {
+      this.lookout=.3;
+      if (this.jobs.lineClear(pos,target)) trail.splice(0,trail.length-1);
+    }
+    const d=Math.hypot(pos.x-target.x,pos.z-target.z), busy=this.jobs.busyAt(pos,trail[0]);
+    const goal=busy && this.aside(pos,trail[0]) || trail[0];
+    this.wind=Math.max(0,(this.wind ?? 1)-dt/14);
+    const pace=busy && goal===trail[0] ? 0 : 3.9+1.55*Math.min(1,this.wind*2);
+    const x=pos.x, z=pos.z, level=Math.abs(pos.y-target.y)<1.6;
+    this.pose(dt,goal,target,d<1.05 ? 0 : pace);
+    this.signalStop(target,d);
+    // On a roof, up a tower or behind a fence: after a while the officer gives up on this way.
+    this.stuck=(d<1.25 && level) || Math.hypot(pos.x-x,pos.z-z)>.5*dt ? Math.max(0,(this.stuck || 0)-dt*2) : (this.stuck || 0)+dt;
+    if (this.stuck>9) return 'lost';
+    if (this.elapsed>(this.shoutAt || 0)) {
+      this.shoutAt=this.elapsed+4.5;
+      const { street }=this.jobs.crowd;
+      const who=this.voice ||= {tpl:0};
+      who.x=pos.x; who.y=pos.y; who.z=pos.z;
+      street?.say(who,'cop',1,true);
+    }
+    this.grab=d<1.25 && level ? (this.grab || 0)+dt : 0;
+    return this.grab>.22;
+  }
+
+  // A vehicle in the way, often their own: along its side, keeping to the side once chosen.
+  aside(pos, goal) {
+    const way=Math.atan2(goal.x-pos.x,goal.z-pos.z), at=this.detour ||= {x:0,y:0,z:0};
+    this.hand ||= 1;
+    for (let k=0;k<6;k++) {
+      const turn=(.6+.55*(k>>1))*(k%2 ? -this.hand : this.hand);
+      at.x=pos.x+Math.sin(way+turn); at.y=pos.y; at.z=pos.z+Math.cos(way+turn);
+      if (this.jobs.busyAt(pos,at) || !this.jobs.lineClear(pos,at)) continue;
+      if (k%2) this.hand=-this.hand;
+      return at;
+    }
+    return null;
+  }
+
   approach(dt, source, target, driving, citation=false) {
     const car=driving ? target : null;
     if (this.source!==source || this.car!==car) this.reset();
+    this.trail=null; this.grab=0;
     if (car?.rigid && (car.rigid.up<.6 || car.rigid.airTime>.1) || car && Math.abs(car.lean || 0)>.65) {
       if (this.source) this.reset();
       return false;
@@ -155,7 +214,10 @@ export class Arrest {
     const pos=this.officer.root.position;
     if (!car) {
       const d=Math.hypot(pos.x-target.x,pos.z-target.z);
-      this.pose(dt,target,target,Math.min(3.8,Math.max(0,d-1.25)/dt));
+      // Round their own vehicle and any other that stands between, not through it.
+      const busy=this.jobs.busyAt(pos,target) && this.blocked<6, goal=busy && this.aside(pos,target) || target;
+      this.blocked+=busy ? dt : 0;
+      this.pose(dt,goal,target,busy && goal===target ? 0 : Math.min(3.8,Math.max(0,d-1.25)/dt));
       this.signalStop(target,d);
       return d<1.6 && this.elapsed>.85;
     }

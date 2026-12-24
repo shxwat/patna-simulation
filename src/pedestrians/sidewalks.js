@@ -1,6 +1,7 @@
 import { circleOBB } from '../core/collision.js';
 import { rng } from '../core/geo.js';
 import { roadFrame, streetFootpath, streetWidth } from '../realmap/network.js';
+import { person } from '../people/person.js';
 
 const CELL = 72;
 const quantize = (x, z) => [Math.floor(x / CELL), Math.floor(z / CELL)];
@@ -146,8 +147,31 @@ export class SidewalkCrowd {
 
   usable(node) {
     if (this.world.streetTiles && !this.world.streetTiles.readyAt(node.x, node.z)) return false;
-    if (node.ok === undefined) node.ok = this.walksHere(node.x, node.z, node.verge);
+    if (node.ok === undefined) node.ok = this.settle(node);
     return node.ok;
+  }
+
+  // Room for somebody to walk: footpath underfoot and no railing, stall or house wall against the shoulder.
+  roomAt(x, z, verge) {
+    if (!this.walksHere(x, z, verge)) return false;
+    const base = this.world.groundAt(x, z);
+    return verge || !this.blocked(x, z, .3, this.world.walkAt(x, z, base, base));
+  }
+
+  // The line of a footpath comes from the map, and a railing can stand right on it for a whole street. Such a point
+  // moves sideways to the nearest clear strip, on the side its neighbour took; the path stays in one piece.
+  settle(node) {
+    if (!this.walksHere(node.x, node.z, node.verge)) return false;
+    if (this.roomAt(node.x, node.z, node.verge)) return true;
+    const a = node.prev || node, b = node.next || node, length = distance(a, b);
+    if (!length) return false;
+    const sx = (b.z - a.z) / length, sz = (a.x - b.x) / length;
+    for (const shift of [a.shift || b.shift || 0, .3, -.3, .6, -.6, .9, -.9]) {
+      if (!shift || !this.roomAt(node.x + sx * shift, node.z + sz * shift, node.verge)) continue;
+      node.x += sx * shift; node.z += sz * shift; node.shift = shift;
+      return true;
+    }
+    return false;
   }
 
   clearStep(a, b) {
@@ -155,7 +179,7 @@ export class SidewalkCrowd {
     // A pole, corner or side street can interrupt two valid endpoints.
     const n = a.verge ? Math.ceil(distance(a,b) / .55) : 2;
     for (let i=1; i<n; i++) {
-      if (!this.walksHere(a.x + (b.x-a.x)*i/n, a.z + (b.z-a.z)*i/n, a.verge)) return false;
+      if (!this.roomAt(a.x + (b.x-a.x)*i/n, a.z + (b.z-a.z)*i/n, a.verge)) return false;
     }
     return true;
   }
@@ -196,6 +220,7 @@ export class SidewalkCrowd {
   height(x, z, y) { return this.world.walkAt(x, z, y ?? this.world.groundAt(x, z)); }
 
   stream(crowd, focus, t) {
+    this.crowd = crowd;
     // New tiles may not be ready during the initial camera settle time.
     // Only allow a local refill on arrival, never on continuous drives.
     if (!this.lastFocus || distance(focus, this.lastFocus) > 180) this.arrivalUntil = t + 4;
@@ -247,16 +272,32 @@ export class SidewalkCrowd {
       const poi = places.find(place => distance(place, node) < (place.role === 'police' ? 30 : 18));
       const look = poi?.role === 'shop' ? heading(node, poi) : heading(node, node[next]);
       const role = poi?.role === 'police' && R() < .32 ? 'police' : poi?.role === 'office' && R() < .57 ? 'office' : undefined;
-      const p = { x: node.x, z: node.z, y: this.height(node.x, node.z), yaw: look, look, role, v: 1.03 + R() * .52,
+      const p = person({ x: node.x, z: node.z, y: this.height(node.x, node.z), yaw: look, look, role, v: 1.03 + R() * .52,
         zone: 'sidewalk', ar: node.verge ? 'sidewalk' : 'city', busy: places.length ? .85 : .42, cityWalk: true, citizen: key + ':' + assigned.length, chunk: key, sidewalk: node, footward: next, mode: 'stand', path: [], spd: 0, hp: 3,
-        shop: poi?.role === 'shop' ? poi : null, timer: .3 + R() * (poi?.role === 'shop' ? 12 : 3) };
+        shop: poi?.role === 'shop' ? poi : null, timer: .3 + R() * (poi?.role === 'shop' ? 12 : 3) });
       if (R() < .17) p.act = 'phoneI';
       crowd.initPerson(p);
       assigned.push(p);
     }
-    const shoppers = assigned.filter(p => p.shop);
+    // Friends, couples and colleagues who came out together walk side by side, talking.
+    for (const p of [...assigned]) {
+      if (p.shop || p.role === 'police' || p.role === 'elder' && R() < .5 || p.sidewalk.verge && R() < .5 || R() > .34) continue;
+      const mixed = R() < .4, man = [0, 1, 3, 5, 6][Math.floor(R() * 5)], woman = R() < .5 ? 2 : 4;
+      const women = [2, 4].includes(p.tpl);
+      const q = person({ x: p.x, z: p.z, y: p.y, yaw: p.yaw, look: p.look, v: p.v, tpl: women === mixed ? man : woman, zone: 'follow', lead: p, side: R() < .5 ? 1 : -1,
+        ar: p.ar, chunk: key, mode: 'follow', act: 'idle', path: [], spd: 0, hp: 3, timer: 1e9, companion: true });
+      const back = this.abreast(q, 0) ? 0 : .8;
+      q.x -= Math.cos(p.yaw) * .62 * q.side + Math.sin(p.yaw) * back;
+      q.z += Math.sin(p.yaw) * .62 * q.side - Math.cos(p.yaw) * back;
+      if (!this.roomAt(q.x, q.z, p.sidewalk.verge) || !this.roomAt((p.x + q.x) / 2, (p.z + q.z) / 2, p.sidewalk.verge)) continue;
+      crowd.initPerson(q);
+      p.mate = q; p.v = Math.min(p.v, 1.24);
+      p.timer = Math.min(p.timer, 1 + R() * 2); p.ct = R() * 4;
+      assigned.push(q);
+    }
+    const shoppers = assigned.filter(p => p.shop && p.zone !== 'follow');
     for (const p of shoppers) {
-      if (p.mate) continue;
+      if (p.mate || p.zone === 'follow') continue;
       const mate = shoppers.find(q => q !== p && !q.mate && q.shop === p.shop && distance(q, p) < 4);
       if (!mate) continue;
       p.mate = mate; mate.mate = p;
@@ -264,11 +305,39 @@ export class SidewalkCrowd {
       mate.look = heading(mate, p);
     }
     for (const p of assigned) {
-      if (crowd.living?.fares.reserved(p.citizen)) continue;
+      if (p.citizen && crowd.living?.fares.reserved(p.citizen)) continue;
       if ((!arrival || distance(arrival, p) > 75) && crowd.shouldDefer?.(p)) { p.away = true; p.envSeen = true; crowd.away.push(p); }
       else crowd.people.push(p);
     }
     if (assigned.length) crowd.envFresh = true;
+  }
+
+  // Which side of their friend there is room on: the pavement side, or behind on a narrow one. Asked twice a second.
+  abreast(q, t) {
+    if (q.roomAt > t && q.roomAt < t + 1) return q.room;
+    q.roomAt = t + .5;
+    const p = q.lead, verge = p.sidewalk.verge, x = Math.cos(p.yaw) * .62, z = Math.sin(p.yaw) * .62;
+    for (const side of [q.side, -q.side]) {
+      const ahead = Math.sin(p.yaw) * .5, along = Math.cos(p.yaw) * .5;
+      // clear beside them and half-way there: a couple does not walk with a railing between the two
+      if (!this.roomAt(p.x - x * side + ahead, p.z + z * side + along, verge) || !this.roomAt(p.x - x * side / 2, p.z + z * side / 2, verge)) continue;
+      q.side = side;
+      return (q.room = true);
+    }
+    return (q.room = false);
+  }
+
+  // The nearest piece of footpath to somebody who has strayed, so that they walk on from there.
+  rejoin(person) {
+    const [x, z] = quantize(person.x, person.z);
+    let best = null, least = distance(person, person.sidewalk);
+    for (let i = x - 1; i <= x + 1; i++) for (let j = z - 1; j <= z + 1; j++) {
+      for (const node of this.points.get(cellKey(i, j)) || []) {
+        const d = distance(person, node);
+        if (d < least && node.prev && node.next && Math.abs(this.height(node.x, node.z) - person.y) < .7 && this.usable(node)) { least = d; best = node; }
+      }
+    }
+    if (best) person.sidewalk = best;
   }
 
   // Distinct OSM ways often end at the same corner. Only stitch loaded
@@ -290,7 +359,7 @@ export class SidewalkCrowd {
         let clear=true;
         for(let k=0;k<=8;k++) {
           const ax=from.x+(b.x-from.x)*k/8,az=from.z+(b.z-from.z)*k/8;
-          if(!this.walksHere(ax,az,from.verge) || this.roadAt(ax,az)) {clear=false;break;}
+          if(!this.roomAt(ax,az,from.verge) || this.roadAt(ax,az)) {clear=false;break;}
         }
         if(clear) {best={node:b,dir};score=cost;}
       }
@@ -304,7 +373,9 @@ export class SidewalkCrowd {
     const side = person.footward;
     // When a diversion or a horn interrupts the route, walk back to the last safe path node.
     if (distance(person, from) > 4) {
-      if (distance(person, from) < 11) go([from]);
+      if (!(person.strayed > 0)) { person.strayed = 3; this.rejoin(person); }
+      else person.strayed--;
+      if (distance(person, person.sidewalk) < 16) go([person.sidewalk]);
       else stand(2, 4, heading(person, from));
       return;
     }
@@ -370,6 +441,7 @@ export class SidewalkCrowd {
         if (clearCrossing(from, to, 1.35, vehicles)) {
           person.mode = 'crossing';
           person.act = 'idle';
+          this.crowd?.street.gesture(person, 'raise', 1e9, 'Right');
         }
         person.timer = .75 + person.ph;
       }
@@ -377,20 +449,24 @@ export class SidewalkCrowd {
     }
     if (distance(person, to) < .48) {
       person.sidewalk = target; person.streetCrossing = null;
+      if (person.gesture) person.gesture.kind = null;
       person.mode = 'stand'; person.timer = .45 + person.ph;
       person.look = heading(to, target[person.footward] || from); person.head = 0;
       return [person.look, 0];
     }
+    // Eyes on the car that is coming, hand up at its driver.
     person.head = Math.sin(t * 1.6 + person.ph * 5) * .38;
     return [heading(person, to), 1.55];
   }
 
   constrain(person) {
-    if (!['walk', 'stand', 'crossWait'].includes(person.mode) || this.walksHere(person.x, person.z, person.sidewalk.verge)) return;
+    if (person.deed || !['walk', 'stand', 'crossWait'].includes(person.mode) || this.walksHere(person.x, person.z, person.sidewalk.verge)) return;
     const from = person.sidewalk, to = person.path[0] || from;
     const u = projection(from, to, person.x, person.z);
-    person.x = from.x + (to.x - from.x) * u;
-    person.z = from.z + (to.z - from.z) * u;
-    if (!this.walksHere(person.x, person.z, person.sidewalk.verge)) { person.x = from.x; person.z = from.z; }
+    const x = from.x + (to.x - from.x) * u, z = from.z + (to.z - from.z) * u;
+    // Someone who ran off the path walks back to it. Only a slip over the edge is put right on the spot.
+    if (Math.hypot(x - person.x, z - person.z) > .45) return;
+    person.x = x; person.z = z;
+    if (distance(person, from) < .45 && !this.walksHere(person.x, person.z, person.sidewalk.verge)) { person.x = from.x; person.z = from.z; }
   }
 }

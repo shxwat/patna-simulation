@@ -70,7 +70,12 @@ export function createLoadingBar() {
     film.play().catch(stop);
   }
   const ui = { fill: document.getElementById('loadFill'), stage: document.getElementById('loadStage'), value: 0 };
-  return function loadProgress(fraction, label) {
+  // note(text): a line about the connection in place of the stage, until note(null)
+  let stage = ui.stage?.textContent, noted = null;
+  const say = () => { const text = noted ?? stage; if (ui.stage?.isConnected && ui.stage.textContent !== text) ui.stage.textContent = text; };
+  loadProgress.note = (text) => { noted = text; say(); };
+  return loadProgress;
+  function loadProgress(fraction, label) {
     if (!panel?.isConnected || !Number.isFinite(fraction) || fraction < ui.value) return;
     ui.value = Math.max(ui.value, Math.min(1, fraction));
     if (ui.fill?.isConnected) ui.fill.style.transform = `scaleX(${ui.value.toFixed(3)})`;
@@ -80,8 +85,9 @@ export function createLoadingBar() {
       percent.textContent = shown + '%';
       ui.fill.parentElement.setAttribute('aria-valuenow', shown);
     }
-    if (label && ui.stage?.isConnected && ui.stage.textContent !== label) ui.stage.textContent = label;
-  };
+    if (label) stage = label;
+    say();
+  }
 }
 
 // Startup could not finish. The page shell (index.html) shows the message: a download problem, an
@@ -92,7 +98,7 @@ export function startupFailed(error, kind) {
       error,
       typeof kind === 'string'
         ? kind
-        : /fetch|load|network|import|404|decod/i.test(String(error?.message ?? error))
+        : /fetch|load|network|import|404|decod|missing|texture/i.test(String(error?.message ?? error))
           ? 'load'
           : 'crash',
     );

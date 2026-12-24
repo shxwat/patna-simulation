@@ -49,15 +49,19 @@ function paradeTracks(scene,W,low) {
   ctx.putImageData(pixels,0,0);
   const map=new THREE.CanvasTexture(canvas);
   map.colorSpace=THREE.SRGBColorSpace; map.anisotropy=low?2:8;
-  const mat=new THREE.MeshStandardMaterial({map,roughness:1,alphaTest:.31,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
+  const mat=new THREE.MeshStandardMaterial({map,roughness:1,alphaTest:.31,polygonOffset:true,polygonOffsetFactor:-5,polygonOffsetUnits:-8});   // over the mapped footway below, from any height
   // Fine gravel remains visible at walking height independently of mask resolution.
   mat.onBeforeCompile=shader=>{
     shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>', `
       #include <map_fragment>
       vec2 p = vMapUv * vec2(720.,540.);
-      float grit = fract(52.982 * fract(dot(floor(p*38.),vec2(.06711,.005837))));
+      vec2 grain = mod(floor(p*38.), 289.), lump = p*1.7, cell = floor(lump), f = smoothstep(0.,1.,fract(lump));
+      #define trackHash(c) fract(sin(dot(mod(c,289.),vec2(12.9898,78.233)))*43758.5453)
+      float grit = trackHash(grain);
+      float worn = mix(mix(trackHash(cell),trackHash(cell+vec2(1.,0.)),f.x),mix(trackHash(cell+vec2(0.,1.)),trackHash(cell+1.),f.x),f.y);
       float fade = 1.-smoothstep(.012,.065,length(fwidth(p)));
-      diffuseColor.rgb *= .89 + .22*mix(.5,grit,fade);
+      diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb,vec3(.3,.55,.15))), diffuseColor.rgb, .68);
+      diffuseColor.rgb *= (.86 + .28*mix(.5,grit,fade)) * (.9 + .2*mix(.5,worn,1.-smoothstep(.3,1.2,length(fwidth(p)))));
     `);
   };
   const plane=new THREE.PlaneGeometry(720,540).rotateX(-Math.PI/2).rotateY(-Math.PI/2);

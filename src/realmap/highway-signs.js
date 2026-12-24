@@ -8,7 +8,7 @@ import { galvanisedLook } from './road-look.js';
 
 export const FONT_DEVA = '"RXDeva", "Noto Sans Devanagari", "Kohinoor Devanagari", sans-serif';
 export const FONT_HWY = '"RXHwy", "Overpass", "Helvetica Neue", Arial, sans-serif';
-const BG = { green: ['#0d6a3c', '#0b5d35'], blue: ['#0f4f96', '#0c4482'] };
+const BG = { green: ['#0d6a3c', '#0b5d35'], blue: ['#0f4f96', '#0c4482'], red: ['#a3271d', '#8a1f17'] };
 
 const KEEP = new Set(['PMCH', 'AIIMS', 'NH', 'SH', 'J.P.', 'R', 'M.G.']);
 const title = (s) => s.split(' ').map((w) => (KEEP.has(w) || /\.\w*\./.test(w) || /^\d/.test(w) || w.length < 2) ? w : w[0] + w.slice(1).toLowerCase()).join(' ');
@@ -131,16 +131,16 @@ class Geo {
 export function buildHighwaySigns(signs, { onNight, rnd = Math.random } = {}) {
   const specs = signs.map((s) => {
     const p = parseSign(s.lines);
-    const blue = /4f9|4f96|0b4f|blue/i.test(s.bg || '');
+    const bg = /4f9|4f96|0b4f|blue/i.test(s.bg || '') ? 'blue' : /a3271d|red/i.test(s.bg || '') ? 'red' : 'green';
     const kind = s.kind || (s.post ? 'post' : 'truss');
     let w = s.w, h = s.h;
     if (kind === 'cantilever') { w = Math.max(w, 5.4); h = Math.max(h, 2.4); }
     if (p.rows.length > 1) h = Math.max(h, 0.85 * p.rows.length + 0.3);
-    return { ...s, ...p, bg: blue ? 'blue' : 'green', kind, w, h };
+    return { ...s, ...p, bg, kind, w, h };
   });
   const atl = atlasFor(specs, rnd);
   const mats = atl.map((t) => {
-    const m = new THREE.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.42, metalness: 0.0 });
+    const m = new THREE.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.42, metalness: 0.0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     onNight?.((n) => { m.emissiveIntensity = n * 0.42; });
     return m;
   });
@@ -163,7 +163,7 @@ export function buildHighwaySigns(signs, { onNight, rnd = Math.random } = {}) {
   const board = (sp, cx, cy, cz) => {
     const { w, h } = sp, g = new THREE.PlaneGeometry(w, h), [u0, v0, u1, v1] = sp.uv, uv = g.attributes.uv;
     for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) ? u1 : u0, uv.getY(k) ? v1 : v0);
-    g.applyMatrix4(place(sp, cx, cy, cz + 0.016));
+    g.applyMatrix4(place(sp, cx, cy, cz + 0.045));
     faces[sp.atlas].push(g);
     steel.box(w + 0.03, h + 0.03, 0.03, place(sp, cx, cy, cz));                          // aluminium panel + edge
     for (const fy of [-0.3, 0.3]) steel.box(w * 0.98, 0.07, 0.05, place(sp, cx, cy + h * fy, cz - 0.045));   // back channels

@@ -37,7 +37,8 @@ try {
     const tick = (input={}) => walker.update(1/60,{mx:0,mz:0,...input},0,floor,empty,[]);
     const jump = (running, height) => {
       const input = running ? {run:true,mz:1} : {};
-      for (let i=0;i<75;i++) tick(input);
+      // the walker starts above the floor: let that first landing fade out completely
+      for (let i=0;i<140;i++) tick(input);
       let hits = 0, peak = 0, airborne = 0;
       walker.onStep = (_,__,event) => { if (event === 'land') hits++; };
       walker.y = height;

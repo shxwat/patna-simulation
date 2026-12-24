@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { launch, openPage } from './headless.mjs';
 const { browser, context } = await launch();
 try {
-  const { page, errors } = await openPage(context, '?debug', { shellOnly: true });
+  const { page, errors } = await openPage(context, '?storymode&debug', { shellOnly: true });
   const results = await page.evaluate(async () => {
     const { fresh, saveKey } = await import('/src/gameplay/career-save.js');
     const { createCareer } = await import('/src/ui/career.js');
