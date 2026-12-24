@@ -82,6 +82,18 @@ export function portraitShader(shader, profile, expression, acting) {
     vec2 pixel = tile.xy + p * vec2(tile.z,tile.w-tile.y);
     if (!sculpted) pixel -= expression.xy * 44. * (1.-smoothstep(.4,1.,socket));
     vec3 paint = texture2D(portraits,pixel/1254.).rgb;
+    #ifdef USE_MAP
+    if (sculpted && weight > 0.) {
+      // The photographs are greyer than the modelled skin around them, so a face ended in a visible rim. Bring the
+      // cheeks to the hue of this person's own skin, and only part of the way to its brightness.
+      vec3 cheeks = .5 * (textureLod(portraits,(tile.xy+vec2(-.8,.45)*vec2(tile.z,tile.w-tile.y))/1254.,3.5).rgb
+        + textureLod(portraits,(tile.xy+vec2(.8,.45)*vec2(tile.z,tile.w-tile.y))/1254.,3.5).rgb);
+      vec3 own = textureLod(map,vMapUv,4.5).rgb * diffuse;
+      const vec3 light = vec3(.2126,.7152,.0722);
+      float lit = dot(own,light)/max(dot(cheeks,light),.004);
+      paint *= mix(vec3(1.),clamp(own/max(cheeks,vec3(.004))/max(lit,.05),.6,1.6),.85) * clamp(mix(1.,lit,.5),.86,1.12);
+    }
+    #endif
     if (sculpted) {
       // Keep the moving eyeballs and authored eyelid folds visible.
       paint = mix(diffuseColor.rgb*vec3(.54,.44,.41),paint,smoothstep(.88,1.48,socket));
