@@ -2,16 +2,16 @@
 
 **An open-world driving game set in Patna, Bihar, India.** Explore the Ganga riverfront, leave the car at Patna Junction and walk through the station forecourt to Mahavir Mandir. The city streams around you as you travel.
 
-[Play on stage](https://stage.patnasimulation.site) · [Controls](#playing) · [Local setup](#run-it-locally) · [Developer guide](PROJECT.md) · [Engine reference](REFERENCE.md) · [Map coverage](docs/patna-coverage.md)
+[Play](https://patnasimulation.site) · [Stage build](https://stage.patnasimulation.site) · [Controls](#playing) · [Local setup](#run-it-locally) · [Developer guide](PROJECT.md) · [Engine reference](REFERENCE.md) · [Map coverage](docs/patna-coverage.md)
 
-<a href="assets/intro/riverlight.mp4">
+<a href="https://github.com/shxwat/patna-simulation/raw/main/assets/intro/riverlight.mp4">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="og-image.jpg">
-    <img src="docs/riverlight.gif" width="100%" alt="Watch Riverlight — sunrise over the Ganga, a ride along Marine Drive and a nighttime police chase in Patna Simulation">
+    <img src="docs/riverlight.gif" width="100%" alt="Watch the trailer — dawn on the Ganga, a convoy on Marine Drive, a night chase and a jump from the tower in Patna Simulation">
   </picture>
 </a>
 
-> **Development status** · The [public site](https://patnasimulation.site) is in maintenance mode. The game runs locally from the repository with a WebGL 2 browser and a static file server.
+> **A work of fiction** · Vehicles, police, plates and characters are made up. Not affiliated with or endorsed by any vehicle maker, police force, government body or business. See the [legal notice and credits](https://patnasimulation.site/legal.html).
 
 ## Explore Patna
 

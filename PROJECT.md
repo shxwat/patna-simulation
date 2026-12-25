@@ -2,7 +2,7 @@
 
 Patna Simulation lets a player drive, leave a vehicle, and explore Patna on foot. Marine Drive follows the J.P. Ganga Path corridor. Patna Junction models the station, forecourt, platforms, trains and surrounding streets. Marine Drive and Patna Junction are starting points in one streamed city. Compact is a shorter, separately authored world. A fix to a shared material may affect all three; a change to the station platform belongs to Junction.
 
-The production site currently serves only the `maintenance/` directory. Use the local game entry point for playtests and preserve the maintenance configuration until launch.
+Pushes to `main` deploy the game to the production site and pushes to `stage` deploy the stage build. Setting the repository variable `MAINTENANCE` to `1` and rerunning the workflow on `main` puts the holding page in `maintenance/` back.
 
 ## First ten minutes
 
