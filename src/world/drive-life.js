@@ -70,8 +70,8 @@ export class LifeFX {
       g.fillStyle = '#111'; for (let x = -h; x < w + h; x += 64) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x + 32, 0); g.lineTo(x + 32 - h, h); g.lineTo(x - h, h); g.fill(); }
       g.fillStyle = '#f2c200'; g.fillRect(96, 30, 320, 68);
       g.fillStyle = '#111'; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.font = 'bold 30px "Helvetica Neue", Arial, sans-serif'; g.fillText('BIHAR POLICE', 256, 50);
-      g.font = `bold 26px ${DEVA}`; g.fillText('बिहार पुलिस', 256, 82);
+      g.font = 'bold 30px "Helvetica Neue", Arial, sans-serif'; g.fillText('CITY POLICE', 256, 50);
+      g.font = `bold 26px ${DEVA}`; g.fillText('नगर पुलिस', 256, 82);
     });
     // barricade = pipe frame + striped panel (one geometry, uv only on the panel)
     const frame = merge([

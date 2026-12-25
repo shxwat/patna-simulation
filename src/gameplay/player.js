@@ -13,6 +13,7 @@ import { contactMaterial, vehicleCaster } from '../vehicles/vehicle-shadows.js';
 import { lampKind, movingPart, lampPatches, lampLevels, auxLampMat, prismLens, beamMaterial, beamGeometry, beamSize } from '../vehicles/vehicle-lamps.js';
 import { rigShellDoors, shellDoorProfile } from '../vehicles/shell-doors.js';
 import { VehicleDoor, fitDoorLinings } from '../vehicles/door.js';
+import { smoothDoorSeam } from '../vehicles/door-seam.js';
 import { SCORPIO_S11 } from '../vehicles/scorpio-s11.js';
 import { buildInterior, CarInterior, lineCabin } from '../vehicles/car-interior.js';
 import { detailTrafficBody, detailTrafficLamp, detailTrafficTyre } from '../vehicles/traffic-car-detail.js';
@@ -180,7 +181,9 @@ export class PlayerVehicle {
     const detailedExterior = (vd.exteriorOnly || (vd.clearCabin && !vd.cabinProfile)) && !this.trafficOnly;
     this.paint = new Map(); this.paintColor = options.paint || null;
     const wheelSet = new Set(vd.wheels.map((w) => w.node));
-    const model = vd.closeBike?.() || detailed || vd.node, src = model.clone(true);
+    const model = vd.closeBike?.() || detailed || vd.node;
+    smoothDoorSeam(model, variant);
+    const src = model.clone(true);
     src.position.set(0, 0, 0); src.rotation.set(0, 0, 0); src.scale.set(1, 1, 1); src.updateMatrixWorld(true);
     // lamp unit by day: clear lens over a chrome reflector, not a flat cream disc
     this.headMat = new THREE.MeshStandardMaterial(classic
@@ -302,6 +305,7 @@ export class PlayerVehicle {
       const parts = [];
       src.traverse(o => { if (o.isMesh && /^(handle|grip)/.test(o.name)) parts.push(o); });
       for (const part of parts) bar.attach(part);
+      if (variant === 'Auto') bar.position.z -= .08;   // off the nose panel, room for the knuckles
     }
     this.doors = new Map();
     if (this.hasCabinDoors) for (const [side, name] of [[-1,'driver'],[1,'passenger']]) {
@@ -814,7 +818,8 @@ export class PlayerVehicle {
       this.body.rotation.set(pitch * scale, 0, this.type === 'bike' ? this.lean : roll * scale);
     }
     // about 14:1 steering ratio; the pivot z axis points away from the driver, so a left turn is a negative (anticlockwise) angle
-    if (this.handlebar) this.handlebar.rotation.y = this.steerAngle;
+    // A rickshaw's wide bars stand close behind the nose: turned as far as the wheel, a fist went out through the panel.
+    if (this.handlebar) this.handlebar.rotation.y = BAR_LOCK * Math.tanh(this.steerAngle / BAR_LOCK);
     if (this.bars) this.bars.rotation.y = this.steerAngle;
     if (this.steerWheel) this.steerWheel.rotation.z = THREE.MathUtils.clamp(-this.steerAngle * 14, -8.8, 8.8);
     this.interior?.update(this.speed, night);
@@ -890,6 +895,10 @@ export class PlayerVehicle {
 
 // ---------- on foot ----------
 export const RECOVERY_SECONDS = 3.2;
+const BAR_LOCK = .25;
+const STRUCK = 2.6;   // m/s: a slower bumper only nudges a man aside
+const HURTS = 9.4;    // m/s: a fall slower than this does no harm (gameplay/parachute.js fallDamage)
+const struckBox = {}, struckPush = {};
 export class Walker {
   constructor(scene) {
     const tpl = A.hero || A.people[0];
@@ -903,8 +912,33 @@ export class Walker {
     this.group.visible = false;
   }
   get r() { return 0.46; }
+  // A vehicle that runs into him takes him off his feet: thrown along with it and a little up, down on his back, and
+  // up again by himself. The blow hurts like a fall of its speed.
+  strike(cars) {
+    for (const v of cars) {
+      const ox = v.wreck?.vx ?? v.vx ?? (v.speed || 0) * Math.sin(v.yaw), oz = v.wreck?.vz ?? v.vz ?? (v.speed || 0) * Math.cos(v.yaw);
+      if (Math.hypot(ox, oz) < STRUCK || !sameLevel(this.y, 1.65, v)) continue;
+      const hit = circleOBB(this.x, this.z, this.r, vehicleBox(v, struckBox), struckPush);
+      const d = hit && Math.hypot(hit.x, hit.z);
+      if (!d) continue;
+      const nx = hit.x / d, nz = hit.z / d, blow = ox * nx + oz * nz;
+      // his own run into its side is not the vehicle's doing
+      if (blow < STRUCK || blow - this.vx * nx - this.vz * nz < STRUCK) continue;
+      const fly = Math.min(blow, 13);
+      this.vx = ox * .3 + nx * fly * .55; this.vz = oz * .3 + nz * fly * .55;
+      this.vy = Math.min(3.6, blow * .32); this.ground = false; this.airTime = 0; this.climb = 0;
+      this.yaw = Math.atan2(-nx, -nz); this.yawRate = 0;
+      this.tumble = this.tumbleFor = THREE.MathUtils.lerp(2.3, RECOVERY_SECONDS, THREE.MathUtils.smoothstep(blow, 3, 9));
+      this.gesture = null; this.stumble = 0; this.landWeight = 0;
+      this.onStruck?.(v, blow);
+      this.onFall?.(HURTS + (blow - STRUCK) * .9);
+      return;
+    }
+  }
   update(dt, inp, camYaw, world, traffic, vehicles, pedestrians = []) {
-    let mx = inp.mx, mz = inp.mz;
+    this.tumble = Math.max(0, (this.tumble || 0) - dt);
+    const down = this.tumble > 0;
+    let mx = down ? 0 : inp.mx, mz = down ? 0 : inp.mz;
     const len = Math.hypot(mx, mz);
     const back = !inp.goal && mz < -.1 && Math.abs(mx) < .5;
     // wading: the deeper the water, the slower the stride (no sprinting once it is over the knees)
@@ -912,10 +946,10 @@ export class Walker {
     const run = inp.run && wade < .45;
     const limit = (inp.guarding ? 1.05 : inp.crouch ? .83 : back ? 1.04 : run ? 5.15 : inp.jog || inp.run ? 2.75 : 1.45) * (1 - wade * .5);
     let target = 0, dx = 0, dz = 0, facing = this.yaw;
-    if (inp.goal) {
+    if (inp.goal && !down) {
       dx = inp.goal.x - this.x; dz = inp.goal.z - this.z;
       const distance = Math.hypot(dx, dz);
-      if (distance > .035) { dx /= distance; dz /= distance; target = Math.min(1.55, distance * 4); }
+      if (distance > .035) { dx /= distance; dz /= distance; target = Math.min((inp.goal.pace || 1.55) * (1 - wade * .5), distance * 4 + (inp.goal.pass ? .9 : 0)); }
       facing = distance > .18 ? Math.atan2(dx, dz) : inp.goal.yaw;
     } else if (len > 0.01) {
       mx /= Math.max(len, 1); mz /= Math.max(len, 1);
@@ -948,8 +982,10 @@ export class Walker {
       dz = Math.cos(heading) * amount;
     }
     target *= traction;
-    this.vx = THREE.MathUtils.damp(this.vx, dx * target, target ? 8 : 11, dt);
-    this.vz = THREE.MathUtils.damp(this.vz, dz * target, target ? 8 : 11, dt);
+    // off his feet he flies on, then slides to a stop on the road
+    const hold = down ? (this.ground ? 4.2 : .2) : target ? 8 : 11;
+    this.vx = THREE.MathUtils.damp(this.vx, dx * target, hold, dt);
+    this.vz = THREE.MathUtils.damp(this.vz, dz * target, hold, dt);
     this.speed = Math.hypot(this.vx, this.vz);
     if (this.speed < .03 && !target) this.speed = this.vx = this.vz = 0;
     const beforeX = this.x, beforeZ = this.z;
@@ -983,6 +1019,9 @@ export class Walker {
       this.speed *= yields ? 0.9 : 0.7;
     }
     const touching = [...traffic.near(this.x, this.z, 10), ...vehicles];
+    if (!down) this.strike(touching);
+    // the legs of a man lying down take up road too
+    this.fall = down ? Math.min(1, (this.tumbleFor - this.tumble) * 2.5) * THREE.MathUtils.smoothstep(this.tumble, .3, 1.2) : 0;
     if (separatePedestrian(this, touching, this.r)) {
       this.speed *= 0.28;
       const retreat = bounds(this.x, this.z, this.r, world, true, beforeX, this.y);
@@ -995,7 +1034,7 @@ export class Walker {
     // vertical
     const surface = world.walkAt || world.heightAt;
     const h = Math.max(propHeight,surface(this.x, this.z, this.y));
-    if (inp.jump && this.ground && !inp.crouch) {
+    if (inp.jump && this.ground && !inp.crouch && !down) {
       this.vy = this.climb || 4.6; this.ground = false; this.airTime = 0;
     }
     this.climb = 0;
@@ -1014,7 +1053,7 @@ export class Walker {
     }
     const intended = Math.hypot(this.vx, this.vz) * dt;
     const distance = Math.min(intended, Math.hypot(this.x - beforeX, this.z - beforeZ));
-    if (this.ground && priorSpeed > 2.4 && intended > .02 && distance < intended * .27 && !this.stumble) this.stumble = .46;
+    if (this.ground && priorSpeed > 2.4 && intended > .02 && distance < intended * .27 && !this.stumble && !this.tumble) this.stumble = .46;
     const actualSpeed = distance / Math.max(dt, 0.001);
     // turning on the spot is done by the standing feet stepping round (Avatar.settleFeet), not by playing the walk
     const turnStride = this.ground && actualSpeed > .12 && actualSpeed < .45 ? Math.abs(turn) * .24 : 0;
@@ -1051,12 +1090,14 @@ export class Walker {
     }
     const {hop, knock, getup} = this.av.tpl.clips;
     let recovery = null;
-    if (inp.recovery && this.ground && knock && getup) {
+    // Knocked out, or only knocked down: whichever takes longer.
+    const lying = Math.max(inp.recovery || 0, this.tumble), whole = inp.recovery > this.tumble ? RECOVERY_SECONDS : this.tumbleFor;
+    if (lying && (this.ground || this.tumble) && knock && getup) {
       // Finish the authored get-up just as controls return.
-      const rise = Math.min(1.6, getup.duration);
-      recovery = inp.recovery > rise
-        ? ['knock', (RECOVERY_SECONDS - inp.recovery) * Math.max(1, knock.duration / (RECOVERY_SECONDS - rise))]
-        : ['getup', (1 - inp.recovery / rise) * getup.duration];
+      const rise = Math.min(1.6, getup.duration, whole * .55);
+      recovery = lying > rise
+        ? ['knock', Math.min(.79, whole - lying)]   // its last key is the first pose again (people/crowd.js)
+        : ['getup', (1 - lying / rise) * getup.duration];
     }
     if (this.gesture && ((this.gesture.elapsed += dt) >= this.gesture.duration || this.flinch || !this.ground))
       this.gesture = null;

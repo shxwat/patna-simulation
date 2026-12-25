@@ -1,16 +1,19 @@
 // The low concrete divider of the Kurji - Digha road (Ashok Rajpath west of the Kurji bridge).
 //
 // verified: a plain straight-sided block painted in black and yellow panels past St. Michael's (rides of 2020, 2022, 2023
-//   and 2025), bare grey concrete through the Digha market (late 2025), black and off-white at Digha Thana (photograph);
-//   none between the Kurji bridge and Kurji More.
-// approx: panels .55 m long and .5 m high, scaled from the cars beside them; where each paint begins; where the cuts are.
+//   and 2025), bare grey concrete from Gate No. 93 (ride of 2025) through the Digha market (late 2025) and on to z -5660 (seen from above, March 2026), black and off-white at Digha Thana (photograph);
+//   none between the Kurji bridge and Kurji More; between Gate No. 88 and 93 long stretches without blocks, only a level dusty
+//   strip about 1 m wide with a broken white line on either side (rides of 2025 and 2026); an end is a plain square block.
+// approx: panels .55 m long and .5 m high, scaled from the cars beside them; where each paint and each level strip begins; where the cuts are.
 //   A cut is left at every mapped cross-over between the two carriageways.
-// The two mapped centre lines stand 5 - 8 m apart, too close for city-medians.js, which wants a clear strip between them.
+// The two mapped centre lines stand 5 - 8 m apart, too close for city-medians.js, which wants a clear strip between them;
+// from the Atal Path flyover on they are the closest, 5.1 - 6.5 m.
 import * as THREE from 'three';
 import { paint, merge } from '../core/geo.js';
 import { SpatialGrid } from './city.js';
 
 export const DIVIDER = { half: .19, height: .5, panel: .55, minGap: 6.2, haatGap: 4.9, maxGap: 9.4, zMin: -5990, zMax: -3525 };
+const LEVEL = [[-4180, -4100], [-4330, -4240]];   // no blocks here, only the strip
 const ROAD = /^ashok rajpath$/i, TILE = 180;
 
 const segmentsOf = (streets, keep) => {
@@ -50,7 +53,7 @@ export function dividerRuns(W, D = DIVIDER) {
       const f = foot(p, x, z);
       if (!best || f.d < best.d) best = f;
     }
-    if (!best || best.d < (z < -4790 && z > -5165 ? D.haatGap : D.minGap) || best.d > (z > -3560 ? 11.5 : D.maxGap)) return null;   // they spread towards the Kurji bridge
+    if (!best || best.d < (z < -4790 ? D.haatGap : D.minGap) || best.d > (z > -3560 ? 11.5 : D.maxGap)) return null;   // they spread towards the Kurji bridge
     return [(x + best.px) / 2, (z + best.pz) / 2];
   };
   const open = (x, z) => {
@@ -59,14 +62,17 @@ export function dividerRuns(W, D = DIVIDER) {
     const y = W.terrainAt(x, z);
     return W.dividerAt?.(x, z) || W.trafficSurfaceAt?.(x, z, y, .5) || W.containsBuilding?.(x, z, .3);
   };
+  const least = (list, x, z) => { let d = Infinity; for (const m of list) d = Math.min(d, foot(m, x, z).d); return d; };
   const reaches = (s, x, z) => {
-    // the way passes within half a metre of the line close to this point: keep 5 m on either side clear for the turn
-    for (let t = 0; t <= s.len; t += 1) {
+    // the way passes through the strip between the two centre lines close to this point: keep 5 m on either side clear for
+    // the turn. Where the lines are close, a lane that ends at the near one is within reach too, but outside the strip.
+    let gap = 0;
+    for (let t = 0; t <= s.len; t += .5) {
       const px = s.x + s.tx * t, pz = s.z + s.tz * t;
       if (Math.hypot(px - x, pz - z) > 5.5) continue;
-      let near = Infinity;
-      for (const m of main) near = Math.min(near, foot(m, px, pz).d);
-      if (near > 2.2) return true;   // in the strip between the centre lines
+      gap ||= least(lead, x, z) + least(partner, x, z);
+      const a = least(lead, px, pz), b = least(partner, px, pz);
+      if (a > 1 && b > 1 && a + b < gap + .5) return true;
     }
     return false;
   };
@@ -87,10 +93,62 @@ export function dividerRuns(W, D = DIVIDER) {
   return runs;
 }
 
+// Dust over the gap between the two lanes, and the broken line on either side of it.
+// The asphalt is drawn 5 cm above the ground.
+function levelStrips(scene, terrain, runs, material) {
+  const dust = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const line = material.clone(); line.polygonOffset = true; line.polygonOffsetFactor = -3; line.polygonOffsetUnits = -3;
+  const across = [[-.85, 0], [-.5, .7], [-.15, .95], [.2, .85], [.5, .72], [.85, 0]], row = across.length;
+  for (const run of runs) {
+    const [x0, z0] = run[run.length >> 1], y0 = terrain.at(x0, z0), P = [], C = [], I = [], marks = [];
+    run.forEach(([x, z], i) => {
+      const [ax, az] = run[Math.max(0, i - 1)], [bx, bz] = run[Math.min(run.length - 1, i + 1)], len = Math.hypot(bx - ax, bz - az), nx = (bz - az) / len, nz = (ax - bx) / len;
+      const end = Math.min(1, i / 3, (run.length - 1 - i) / 3);
+      across.forEach(([u, cover], j) => {
+        const px = x + nx * u, pz = z + nz * u;
+        P.push(px - x0, terrain.at(px, pz) + .058 - y0, pz - z0);
+        const t = .9 + .1 * Math.sin(px * 3.1 + pz * 1.7) * Math.cos(pz * .8);
+        C.push(.34 * t, .27 * t, .185 * t, cover * end * (.68 + .22 * Math.sin(px * .9 + Math.sin(pz * .6) * 1.7) * Math.cos(pz * .23)));
+        if (i && j) { const a = (i - 1) * row + j - 1, c = a + row; I.push(a, c, a + 1, a + 1, c, c + 1); }
+      });
+      // every third dash is half worn away
+      for (const u of [-.62, .62]) {
+        const g = new THREE.PlaneGeometry(.12, i % 3 ? .5 : .34).rotateX(-Math.PI / 2).rotateY(Math.atan2(bx - ax, bz - az)), px = x + nx * u, pz = z + nz * u;
+        marks.push(paint(g.translate(px - x0, terrain.at(px, pz) + .064 - y0, pz - z0), i % 3 ? 0xc4c0b2 : 0x9d998d));
+      }
+    });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 4)); g.setIndex(I);
+    g.computeVertexNormals();
+    if (g.attributes.normal.getY(row) < 0) { for (let i = 0; i < I.length; i += 3) [I[i], I[i + 1]] = [I[i + 1], I[i]]; g.setIndex(I); g.computeVertexNormals(); }
+    const strip = new THREE.Group(), lod = new THREE.LOD(), a = new THREE.Mesh(g, dust), b = new THREE.Mesh(merge(marks), line);
+    for (const m of marks) m.dispose();
+    a.renderOrder = 1; b.renderOrder = 2; a.receiveShadow = b.receiveShadow = true; strip.add(a, b);
+    lod.name = 'Kurji - Digha level strip'; lod.position.set(x0, y0, z0); lod.addLevel(strip, 0); lod.addLevel(new THREE.Group(), 320, .04); scene.add(lod);
+  }
+}
+
+// The runs cut into blocks and level strips.
+function parts(runs) {
+  const blocks = [], strips = [];
+  for (const run of runs) {
+    let part = [], was = null;
+    const close = () => { if (part.length >= 6) (was ? strips : blocks).push(part); part = []; };
+    for (const p of run) {
+      const level = LEVEL.some(([a, b]) => p[1] > a && p[1] < b);
+      if (was !== null && level !== was) close();
+      part.push(p); was = level;
+    }
+    close();
+  }
+  return { blocks, strips };
+}
+
 export function kurjiDivider(scene, W, terrain, material) {
-  const runs = dividerRuns(W), tiles = new Map(), grid = new SpatialGrid(15);
+  const { blocks: runs, strips } = parts(dividerRuns(W)), tiles = new Map(), grid = new SpatialGrid(15);
   const { half, height } = DIVIDER;
-  const paintAt = (z) => z > -4600 ? [0x2d2b28, 0xc99a24] : z > -5400 ? [0x8f897d, 0x99927f] : [0x2c2b2a, 0xcfc8b6];
+  levelStrips(scene, terrain, strips, material);
+  const paintAt = (z) => z > -4365 ? [0x2d2b28, 0xc99a24] : z > -5690 ? [0x8f897d, 0x99927f] : [0x2c2b2a, 0xcfc8b6];
   // The shadow map holds the sunlit faces here. With the far ones, as elsewhere, the shadow of a block this low starts a
   // hand's breadth beside its foot, as a wavy dark line.
   material = material.clone(); material.shadowSide = THREE.FrontSide;
@@ -115,11 +173,6 @@ export function kurjiDivider(scene, W, terrain, material) {
         g.computeVertexNormals();
         tiles.get(key).push(paint(g, color));
       }
-    }
-    // every run ends in a rounded grey nose
-    for (const [n, m] of [[0, 1], [run.length - 1, run.length - 2]]) {
-      const [x, z] = run[n], [u, v] = run[m], key = Math.floor(((x + u) / 2) / TILE) + ':' + Math.floor(((z + v) / 2) / TILE);
-      tiles.get(key).push(paint(new THREE.CylinderGeometry(half * .88, half, height + .1, 12).translate(x, terrain.at(x, z) + (height - .14) / 2, z), 0x9b958a));
     }
     for (let i = 0; i < run.length - 1; i += 5) {
       const [ax, az] = run[i], [bx, bz] = run[Math.min(i + 5, run.length - 1)];
@@ -149,5 +202,5 @@ export function kurjiDivider(scene, W, terrain, material) {
     }
     return false;
   };
-  return { runs: runs.length, length: Math.round(length), tiles: tiles.size };
+  return { runs: runs.length, strips: strips.length, length: Math.round(length), tiles: tiles.size };
 }

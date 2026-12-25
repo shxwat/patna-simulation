@@ -67,6 +67,92 @@ function crossDistance(crossings, x, z) {
   return best;
 }
 
+// How far from (x, z) in the direction (nx, nz) the first spot `r` clear of every carriageway as it is drawn lies. Mapped
+// streets are often wider than their class, and a side street may run in where a kerb was expected. 0: none within `far`.
+function clearOf(W, x, z, nx, nz, from, far, r) {
+  for (let d = from; d <= far; d += .25) {
+    const px = x + nx * d, pz = z + nz * d;
+    if (W.streetCls(px, pz, r) < 0 && !W.containsBuilding?.(px, pz, r) && W.overheadAt?.(px, pz) == null) return d;
+  }
+  return 0;
+}
+
+// Weather on the plaster of the landmark models: soot and algae run down from the top of every wall in long uneven
+// streaks, each slab line stains a little, old repairs show as paler patches and the monsoon splashes mud on the foot.
+// Everything is computed from the model's own metres, so the clean tile texture never reads as a new blank wall.
+const WEATHERED = /^(plaster_dusty|gate_cream|gate_white)$/;
+function wallTops(geometry) {
+  // The streaks need to know where the face they are on ends above: the highest corner of each vertex's own face.
+  const p = geometry.attributes.position, ix = geometry.index, top = new Float32Array(p.count).fill(-1e3), n = ix ? ix.count : p.count;
+  for (let pass = 0; pass < 2; pass++) for (let i = 0; i < n; i += 3) {
+    const t = [0, 1, 2].map((k) => (ix ? ix.getX(i + k) : i + k)), y = Math.max(...t.map((v) => Math.max(p.getY(v), top[v])));
+    for (const v of t) top[v] = y;
+  }
+  geometry.setAttribute('aTop', new THREE.BufferAttribute(top, 1));
+}
+function weatherPlaster(mat) {
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
+      attribute float aTop; varying vec3 vWallP, vWallN; varying float vWallTop;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+      vWallP = position; vWallN = normal; vWallTop = aTop;`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec3 vWallP, vWallN; varying float vWallTop;
+      float wH(vec2 p) { p = fract(p * vec2(.1031, .1137)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 1.7 + p.y * 13.1); }
+      float wN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+        return mix(mix(wH(i), wH(i + vec2(1, 0)), f.x), mix(wH(i + vec2(0, 1)), wH(i + 1.), f.x), f.y); }`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+      if (abs(vWallN.y) < .5) {
+        float side = abs(vWallN.x) > .5 ? 1. : 0., y = vWallP.y, below = vWallTop - y;
+        float u = mix(vWallP.x, vWallP.z, side) + 37. * side + 91. * step(0., vWallN.x + vWallN.z) + 200.;
+        float blot = wN(vec2(u * .33, y * .27)) * .6 + wN(vec2(u * 1.3, y * .9)) * .4, grain = wN(vec2(u * 9., y * 7.));
+        vec3 c = diffuseColor.rgb;
+        c *= mix(vec3(.70, .66, .58), vec3(1.02, 1., .96), smoothstep(.2, .75, blot));
+        float mend = smoothstep(.70, .76, wN(vec2(u * .42 + 61., y * .55 + 17.)) + (grain - .5) * .05);
+        c = mix(c, vec3(dot(c, vec3(.33))) * vec3(1.03, 1., .95) * .86, mend * .75);
+        // Long runs: wide ones that reach far down and thin ones between them, frayed towards the end.
+        float wide = wN(vec2(u * .9, 3.)), thin = wN(vec2(u * 4.1 + y * .05, 7.)), hair = wN(vec2(u * 14., y * .35));
+        float run = min(vWallTop * .85, .7 + 19. * wide * (.12 + thin * thin));
+        float soot = smoothstep(run, run * .1, below) * (.42 + .75 * thin * (.55 + .45 * hair)) * smoothstep(1.5, 3., vWallTop);
+        soot = max(soot, smoothstep(.55, .05, below + grain * .3) * .85);
+        // the slab lines of the floors: a dark lip and short drips under it
+        float slab = mod(y - .35, 3.4), drop = 3.4 - slab;
+        soot = max(soot, smoothstep(.2 + 1.5 * thin * wide, 0., drop) * .5 * step(3.6, y) * smoothstep(.35, .6, wide + hair * .25));
+        c = mix(c, c * vec3(.25, .255, .225) + .004, clamp(soot, 0., 1.) * .88);
+        float splash = smoothstep(1.15, .1, y + (blot - .5) * 1.1);
+        c = mix(c, c * vec3(.50, .41, .31), splash * (.6 + .3 * grain));
+        diffuseColor.rgb = c;
+      }`);
+  };
+  mat.customProgramCacheKey = () => 'boring-road-weather';
+}
+// The models' big glass faces come as one bare sheet: aluminium frames every 1.2 m, panes that do not all lie in one
+// plane or one colour, a few with the blind down, and dust in their lower corners.
+function framedGlass(mat) {
+  const m = mat.clone();
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vPaneP, vPaneN;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPaneP = position; vPaneN = normal;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vPaneP, vPaneN;')
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+      if (abs(vPaneN.y) < .5) {
+        vec2 q = vec2(mix(vPaneP.x, vPaneP.z, step(.5, abs(vPaneN.x))) - .2, vPaneP.y - .2) / vec2(1.2, 1.7), id = floor(q), f = fract(q);
+        float h = fract(sin(dot(id, vec2(12.9898, 78.233))) * 43758.5453), w = max(fwidth(q.x), fwidth(q.y));
+        vec2 e = min(f, 1. - f) * vec2(1.2, 1.7);
+        float frame = 1. - smoothstep(.028, .034 + w, min(e.x, e.y));
+        diffuseColor.rgb *= .32 + .55 * h;
+        float blind = step(.72, h) * step(1. - fract(h * 17.3) * .8, f.y);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.42, .39, .33) * (.8 + .2 * step(.5, fract(f.y * 22.))), blind * .8);
+        float dust = smoothstep(.45, 0., f.y) * .25 + .06;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.44, .40, .33), dust);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.30, .31, .31), frame);
+        diffuseColor.a = max(diffuseColor.a, frame); roughnessFactor = mix(roughnessFactor + dust * .8, .5, frame);
+      }`);
+  };
+  m.customProgramCacheKey = () => 'boring-road-panes';
+  return m;
+}
+
 export function boringRoad(scene, W, terrain, { low = false } = {}) {
   const segs = corridor(W.streets);
   if (!segs.length) return 0;
@@ -120,7 +206,13 @@ export function boringRoad(scene, W, terrain, { low = false } = {}) {
     }
   }
   for (const [x, z, sg] of booths) {
-    const off = STREET_WIDTHS[sg.cls] / 2 + 1.4, bx = x + sg.tz * off + sg.tx * 9, bz = z - sg.tx * off + sg.tz * 9;
+    // On the corner, or a little further on where the cross street is a wide one.
+    let bx, bz, off = 0;
+    for (let on = 9; on <= 21 && !off; on += 3) {
+      const cx = x + sg.tx * on, cz = z + sg.tz * on, near = STREET_WIDTHS[sg.cls] / 2 + 1.4;
+      off = clearOf(W, cx, cz, sg.tz, -sg.tx, near, near + 5, 1); bx = cx + sg.tz * off; bz = cz - sg.tx * off;
+    }
+    if (!off) continue;
     kit.push(['police_booth', bx, bz, Math.atan2(-sg.tz, sg.tx)]);
     solid(bx, bz, .9, .9, 0);
   }
@@ -135,9 +227,11 @@ export function boringRoad(scene, W, terrain, { low = false } = {}) {
     }
     if (!best || bd > 60) continue;
     const { sg } = best, side = Math.sign((P.x - best.x) * sg.tz - (P.z - best.z) * sg.tx) || 1;
-    const nx = sg.tz * side, nz = -sg.tx * side, off = STREET_WIDTHS[sg.cls] / 2 + 1.3;
+    const nx = sg.tz * side, nz = -sg.tx * side, near = STREET_WIDTHS[sg.cls] / 2 + 1.3;
     ['cart_momo', 'cart_litti', 'cart_chai'].forEach((cart, i) => {
-      const x = best.x + nx * off + sg.tx * (i - 1) * 3.4, z = best.z + nz * off + sg.tz * (i - 1) * 3.4;
+      const cx = best.x + sg.tx * (i - 1) * 3.4, cz = best.z + sg.tz * (i - 1) * 3.4, off = clearOf(W, cx, cz, nx, nz, near, Math.max(near + 6, bd - P.d / 2), .9);
+      if (!off) return;
+      const x = cx + nx * off, z = cz + nz * off;
       kit.push([cart, x, z, Math.atan2(-nx, -nz)]);
       solid(x, z, 1.1, .7, Math.atan2(-nx, -nz));
     });
@@ -154,6 +248,7 @@ export function boringRoad(scene, W, terrain, { low = false } = {}) {
     root.traverse(o => {
       if (!o.isMesh) return;
       const m = o.material, g = GLOW[m.name];
+      if (!low && WEATHERED.test(m.name)) { wallTops(o.geometry); if (!Object.hasOwn(m, 'onBeforeCompile')) weatherPlaster(m); }
       o.castShadow = !/^(sign_lit|glass|lamp)/.test(m.name);
       o.receiveShadow = true;
       if (m.map) m.map.anisotropy = low ? 2 : 8;
@@ -168,10 +263,12 @@ export function boringRoad(scene, W, terrain, { low = false } = {}) {
     });
     const node = (id) => root.getObjectByName(id);
     // landmarks: one copy each
+    let panes = null;
     for (const P of BORING_PLOTS) {
       const src = node(P.id);
       if (!src) continue;
       const model = src.clone();
+      if (!low) model.traverse(o => { if (o.isMesh && o.material.name === 'glass') o.material = panes ||= framedGlass(o.material); });
       model.position.set(P.x, groundAt(P.x, P.z) - .05, P.z);
       model.rotation.set(0, P.yaw, 0);
       model.name = P.n;
@@ -234,10 +331,11 @@ function lohiaPathChakra(W, kit, solid) {
       let tx = (bx - ax) / L, tz = (bz - az) / L;
       if (tx * (HARTALI.x - mx) + tz * (HARTALI.z - mz) < 0) { tx = -tx; tz = -tz; }
       if (W.overheadAt?.(mx, mz) != null) continue;
-      const cls = Math.min(s.cls ?? 1, STREET_WIDTHS.length - 1), w = STREET_WIDTHS[cls];
-      // a one-way carriageway is spanned whole; a two-way road only on its inbound (left-hand) side
-      const span = (s.ow ? w : w / 2) + 2, shift = s.ow ? 0 : w / 4 + .5;
+      // The whole road is spanned: without a divider, a leg in the middle of it stands in a lane.
       const lx = -tz, lz = tx;   // left of travel
+      const left = clearOf(W, mx, mz, lx, lz, 3, 13, .8), right = clearOf(W, mx, mz, -lx, -lz, 3, 13, .8);
+      if (!left || !right) continue;
+      const span = left + right, shift = (left - right) / 2;
       const cx = mx + lx * shift, cz = mz + lz * shift;
       kit.push([ids[k], cx, cz, Math.atan2(-tx, -tz), span / 14]);
       for (const sgn of [-1, 1]) solid(cx + lx * sgn * span / 2, cz + lz * sgn * span / 2, .4, .4, 0);

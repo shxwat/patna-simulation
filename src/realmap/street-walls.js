@@ -2,6 +2,7 @@
 // city has a brick wall on the plot line, not open lawn: bare or plastered, stained by the monsoon, painted with
 // advertisements and warnings, with builders' sand and bricks heaped against it. Openings are left every few bays, so
 // a plot can still be entered. Placed once from the mapped streets and footprints; merged per 220 m block.
+import { underJunctionSpan } from './junction-spans.js';
 import * as THREE from 'three';
 import { box, merge, rng } from '../core/geo.js';
 import { pavedStreets, streetFootpath, streetWidth } from './network.js';
@@ -238,7 +239,7 @@ export function streetWalls(scene, W, quality) {
     || W.inYard?.(x, z, 1);   // so have the station and its forecourt
   const paved = pavedStreets(W);   // a side street's footpath stays open where the wall of the main road comes to it
   const free = (x, z, pad) => !(frontageBlocked(W, x, z, pad) || W.streetCls(x, z, 1.1) >= 0 || W.dividerAt?.(x, z)
-    || W.landClassAt(x, z) === 1 || W.overheadAt(x, z) != null || W.buildingWaterAt?.(x, z));
+    || W.landClassAt(x, z) === 1 || W.overheadAt(x, z) != null || underJunctionSpan(x, z, 1) || W.buildingWaterAt?.(x, z));
   const plot = (x, z) => BORING_PLOTS.some(P => Math.hypot(x - P.x, z - P.z) < Math.hypot(P.w, P.d) / 2 + 3);
   // the drive-in garages are built later: neither the wall nor its return, six metres back, may cross their plots
   const garage = (x, z, nx, nz) => [0, 2, 4, 6].some((d) => onSprayLot(x - nx * d, z - nz * d, 1.5));
@@ -326,7 +327,7 @@ export function streetWalls(scene, W, quality) {
       if (b.gate) { close(); continue; }
       const whole = b.s >= from - .1 && b.s + BAY <= to + .1;
       const drawn = span(b.s, b.s + BAY, whole ? b.id : base);
-      if (drawn && b.heap >= 0) { const [x, z] = at(b.s + 1.5); block(x, z).props.push([x + nx * .85, z + nz * .85, Math.atan2(tx, tz), b.heap]); }
+      if (drawn && b.heap >= 0) { const [x, z] = at(b.s + 1.5), hx = x + nx * .85, hz = z + nz * .85; if (!W.standingAt?.(hx, hz, 1.2)) block(x, z).props.push([hx, hz, Math.atan2(tx, tz), b.heap]); }
     }
     span(ends[1], to, base); close();
     // Where no other wall meets it, the wall turns the corner of the plot (open() has cleared 8 m behind it), as far as

@@ -429,6 +429,8 @@ function installQueries(W, F, stairs, runAt) {
         if (f.u > PU1 + 0.3 && stairs.length) {                   // off the side of the stairs: back into them
           const s = eb.s[f.i] + f.along, near = stairs.reduce((a, b) => (Math.abs(b.s - s) < Math.abs(a.s - s) ? b : a));
           const ds = near.s + Math.sign(s - near.s) * (STAIR_W / 2 - r - 0.1) - s;
+          // somebody who has come down on the stone slope far from any stairs simply stands on it
+          if (Math.abs(ds) > 3) return f.u < PITCH_END ? null : b0(x, z, r, foot, prevX, y);
           return { x: eb.tx[f.i] * ds, z: eb.tz[f.i] * ds };
         }
         return { x: eb.nx[f.i] * (hi - f.u), z: eb.nz[f.i] * (hi - f.u) };

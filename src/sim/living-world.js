@@ -191,7 +191,7 @@ export class LivingWorld {
     }
     if (lod === 2) return enter(m, queued ? 'queue' : 'travel', t);
     if (m.evading > t) return enter(m, 'evade', t);
-    if (m.arrived && path.curbLane && !v.plan && t > (m.parkAfter || 0) && v.speed < 3 && !queued && !red) {
+    if (m.arrived && path.curbLane && !v.plan && !v.turnProgress && !(v.onward && v.onward.from - v.s < 14) && t > (m.parkAfter || 0) && v.speed < 3 && !queued && !red) {
       m.parkAfter = t + 300;
       m.hold = t + 5 + 5 * a.patience;
       m.cap = 0;

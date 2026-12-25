@@ -66,13 +66,13 @@ function atlas() {
   });
   patch('service','#21385a',()=>{
     c.fillStyle='#924332';c.fillRect(48,0,33,128);c.fillStyle='#ddba78';c.fillRect(84,0,5,128);
-    c.fillStyle='#fff0c5';c.scale(1,2.7);c.font='bold 14px Arial';c.fillText('BIHAR POLICE',64,24);
+    c.fillStyle='#fff0c5';c.scale(1,2.7);c.font='bold 14px Arial';c.fillText('CITY POLICE',64,24);
   });
   patch('button','#9f845c',()=>stud(64,64,56));
   patch('sleeve','#1c2941',()=>{
     c.strokeStyle='#deb674';c.lineWidth=5;c.strokeRect(8,9,112,108);
     c.fillStyle='#ac4333';c.fillRect(12,13,104,32);
-    c.fillStyle='#ffe5a4';c.font='bold 17px Arial';c.fillText('BIHAR',64,30);
+    c.fillStyle='#ffe5a4';c.font='bold 17px Arial';c.fillText('CITY',64,30);
     c.font='bold 18px Arial';c.fillText('POLICE',64,98);
     c.font='36px serif';c.fillText('★',64,67);
   });

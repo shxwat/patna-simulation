@@ -5,8 +5,8 @@
 //   25.6451 N 85.0962 E; vehicles for the Gate 83, 88 and 93 ghats pass below the Ganga Path; the ghat boards with their
 //   wording and colours (video, October 2025); lane 88: a grey concrete lane between a white wall and brick houses, then
 //   bare earth.
-// approx: no photograph of the wall at a gate was found, so the piers are plain cement ones and the painted number is
-//   ours; which lane carries which number, apart from 93, follows the order of the lanes between the fixed points.
+// approx: no photograph of the wall at Gates 83 to 87 was found, so the piers here are plain cement
+//   ones and the painted number is ours (Gates 83 to 87; from Gate 88 west the wall itself stands, digha-flood-wall.js); which lane carries which number, apart from 93, follows the order of the lanes between the fixed points.
 import * as THREE from 'three';
 import { soilMaterial } from '../render/ground-pbr.js';
 import { streetWidth } from './network.js';
@@ -150,8 +150,8 @@ export function kurjiGates(scene, W, terrain, material) {
     const free = (x, z, r) => !W.containsBuilding(x, z, r) && W.streetCls(x, z, r * .6) < 0 && !W.bounds(x, z, r, true, x, terrain.at(x, z));
     let made = 0;
     for (const side of [1, -1]) {
-      // the first free place beside the lane, going in from the road
-      for (let s = 6; s < 22 && made < 2; s += .5) {
+      // the first free place beside the lane, going in from the road; from Gate 88 west the flood wall has piers of its own
+      for (let s = 6; s < 22 && made < 2 && !W.floodGates?.has(n); s += .5) {
         const off = side * (lane.half + .75), x = lane.p[0] + tx * s + tz * off, z = lane.p[1] + tz * s - tx * off;
         // clear of the kerb and of the line people walk along the main road
         if (!free(x, z, .42) || kerb(x, z) < 2) continue;
@@ -182,7 +182,7 @@ export function kurjiGates(scene, W, terrain, material) {
       }
       if (done) break;
     }
-    stats.gates.push([n, made]);
+    stats.gates.push([n, W.floodGates?.has(n) ? 'wall' : made]);
   }
   return stats;
 }

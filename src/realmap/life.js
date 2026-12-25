@@ -21,14 +21,16 @@ import { LifeFX } from '../world/drive-life.js';
 import { installThelas } from '../world/patna-props.js';
 import { boxesOverlap, circleOBB, vehicleBox } from '../core/collision.js';
 import { contactMaterial, vehicleCaster } from '../vehicles/vehicle-shadows.js';
-import { Land, CW_IN, PARAPET, WATER_Y } from './data.js';
+import { Land, CW_IN, CW_OUT, PARAPET, WATER_Y } from './data.js';
 import { buildPromenade, RoadFrame, PU0, PU1, PY, LEDGE, STAIR_END, STAIR_W } from './promenade.js';
 import { layoutChowpati, buildChowpati, chowDensity, stallLocal } from './chowpati.js';   // digha2
-import { spotBlocked, reserveLanes, marketRoads, addTextiles, installMarket, inBazaar } from './market.js';
+import { spotBlocked, reserveLanes, marketRoads, addTextiles, installMarket, inBazaar, pavingLift, levelLift, solidIn, standLevel } from './market.js';
+import { clutterGround } from './street-clutter.js';
 import { streetFootpath, streetWidth } from './network.js';
 import { streetCrowdLayout, streetThelaSpots } from './bailey-road.js';
 import { StateStore } from '../stream/state.js';   // sim14: persistent entity state
 import { person } from '../people/person.js';
+import { cityTransform } from '../locations/patna-junction/geo.js';
 import { onSprayLot } from '../gameplay/spray-lots.js';
 
 const CH = 100;                 // crowd chunk length along the road (m)
@@ -164,6 +166,24 @@ export function realLife(scene, world, quality = {}, paths = []) {
     }
   }
   if (W.unifiedCity) reserveLanes(W);
+  // The station with its flyovers is built only when the player comes near, after everything here has its place.
+  const byStation = (x, z) => W.unifiedCity && Math.hypot(x - cityTransform.origin.x, z - cityTransform.origin.z) < 900;
+  // Whether a ramp is in the way of a box on the ground: too low to stand under, or its side runs through.
+  const rampOver = (x, z, yaw, hw, hl) => {
+    const c = Math.cos(yaw), s = Math.sin(yaw), n = Math.ceil(hl / .7); let open = 0, low = 1e9, high = -1e9;
+    for (let i = -n; i <= n; i++) for (const u of [-hw, 0, hw]) {
+      const px = x + u * c + i / n * hl * s, pz = z - u * s + i / n * hl * c, ground = W.terrainAt(px, pz), h = W.deckAt(px, pz, ground);   // the lowest one here
+      if (h === null) open++; else if (h - ground < 3.2) return true; else { low = Math.min(low, h); high = Math.max(high, h); }
+    }
+    return high > low + 1 || (open > 0 && high >= low);   // the edge of one: an embankment is walled down to the ground
+  };
+  if (W.streetTiles) clutterGround({
+    level: (x, z, yaw, hw, hl) => levelLift(W, x, z, yaw, hw, hl), lift: (x, z) => pavingLift(W, x, z),
+    clear: (x, z, yaw, hw, hl, y) => {
+      if (hl > 1.5 && byStation(x, z) && !W.stationHome) return false;   // a fence would run into a pier
+      return !solidIn(W, x, z, yaw, hw, hl, y) && !rampOver(x, z, yaw, hw, hl);
+    },
+  });
   const mapped = [...(W.baileyRoad?.footways ?? []), ...(W.cityStreetActivity?.footways ?? [])];
   const streetFrontages = W.unifiedCity ? marketRoads(W, mapped) : mapped;
   const roadsideStalls = W.unifiedCity ? streetThelaSpots(W, streetFrontages, quality) : [];
@@ -181,6 +201,7 @@ export function realLife(scene, world, quality = {}, paths = []) {
       if (st.model) st.variant=variant++%3;
     }
     addTextiles(W, streetFrontages, roadsideStalls, quality);
+    for (let i = roadsideStalls.length; i--;) if (!standLevel(W, roadsideStalls[i])) roadsideStalls.splice(i, 1);
     installMarket(scene, W, roadsideStalls, quality);
     streetBoards(scene, W, quality);
   }
@@ -238,10 +259,19 @@ export function realLife(scene, world, quality = {}, paths = []) {
   const checkpoint = (Fc, s0) => {
     sites.push({ frame: Fc, s: s0 });
     const yawT = (p) => Math.atan2(p.tx, p.tz);
-    for (let k = 0; k < 4; k++) { const p = Fc.at(s0 - k * 2.6, 6.3 - k * 0.12); items.push({ kind: 'bar', x: p.x, z: p.z, y: 0, yaw: yawT(p) + 0.18 + (R() - 0.5) * 0.12 }); }
-    for (let k = 0; k < 9; k++) { const p = Fc.at(s0 - 12 - k * 3, 4.3); items.push({ kind: 'cone', x: p.x, z: p.z, y: 0, yaw: 0 }); }
+    for (let k = 0; k < 4; k++) { const p = Fc.at(s0 - k * 2.6, CW_OUT - .9 - k * 0.02); items.push({ kind: 'bar', x: p.x, z: p.z, y: 0, yaw: yawT(p) + 0.18 + (R() - 0.5) * 0.12 }); }
+    for (let k = 0; k < 9; k++) { const p = Fc.at(s0 - 12 - k * 3, CW_OUT - 1.05); items.push({ kind: 'cone', x: p.x, z: p.z, y: 0, yaw: 0 }); }
     { const p = Fc.at(s0 + 6, CW_IN + 0.5); items.push({ kind: 'bar', x: p.x, z: p.z, y: 0, yaw: yawT(p) + Math.PI / 2 }); }
-    { const p = Fc.at(s0 + 9, 5.4); jeeps.push({ x: p.x, y: 0, z: p.z, yaw: yawT(p) }); }
+    // The road has no room for a standing jeep: buses in the slow lane queued behind it. Both jeeps stand on the promenade
+    // across the kerb, at the nearest gap between the stalls (whose customers' bikes stand by the kerb too); on the viaduct
+    // there is no such place and the barriers do alone.
+    const o = Fc.at(s0, 0), from = F.near(o.x, o.z, -1, {}).s;
+    for (let k = 2; k < 150; k++) {
+      const p = F.at(from + (k % 2 ? -4 : 4) * (k >> 1), PU0 + 1.25), s = W.cws[0].s[p.i];
+      if (!W.cws[0]._prom?.[p.i - 1] || !W.cws[0]._prom[p.i + 1] || stalls.some((q) => q.s > s - 8 && q.s < s + 6 && Math.hypot(q.x - p.x, q.z - p.z) < 11)
+        || jeeps.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 8)) continue;
+      jeeps.push({ x: p.x, y: PY, z: p.z, yaw: yawT(p) }); break;
+    }
   };
   for (const s of [1800, 4950, 11100]) {
     if (Math.abs(s - spS) < 70) continue;
@@ -257,17 +287,20 @@ export function realLife(scene, world, quality = {}, paths = []) {
   const parked = [];
   let settle = null, settledAt = -1;
   {
-    const carNames = ['Alto', 'Swift', 'Baleno', 'Creta', 'Scorpio', 'Auto', 'Omni', 'M800', 'Ambassador', 'Eeco'].filter((n) => A.veh[n]);
+    // the shoulder is narrow: only autos waiting for a fare, close to the kerb, so that a bus passes in the slow lane
+    const carNames = ['Auto'].filter((n) => A.veh[n]);
     const nearCp = (s) => cpS.some((c) => s > c - 50 && s < c + 18) || (s > spS - 15 && s < spS + 160);   // keep the road ahead of the player's start clear
     const cars = (s0, s1, prob) => {
       for (let s = s0; s < s1; s += 6.8) {
         if (R() > prob || nearCp(s)) continue;
-        const variant = carNames[(R() * carNames.length) | 0], vd = A.veh[variant], p = F.at(s + rr(-0.4, 0.4), 5.45 + rr(-0.1, 0.12));
+        const variant = carNames[(R() * carNames.length) | 0], vd = A.veh[variant], p = F.at(s + rr(-0.4, 0.4), CW_OUT - .05 - vd.W / 2 + rr(-0.06, 0.03));
         const type = Object.keys(VARIANTS).find((k) => VARIANTS[k].includes(variant)) || 'hatch';
         const yaw = Math.atan2(p.tx, p.tz) + rr(-0.03, 0.03);
         // sim14: a stable key per row slot; a car the player took stays gone when its stretch is rebuilt
         const key = 'parked:' + Math.round(p.x) + ':' + Math.round(p.z);
         if (W.state.get(key)?.gone) continue;
+        const before = F.at(s - 22, 0, {}), after = F.at(s + 22, 0, {});
+        if (before.tx * after.tx + before.tz * after.tz < .998) continue;   // nobody stops in a bend of so narrow a road
         parked.push({ variant, type, parked: true, x: p.x, y: 0, z: p.z, yaw, speed: 0, dims: { W: vd.W, H: vd.H, L: vd.L }, rl: true, key });
       }
     };
@@ -282,13 +315,21 @@ export function realLife(scene, world, quality = {}, paths = []) {
       }
     }
     const footpathY = (x, z, baseY) => Math.max(baseY, W.walkAt(x, z, baseY));
+    // A motorcycle's own outline: handlebars and both mudguards.
+    const outline = (x, z, yaw) => ({ x, z, hw: .4, hl: 1.03, c: Math.cos(yaw), s: Math.sin(yaw) });
+    const clash = (x, z, yaw) => {
+      const own = outline(x, z, yaw);
+      return bikes.some((o) => Math.abs(o.x - x) < 2.2 && Math.abs(o.z - z) < 2.2 && boxesOverlap(own, outline(o.x, o.z, o.yaw)))
+        || parked.some((o) => Math.abs(o.x - x) < 4 && Math.abs(o.z - z) < 4 && boxesOverlap(own, vehicleBox(o))) || solidIn(W, x, z, yaw, .4, 1.03)
+        || !!W.bounds?.(x + own.s * .75, z + own.c * .75, .4, true, x, W.terrainAt(x, z)) || !!W.bounds?.(x - own.s * .75, z - own.c * .75, .4, true, x, W.terrainAt(x, z));
+    };
     for (const st of roadsideStalls) {
       if (!bikeNames.length) break;
       for (const meters of [-3.1, -4.8]) {
         const x = st.x + st.dx * meters, z = st.z + st.dz * meters;
         if (W.streetCls(x, z, 1.1) >= 0 || W.trafficSurfaceAt?.(x, z, st.y, 0.55) || spotBlocked(W, x, z, 1.0)) continue;
-        if (bikes.some((bike) => Math.hypot(bike.x - x, bike.z - z) < 2)) continue;
         const yaw = Math.atan2(st.dx, st.dz) - st.side * 0.72;
+        if (clash(x, z, yaw)) continue;
         bikes.push({ variant: bikeNames[(R() * bikeNames.length) | 0], x, kerb: true, y: footpathY(x, z, W.terrainAt(x, z)), z, yaw, seed: R() });
       }
     }
@@ -322,7 +363,7 @@ export function realLife(scene, world, quality = {}, paths = []) {
                   const azp = az + dz * (along + a * 3.4) - dx * side * (curb + 1.8);
                   const ay = W.terrainAt(axp, azp);
                   if (W.streetCls(axp, azp, 1.35) >= 0 || W.trafficSurfaceAt?.(axp, azp, ay, 0.7) || spotBlocked(W, axp, azp, 0.95) || W.bounds?.(axp, azp, 0.95, true, axp, ay)) continue;
-                  if (roadsideStalls.some((st) => Math.hypot(st.x - axp, st.z - azp) < 4)) continue;
+                  if (roadsideStalls.some((st) => Math.hypot(st.x - axp, st.z - azp) < 4) || bikes.some((o) => Math.hypot(o.x - axp, o.z - azp) < 2.6)) continue;
                   const vn = autoStands[(a + i) % autoStands.length], vd = A.veh[vn];
                   const yaw = Math.atan2(dx, dz) + (R() - 0.5) * 0.14;
                   const key = 'parked:stand:' + Math.round(axp) + ':' + Math.round(azp);
@@ -333,7 +374,7 @@ export function realLife(scene, world, quality = {}, paths = []) {
                   const bxp = bx0 + dx * (b * 1.35), bzp = bz0 + dz * (b * 1.35);
                   const by = W.terrainAt(bxp, bzp);
                   if (W.streetCls(bxp, bzp, 1.1) >= 0 || W.trafficSurfaceAt?.(bxp, bzp, by, 0.55) || spotBlocked(W, bxp, bzp, 0.95)) continue;
-                  if (bikes.some((bk) => Math.hypot(bk.x - bxp, bk.z - bzp) < 1.8) || roadsideStalls.some((st) => Math.hypot(st.x - bxp, st.z - bzp) < 3)) continue;
+                  if (clash(bxp, bzp, Math.atan2(dx, dz) - side * 0.68) || roadsideStalls.some((st) => Math.hypot(st.x - bxp, st.z - bzp) < 3)) continue;
                   bikes.push({ variant: bikeNames[(R() * bikeNames.length) | 0], kerb: true, x: bxp, y: footpathY(bxp, bzp, by), z: bzp, yaw: Math.atan2(dx, dz) - side * 0.68, seed: R() });
                 }
               }
@@ -357,7 +398,7 @@ export function realLife(scene, world, quality = {}, paths = []) {
             if (W.dividerAt?.(x, z) || W.streetCls(x, z, 1.15) >= 0 || W.trafficSurfaceAt?.(x, z, y, .55) || spotBlocked(W, x, z, .95) || W.landClassAt(x, z) === 1
               || W.overheadAt(x, z) != null || W.bounds?.(x, z, .8, true, x, y) || city.some((p) => Math.hypot(p.x - x, p.z - z) < 9)
               || parked.some((p) => Math.abs(p.x - x) < 3 && Math.abs(p.z - z) < 3) || roadsideStalls.some((p) => Math.abs(p.x - x) < 3 && Math.abs(p.z - z) < 3)
-              || bikes.some((p) => Math.hypot(p.x - x, p.z - z) < .85)) continue;
+              || clash(x, z, Math.atan2(dz * side, -dx * side))) continue;
             bikes.push({ variant: bikeNames[(R() * bikeNames.length) | 0], kerb: true, x, y: footpathY(x, z, y), z, yaw: Math.atan2(dz * side, -dx * side) + rr(-.13, .13) * .5, seed: R() });
           }
         }
@@ -386,7 +427,7 @@ export function realLife(scene, world, quality = {}, paths = []) {
     }
     // nobody parks in the mouth of a drive-in garage
     for (let i = bikes.length; i--;) if (onSprayLot(bikes[i].x, bikes[i].z, 1.2)) bikes.splice(i, 1);
-    for (const b of bikes) W.addOBB(b.x, b.z, 0.42, 1.05, b.yaw, b.y, 1.4);
+    for (const b of bikes) b.box = W.addOBB(b.x, b.z, 0.42, 1.05, b.yaw, b.y, 1.4);
     W.parkedBikes = bikes;
     // Street clutter and trees are laid out later, tile by tile: they ask here whether a parked vehicle or a stall
     // already has the place.
@@ -398,20 +439,75 @@ export function realLife(scene, world, quality = {}, paths = []) {
     };
     // The height of a footpath is known only once its street tile has arrived: until then these stand on the bare
     // ground 15 cm below it.
-    const unsettled = [];
-    settle = (focus) => {
-      for (let i = unsettled.length; i--;) {
-        const [v, draw] = unsettled[i];
-        if (Math.abs(v.x - focus.x) > 500 || Math.abs(v.z - focus.z) > 500 || !W.streetTiles.readyAt(v.x, v.z)) continue;
-        unsettled.splice(i, 1);
-        if (v.loc.y < v.y) continue;   // taken meanwhile
-        // Each wheel stands on what is under it: one of them may be up on the kerb.
-        const half = v.dims ? v.dims.L * .32 : .64, sx = Math.sin(v.yaw) * half, sz = Math.cos(v.yaw) * half;
-        const front = footpathY(v.x + sx, v.z + sz, v.y), back = footpathY(v.x - sx, v.z - sz, v.y), y = (front + back) / 2;
-        if (Math.max(front, back) > v.y + .3 || (y < v.y + .01 && Math.abs(front - back) < .01)) continue;
-        v.y = y; v.pitch = -Math.asin((front - back) / (2 * half)); draw();
-      }
+    // where the wheels of a model touch the ground, front ones first
+    const hubCache = new Map(), hubs = (variant) => {
+      if (hubCache.has(variant)) return hubCache.get(variant);
+      const found = new Map();
+      for (const part of A.veh[variant].parts) { const wc = part.wheel && part.geo.attributes.wc; if (wc) for (let i = 0; i < wc.count; i++) if (wc.getY(i) > .05) found.set(wc.getX(i).toFixed(2) + ':' + wc.getZ(i).toFixed(2), { x: wc.getX(i), z: wc.getZ(i) }); }
+      const list = [...found.values()].sort((a, b) => b.z - a.z);
+      if (list.length < 2) list.splice(0, list.length, { x: 0, z: A.veh[variant].L * .32 }, { x: 0, z: -A.veh[variant].L * .32 });
+      hubCache.set(variant, list);
+      return list;
     };
+    // Kept by tile, so that they settle wherever a tile is drawn: a film camera or a drone may be far from the player.
+    const unsettled = new Map(), tileOf = (v) => Math.floor(v.x / W.streetTiles.size) + ':' + Math.floor(v.z / W.streetTiles.size);
+    // What was not there when these were placed: the detailed houses of the tile, and the piers and ramps by the station.
+    const built = (v) => {
+      const hw = v.dims ? v.dims.W / 2 : .3, hl = v.dims ? v.dims.L / 2 : .95, c = Math.cos(v.yaw), s = Math.sin(v.yaw);
+      if ([-1, 0, 1].some((e) => { const d = e * (hl - .3), x = v.x + s * d, z = v.z + c * d; return !!W.bounds(x, z, .3, true, x, v.y); })) return true;
+      return rampOver(v.x, v.z, v.yaw, hw + .1, hl + .1);
+    };
+    const clearAway = (list) => {
+      const gone = list.filter((v) => v.loc.y >= v.y && built(v)); if (!gone.length) return;
+      for (const v of gone) { v.gone = true; v.loc.set(0, -1e6, 0); }
+      const boxes = gone.flatMap((v) => v.box || []); if (boxes.length) W.houses.removeSolids(boxes);
+      W.refreshScenery?.();
+    };
+    const stationSide = [...parked, ...bikes].filter((v) => v.kerb && byStation(v.x, v.z));
+    // A few in one frame; true while there are more to do.
+    settle = () => {
+      let room = 24;
+      if (W.stationHome && stationSide.length) clearAway(stationSide.splice(-40));
+      for (const [key, waiting] of unsettled) {
+        if (!W.streetTiles.readyAt(waiting[0][0].x, waiting[0][0].z)) continue;
+        const left = waiting.filter(([v, draw]) => {
+          if (v.loc.y < v.y) return false;   // taken meanwhile
+          if (room <= 0) return true;
+          // Each wheel stands on what is under it: one of them may be up on the kerb. A tyre that would stand across
+          // the edge itself, half in the paving, is rolled on or back until it is clear of it.
+          const wheels = hubs(v.variant), s = Math.sin(v.yaw), c = Math.cos(v.yaw), front = wheels[0].z, back = wheels.at(-1).z;
+          if (![front + .6, back - .6].every((d) => W.streetTiles.readyAt(v.x + s * d, v.z + c * d))) return true;   // one wheel in the next tile
+          room--;
+          const under = (hub, along, aside, roll) => {
+            const d = hub.z + along + roll, u = hub.x + aside, x = v.x + s * d + c * u, z = v.z + c * d - s * u;
+            return footpathY(x, z, W.terrainAt(x, z));
+          };
+          const stand = (along, aside) => {   // the height of every wheel, or null
+            const heights = wheels.map((hub) => { const h = [-.22, 0, .22].map((roll) => under(hub, along, aside, roll)); return Math.max(...h) - Math.min(...h) < .03 ? h[1] : null; });
+            const level = heights.every((h, i) => h !== null && wheels.every((w, j) => Math.abs(w.z - wheels[i].z) > .2 || Math.abs(heights[j] - h) < .03));
+            return level ? heights : null;
+          };
+          let heights = null, moved = [0, 0];
+          for (const aside of v.dims ? [0, .2, -.2, .4, -.4] : [0]) for (const along of [0, .1, -.1, .2, -.2, .3, -.3, .4, -.4]) {
+            if (heights || (aside && W.streetCls(v.x + c * aside, v.z - s * aside, 1.3) >= 0)) continue;
+            heights = stand(along, aside); if (heights) moved = [along, aside];
+          }
+          heights ||= wheels.map((hub) => under(hub, 0, 0, 0));
+          const hf = heights[0], hb = heights.at(-1), slope = (hf - hb) / (front - back);
+          if (Math.max(hf, hb) > v.y + .3) return false;
+          v.x += s * moved[0] + c * moved[1]; v.z += c * moved[0] - s * moved[1];
+          if (v.box) { v.box.x = v.x; v.box.z = v.z; }
+          v.y = hb - slope * back; v.pitch = -Math.asin(slope); draw();
+          return false;
+        });
+        clearAway(waiting.filter((q) => !left.includes(q)).map(([v]) => v));
+        if (left.length) unsettled.set(key, left); else unsettled.delete(key);
+        if (room <= 0) return true;
+      }
+      return !!W.stationHome && stationSide.length > 0;
+    };
+    // The asphalt of the Ganga Path is drawn 2 cm over its deck; what stands at a kerb has its true height.
+    const rise = (v, bike) => (bike || v.kerb ? 0 : .02);
     const rows = (list, bike) => {
       const by = {};
       for (const v of list) (by[v.variant] ||= []).push(v);
@@ -432,7 +528,7 @@ export function realLife(scene, world, quality = {}, paths = []) {
         const caster = shadowGeo ? vehicleCaster(shadowGeo, l.length) : null;
         if (caster) {
           l.forEach((v, k) => {
-            o.position.set(v.x, v.y + (bike ? 0 : 0.02), v.z); o.rotation.set(0, v.yaw, bike ? -0.08 : 0); o.updateMatrix();
+            o.position.set(v.x, v.y + rise(v, bike), v.z); o.rotation.set(0, v.yaw, bike ? -0.08 : 0); o.updateMatrix();
             caster.setMatrixAt(k, o.matrix);
           });
           scene.add(caster); meshes.push(caster);
@@ -444,7 +540,7 @@ export function realLife(scene, world, quality = {}, paths = []) {
           l.forEach((v, k) => {
             const r = v.seed ?? ((k * 0.618) % 1);
             if (tint) im.setColorAt(k, v.pcol ||= new THREE.Color([0x3a3a3c, 0x2a2a2e, 0xb02020, 0x2a50b0, 0x7a1a2a, 0x9a9ea2, 0xffffff, 0xffffff][(r * 8) | 0]));
-            o.position.set(v.x, v.y + (bike ? 0 : 0.02), v.z); o.rotation.set(0, v.yaw, bike ? -0.08 : 0); o.updateMatrix(); im.setMatrixAt(k, o.matrix);
+            o.position.set(v.x, v.y + rise(v, bike), v.z); o.rotation.set(0, v.yaw, bike ? -0.08 : 0); o.updateMatrix(); im.setMatrixAt(k, o.matrix);
           });
           // rx-light: use simplified vehicle shadow caster when available, never shadow-draw high-poly wheels
           const tris = (part.geo.index ? part.geo.index.count : part.geo.attributes.position.count) / 3;
@@ -461,13 +557,13 @@ export function realLife(scene, world, quality = {}, paths = []) {
         const fittings = small.length ? W.sceneryRow(small, places, 70) : null;
         const draw = (v, k) => {
           v.loc.set(v.x, v.y + 1, v.z);
-          o.position.set(v.x, v.y + (bike ? 0 : 0.02), v.z); o.rotation.set(v.pitch || 0, v.yaw, bike ? -0.08 : 0, 'YXZ'); o.updateMatrix();
+          o.position.set(v.x, v.y + rise(v, bike), v.z); o.rotation.set(v.pitch || 0, v.yaw, bike ? -0.08 : 0, 'YXZ'); o.updateMatrix();
           row.place(k, o.matrix); fittings?.place(k, o.matrix); patches.place(list.indexOf(v), under(v));
         };
         if (row?.place) l.forEach((v, k) => {
           // A car knocked loose (vehicle-contact.js) moves its own instance.
           if (!bike) v.row = { draw() { v.pitch = 0; draw(v, k); } };
-          if (v.kerb) unsettled.push([v, () => draw(v, k)]);
+          if (v.kerb && W.streetTiles) { const key = tileOf(v); if (!unsettled.has(key)) unsettled.set(key, []); unsettled.get(key).push([v, () => draw(v, k)]); }
         });
       }
     };
@@ -507,7 +603,7 @@ export function realLife(scene, world, quality = {}, paths = []) {
       W.stationCrowd?.stream(crowd,focus,t);
       W.haatCrowd?.stream(crowd,focus,t);
       sidewalk.stream(crowd, focus, t);
-      if (W.streetTiles && Math.abs(t - settledAt) > .4) { settledAt = t; settle(focus); }
+      if (W.streetTiles && Math.abs(t - settledAt) > .1) settledAt = settle() ? -1 : t;
     };
     for (const method of ['decide','clamp','standY','toRail','areaOf']) {
       const original = layout[method].bind(layout);
@@ -937,7 +1033,7 @@ export class RealCrowdLayout {
         if (r && r.ci === 0 && this.prom.runAt(f.s) && p.y > -2) { p.after = 'prom'; p.ar = 'prom'; go([pt(f.s + rr(-3, 3), PU0 + rr(0.8, 2.2))], rr(1.3, 1.6)); return true; }
         if (r && !p.toShoulder) {
           p.toShoulder = true;
-          const Fc = r.ci === 0 ? F : this.P.Fw, g = Fc.near(p.x, p.z, -1, {}), a = Fc.at(g.s, 6.5, {});
+          const Fc = r.ci === 0 ? F : this.P.Fw, g = Fc.near(p.x, p.z, -1, {}), a = Fc.at(g.s, CW_OUT - .6, {});
           go([{ x: a.x, z: a.z }], rr(1.3, 1.6)); return true;
         }
         stand(4, 9); return true;

@@ -51,10 +51,11 @@ import { Police } from './gameplay/police.js';
 import { Z_BLACK } from './vehicles/scorpio-s11.js';
 const MY_CAR = 'Fortuner';
 
-import { overturned, supportsInteraction, VehicleInteractions, AI_TAKE_SPEED } from './gameplay/interactions.js';
+import { overturned, supportsInteraction, VehicleInteractions, AI_TAKE_SPEED, EXIT_SPEED } from './gameplay/interactions.js';
 import { createInspector } from './gameplay/inspection.js';
 import { Sound } from './audio/index.js';
 import { createFullMap } from './ui/fullmap.js';
+import { createFastTravel } from './ui/fast-travel.js';
 import { createSourceOverlay } from './ui/source-overlay.js';
 import { loadAll, loadHi, A, VARIANTS, seatedPerson, bikeRider, wearHelmet, streamPedestrians } from './core/assets.js';
 import { createCityLife, LIGHT } from './env/city-life.js';
@@ -577,6 +578,7 @@ const walker = new Walker(scene);
 const tower = world.tower = REAL ? biscomaunTower(scene, world, {
   walker, reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches || Q.get('motion') === '0',
   vehicles(x, z, out) { traffic.near(x, z, 9, out); for (const v of parked) out.push(v); for (const v of world.parked) if (Math.abs(v.x - x) < 9 && Math.abs(v.z - z) < 9) out.push(v); return out; },
+  people: (x, z, y, r) => crowd.nearby(x, z, y, r),
   get audio() { return sound; },
   sound: (event, at, strength) => sound.play(event, at, strength),
   toast: (text, seconds) => hud.toast(text, seconds),
@@ -653,6 +655,7 @@ function applySettings(s) {
 const menu = createMenu({ settings, save: saveSettings, apply: applySettings, quality: qualityName, automaticQuality, laptop,
   actions: {
     canProgress: () => !!career && !story?.active && !interactions.active && !wasted && !police?.detained,
+    canReset: () => mode === 'car' && !garages?.busy && !interactions.active && !police?.detained && !wasted,
     progress: () => career.toggle(),
     reset: () => resetCar(), restart: () => location.reload(),
     // the saved choice applies after the reload; without storage (private mode, blocked cookies) the URL carries it
@@ -685,7 +688,7 @@ const touch = createTouch({
   press: (code) => { if (code === 'Pause') menu.toggle(); else if (started) pressAction(code); },
 });
 // silent while any screen holds the simulation, including a lost graphics context
-const syncPause = () => sound.pause(contextLost || menu.open || fullmap.open || !!career?.open);
+const syncPause = () => sound.pause(contextLost || menu.open || fullmap.open || !!fullmap.travel?.busy || !!career?.open);
 for (const type of ['webglcontextlost', 'webglcontextrestored']) canvas.addEventListener(type, () => { syncPause(); clearInput(); });
 // leaving the game (Esc out of mouse look, another window) pauses it
 document.addEventListener('pointerlockchange', () => {
@@ -803,7 +806,7 @@ function nearestEnterable() {
   return best;
 }
 // What the F prompt calls the vehicle: the model for cars, the kind for two- and three-wheelers.
-const MODEL_NAMES = { ScorpioS11: 'Scorpio S11', Roxx: 'Thar Roxx', Motorbike_02: 'scooter', Motorbike_03: 'motorbike', Auto: 'auto', Erick: 'e-rickshaw' };
+const MODEL_NAMES = { Motorbike_02: 'scooter', Motorbike_03: 'motorbike', Auto: 'auto', Erick: 'e-rickshaw' };
 const takeLabel = (n) => {
   const name = MODEL_NAMES[n.v.variant] || vehicleName(n.v.variant) || (n.v.type === 'bike' ? 'bike' : n.v.type === 'auto' ? 'auto' : n.v.variant);
   if (overturned(n.v)) return 'Overturned ' + name;
@@ -1292,6 +1295,11 @@ function serveGarage(dt) {
   once.delete('KeyF');
 }
 walker.onFall = (speed) => hurt(fallDamage(speed));
+walker.onStruck = (v, speed) => {
+  sound.crash(Math.min(6, speed * .45), v);
+  camS.quake = Math.max(camS.quake || 0, Math.min(.8, speed * .05));
+  crowd.panic(walker.x, walker.z, 9, walker, 'runover');
+};
 const towerInput = {
   free: false, wasted: false, use: false, jump: false, crouch: false, touch: false,
   resetCamera(yaw) { camS.init = false; camS.gh = undefined; camS.idle = 9; if (yaw !== undefined) { camS.yaw = yaw; camS.uYaw = camS.uPitch = 0; } },
@@ -1452,6 +1460,8 @@ function step(dt, draw = true, present = true) {
   dt = Math.max(.001,dt);
   if (fullmap.step(once, keys)) return;   // pause map open: the sim waits
   if (menu.open || career?.open) return;
+  if (fullmap.travel?.busy) once.clear();
+  if (fullmap.travel?.hold) return;   // behind the dark screen the frames load the streets, the world waits
   t += dt;
   struckPatrol = null;
   patrolClosing = 0;
@@ -1486,10 +1496,10 @@ function step(dt, draw = true, present = true) {
   }
   if (once.has('KeyY')) hud.toast(weather.cycle());
   if (once.has('KeyP') && post && aoMode) { settings.ao = !post.ao; saveSettings(); hud.toast(post.setAO(settings.ao ? aoMode : false) ? 'Ambient occlusion on' : 'Ambient occlusion off'); }
-  if (once.has('F3')) inspector.toggle();
+  if (Q.has('debug') && once.has('F3')) inspector.toggle();
   // O: source-data overlay (OSM roads vs the world, building height provenance); I: the building ahead
-  if (once.has('KeyO')) sourceOverlay.toggle(mode === 'car' ? car : walker).then((on) => hud.toast(on ? 'Source overlay: white = OSM road matched, magenta = missing · outlines: green recorded, cyan 2.5D, amber estimated, red procedural' : 'Source overlay off'));
-  if (once.has('KeyI')) hud.toast(sourceOverlay.inspect(camera));
+  if (Q.has('debug') && once.has('KeyO')) sourceOverlay.toggle(mode === 'car' ? car : walker).then((on) => hud.toast(on ? 'Source overlay: white = OSM road matched, magenta = missing · outlines: green recorded, cyan 2.5D, amber estimated, red procedural' : 'Source overlay off'));
+  if (Q.has('debug') && once.has('KeyI')) hud.toast(sourceOverlay.inspect(camera));
   if (once.has('KeyR')) resetCar();
   if (mode === 'car' && started) {   // turn indicators / hazards on the car being driven
     if (once.has('KeyQ')) car.signal && hud.toast(car.signal(1));
@@ -1547,9 +1557,9 @@ function step(dt, draw = true, present = true) {
   serveGarage(dt);
   serveTower(dt);
   if (wasted || car.condition?.health===0 || career?.stalled) { inputCache.up=inputCache.down=0; inputCache.hand=true; }
-  if (!started || police?.detained) { inputCache.up = inputCache.down = inputCache.steer = 0; inputCache.hand = false; }
+  if (!started || police?.detained || fullmap.travel?.busy) { inputCache.up = inputCache.down = inputCache.steer = 0; inputCache.hand = false; }
 
-  if (police?.detained || wasted) { inputCache.mx=inputCache.mz=0; inputCache.jump=false; once.delete('KeyF'); once.delete('KeyE'); once.delete('Mouse0'); }
+  if (police?.detained || wasted || fullmap.travel?.busy) { inputCache.mx=inputCache.mz=0; inputCache.jump=false; once.delete('KeyF'); once.delete('KeyE'); once.delete('Mouse0'); }
 
   if (!started || mode !== 'foot' || story?.active || police.detained || wasted || interactions.active ||
       !walker.ground || walker.speed > .095 || walker.alert > 0 || inputCache.mx || inputCache.mz ||
@@ -1582,9 +1592,9 @@ function step(dt, draw = true, present = true) {
   if (interactEdge) interactions.lastInput=t;
   if (interactEdge && interactQuiet && started && !interactions.active && !wasted) {
     if (mode === 'car') {
-      if (car.rigid && (car.rigid.up < .6 || car.rigid.airTime > .1)) hud.toast('Use Reset to return to the road');
-      else if (car.speed < .9) interactions.start({kind:'own',v:car},true);
-      else hud.toast('Stop before getting out');
+      if (car.rigid?.airTime > .1) hud.toast('Wait for the landing');
+      else if (car.speed < EXIT_SPEED) interactions.start({kind:'own',v:car},true);
+      else hud.toast('Slow down to get out');
     } else {
       const nearby = nearestEnterable();
       if (nearby) {
@@ -1627,7 +1637,7 @@ function step(dt, draw = true, present = true) {
   if (present) flushDents(camera.position);
   if (car.rigid && mode === 'car') {
     if (car.rigid.up < .4 && car.rigid.hullTouch && !car.rigid.warned) {
-      hud.toast('Vehicle tipped • Reset from the menu or press R');
+      hud.toast('Vehicle tipped • F get out · R back on the road');
       car.rigid.warned = true;
     } else if (car.rigid.up > .8) car.rigid.warned = false;
   }
@@ -1729,7 +1739,7 @@ function step(dt, draw = true, present = true) {
       walker.ground=true;
       clearInput();
       const fine = career?.fine(police.peak * 200);
-      hud.toast('Bihar Police · '+police.reason+(fine ? ' · −₹'+fine : ''),3);
+      hud.toast('City Police · '+police.reason+(fine ? ' · −₹'+fine : ''),3);
     } else if (response==='ticket') {
       const fine = career?.fine(250);
       hud.toast('Traffic stop complete · '+(fine ? '−₹'+fine : 'Warning issued'),3);
@@ -2574,6 +2584,18 @@ if (unified) career=createCareer({
     touch.setMode(mode);camS.init=false;
     return car;
   },
+});
+if (REAL) fullmap.travel = createFastTravel({
+  world, traffic, hud, walker, camS, camera, remember, occupiedFor, env: envCore,
+  get car() { return car; }, get mode() { return mode; },
+  get wanted() { return !!(police?.level || police?.detained); },
+  get mission() { return !!(story?.active || career?.state?.run); },
+  get down() { return wasted > 0; },
+  get airborne() { return mode === 'car' ? (car.rigid?.airTime ?? 0) > .1 : !walker.ground || !!tower?.airborne; },
+  get occupied() { return !!(interactions.active || garages?.busy); },
+  get wrecked() { return car.condition?.health === 0 || engineState(car, t) === 'fire'; },
+  get paused() { return menu.open || !!career?.open || contextLost || document.hidden; },
+  sync() { syncPause(); clearInput(); },
 });
 await runOpening();
 readyDents(car, renderer);   // a crash in the first second of play costs no more than a later one

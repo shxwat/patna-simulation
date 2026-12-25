@@ -5,15 +5,18 @@ const out = path.resolve(process.argv[2]), only = process.argv[3]?.split(',').ma
 fs.mkdirSync(out, { recursive: true });
 // Teko (OFL) with its Devanagari glyphs: the game ships only a Latin subset of it
 const face = (name, file) => `@font-face{font-family:${name};font-weight:300 900;src:url(data:font/ttf;base64,${fs.readFileSync(path.join(ROOT, file)).toString('base64')})}`;
-const X = 12;   // the five extra bars of city (score.py)
+export const END = 108.6;   // as in cut.py and score.py
+// One thread holds the film: three mistakes, counted down, and a fourth that is kept for after the name.
 export const CARDS = [
-  { a: 1.5, b: 4.5, kind: 'quiet', t: 'गंगा किनारे एक शहर है' },
-  { a: 12.1, b: 14.2, kind: 'place', t: 'बोरिंग रोड' }, { a: 19.3, b: 21.4, kind: 'place', t: 'पटना जंक्शन' }, { a: 22.9, b: 25, kind: 'place', t: 'कुर्जी' }, { a: 26.5, b: 28.6, kind: 'place', t: 'दीघा हाट' }, { a: 31.3, b: 32.35, kind: 'place', t: 'मरीन ड्राइव' },
-  { a: 20.5 + X, b: 21.55 + X, kind: 'slam', t: 'रास्ता छोड़ो' },
-  { a: 38.6 + X, b: 40.1 + X, kind: 'word', t: 'टूटी गाड़ी अंदर' }, { a: 44.1 + X, b: 45.5 + X, kind: 'word', t: 'नई गाड़ी बाहर' },
-  { a: 50.5 + X, b: 52.1 + X, kind: 'word', t: 'पुलिस पीछे है' },
-  { a: 59.5 + X, b: 62.2 + X, kind: 'quiet', t: 'शहर की सबसे ऊँची छत' },
-  { a: 72.0 + X, b: 80.4 + X, kind: 'title', t: 'PATNA|SIMULATION', s: 'अब पटना तुम्हारा है', n: 'पूरी फ़िल्म असली गेम के अंदर शूट हुई है' }];
+  { a: 0.9, b: 3.7, kind: 'quiet', t: 'पटना में सब चलता है।' }, { a: 5.1, b: 8.0, kind: 'quiet', t: 'बस तीन ग़लतियाँ मत करना।' },
+  { a: 12.1, b: 14.2, kind: 'place', t: 'पटना जंक्शन' }, { a: 16.3, b: 18.4, kind: 'place', t: 'दीघा हाट' }, { a: 18.7, b: 20.3, kind: 'place', t: 'कुर्जी चौक' }, { a: 21.7, b: 23.8, kind: 'place', t: 'बोरिंग रोड' }, { a: 24.1, b: 26.1, kind: 'place', t: 'जेपी सेतु' },
+  { a: 27.8, b: 29.8, kind: 'place', t: 'दीघा घाट' }, { a: 30.3, b: 32.2, kind: 'place', t: 'मरीन ड्राइव' },
+  { a: 32.45, b: 33.55, kind: 'slam', t: 'पहली ग़लती' }, { a: 39.1, b: 41.3, kind: 'word', t: 'काफ़िले के सामने आना' },
+  { a: 55.3, b: 56.9, kind: 'word', t: 'गाड़ी बदल लो' }, { a: 60.4, b: 62.3, kind: 'word', t: 'क़िस्मत नहीं बदलेगी' },
+  { a: 66.1, b: 67.15, kind: 'word', t: 'दूसरी ग़लती' }, { a: 69.7, b: 71.35, kind: 'word', t: 'पुलिस को पीछे लगाना' },
+  { a: 78.3, b: 80.3, kind: 'quiet', t: 'तीसरी ग़लती...' }, { a: 81.3, b: 83.7, kind: 'quiet', t: 'नीचे देखना।' },
+  { a: 93.6, b: 102, kind: 'title', t: 'PATNA|SIMULATION', s: 'शहर तुम्हारा। ग़लतियाँ भी।', n: 'पूरी फ़िल्म असली गेम के अंदर शूट हुई है' },
+  { a: 102.5, b: 103.6, kind: 'line', t: 'चौथी ग़लती?' }, { a: 103.75, b: 104.95, kind: 'line', t: 'वो तुम करोगे।' }];
 if (process.argv[1].endsWith('titles.mjs')) {
   const { browser, context } = await launch({ width: 2560, height: 1440 });
   const page = await context.newPage();
@@ -21,7 +24,7 @@ if (process.argv[1].endsWith('titles.mjs')) {
   await page.setContent(`<style>${faces}
     *{margin:0;box-sizing:border-box}body{width:2560px;height:1440px;overflow:hidden;background:transparent;color:#fff;font-family:TKB}
     #c{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;white-space:nowrap}
-    .quiet{font:500 70px HN;letter-spacing:.02em;text-shadow:0 2px 26px #000a,0 0 4px #0008}
+    .line{font:600 150px HN;color:#f6efe2}.quiet{font:600 92px HN;letter-spacing:.02em;text-shadow:0 2px 26px #000a,0 0 4px #0008}
     .big{font:700 640px TKB;line-height:1;text-shadow:0 10px 90px #0009}
     .word{font:600 270px TKB;line-height:1;text-shadow:0 6px 60px #000c,0 2px 8px #0009}
     .slam{font:700 480px TKB;line-height:1;color:#f6efe2}
@@ -45,13 +48,20 @@ if (process.argv[1].endsWith('titles.mjs')) {
       }
       d.textContent = k.t;
       if (k.kind === 'quiet') { d.style.opacity = Math.min(cl(u / .7), cl(left / .6)); d.style.transform = `translateY(410px) scale(${1 + u * .012})`; }
+      if (k.kind === 'line') { d.style.opacity = Math.min(cl(u / .06), cl(left / .06)); d.style.transform = `scale(${1 + u * .03})`; }
       if (k.kind === 'big') { d.style.opacity = Math.min(cl(u / .5), cl(left / .3)); d.style.transform = `scale(${1.0 + u * .035})`; d.style.letterSpacing = '.01em'; }
       if (k.kind === 'word' || k.kind === 'slam') { d.style.opacity = Math.min(cl(u / .05), cl(left / .06)); d.style.transform = `translateY(${k.kind === 'word' ? 330 : 0}px) scale(${1 + .4 * (1 - out5(u / .22)) + u * .02})`; if (u < .2) d.style.filter = `blur(${(1 - out5(u / .2)) * 10}px)`; }
       if (k.kind === 'place') { const e = out5(u / .3); d.style.opacity = Math.min(cl(u / .1), cl(left / .1)); d.style.clipPath = `inset(-20% ${(1 - e) * 100}% -20% -5%)`; d.style.transform = `translateX(${(1 - e) * -40 + u * 10}px)`; }
       return true;
     };
   }, CARDS);
-  const frames = only ? only.map((t) => Math.round(t * 30)) : Array.from({ length: Math.round((80.4 + X) * 30) }, (_, i) => i).filter((f) => CARDS.some((k) => f / 30 >= k.a && f / 30 < k.b));
+  const frames = only ? only.map((t) => Math.round(t * 30)) : Array.from({ length: Math.round(END * 30) }, (_, i) => i).filter((f) => CARDS.some((k) => f / 30 >= k.a && f / 30 < k.b));
   for (const f of frames) { await page.evaluate((T) => window.at(T), f / 30); await page.screenshot({ path: path.join(out, String(f).padStart(5, '0') + '.png'), omitBackground: true, scale: 'device' }); }
+  if (!only) {   // the cut reads one picture a frame: every frame without a title is one shared empty picture
+    const all = Math.round(END * 30), name = (f) => path.join(out, String(f).padStart(5, '0') + '.png'), shown = new Set(frames), empty = path.join(out, 'empty.png');
+    await page.evaluate(() => window.at(-1)); fs.rmSync(empty, { force: true }); await page.screenshot({ path: empty, omitBackground: true, scale: 'device' });
+    for (let f = 0; f < all; f++) if (!shown.has(f)) { fs.rmSync(name(f), { force: true }); fs.linkSync(empty, name(f)); }
+    for (let f = all; fs.existsSync(name(f)); f++) fs.rmSync(name(f));
+  }
   console.log(frames.length + ' title frames'); await browser.close();
 }

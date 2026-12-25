@@ -15,15 +15,19 @@ import { foliageMaterial, shrubGeometry } from './trees.js';
 const ROAD = /^ashok rajpath$/i;
 const ACROSS = [[.14, 0], [.5, .5], [1.2, .82], [2.2, .74], [3.2, .86], [4.2, .8], [4.75, .62], [5.8, .5], [6.8, 0]];   // metres from the kerb, cover
 
-// stretches: [z0, z1, river side?, how far in from the kerb]
+// stretches: [z0, z1, river side?, how far in from the kerb, cover at that far edge where the dust lies against a wall]
+// further in than the footway: an open forecourt of bare earth, up to the houses
+const OPEN = [[3.2, .88], [4.2, .84], [5.2, .86], [5.85, .84], [6.7, .9], [8.6, .94], [10.6, .9], [12.6, .94], [14.6, .84], [16.8, .56]];
+
 export function roadDust(scene, W, terrain, stretches) {
   const paved = pavedStreets(W), material = soilMaterial({ grass: 0, damp: .3, paths: 1, color: 0xffffff, key: 'kurjiDust', polygonOffset: true });
   material.color.setRGB(1.2, 1.15, 1.0); material.transparent = true; material.depthWrite = false; material.vertexColors = true;
   let area = 0;
-  for (const [z0, z1, river, reach] of stretches) {
+  for (const [z0, z1, river, reach, against] of stretches) {
     const road = W.streets.find((s) => ROAD.test(s.name || '') && s.ow && !s.br && s.pts.some(([, z]) => z > z0 - 60 && z < z1 + 60));
     if (!road) continue;
-    const line = roadside(W, z0, z1, river, streetWidth(road) / 2, 1.5), columns = ACROSS.filter(([d]) => d <= reach);
+    const line = roadside(W, z0, z1, river, streetWidth(road) / 2, 1.5), columns = reach > 8 ? [...ACROSS.filter(([d]) => d < 3), ...OPEN.filter(([d]) => d < reach), [reach, 0]] : ACROSS.filter(([d]) => d <= reach);
+    if (against) columns.push([reach, against]);
     const P = [], C = [], UV = [], I = [], row = columns.length;
     line.forEach((p, i) => {
       const end = Math.min(1, i / 5, (line.length - 1 - i) / 5);
@@ -31,7 +35,7 @@ export function roadDust(scene, W, terrain, stretches) {
       const lane = columns.some(([d]) => d > 1.6 && d < 2.6 && W.streetCls(p.x - p.nx * d, p.z - p.nz * d, 1.5) >= 0);
       columns.forEach(([d, cover], j) => {
         const x = p.x - p.nx * d, z = p.z - p.nz * d;
-        const shut = d < 2.6 ? lane || W.streetCls(x, z, .12) >= 0 : W.streetCls(x, z, 1.5) >= 0;
+        const shut = d < 2.6 ? lane || W.streetCls(x, z, .12) >= 0 : W.streetCls(x, z, d > 7 ? .3 : 1.5) >= 0;
         const closed = shut || W.containsBuilding(x, z, .1) || !!W.trafficSurfaceAt?.(x, z, terrain.at(x, z), .3);
         const patch = .82 + .18 * Math.sin(x * .53 + Math.sin(z * .31) * 1.7) * Math.cos(z * .47 + x * .19);
         // the footpath stands .15 above the ground; the dust runs off its back edge as a small ramp

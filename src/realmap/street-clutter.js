@@ -6,6 +6,7 @@ import { SpatialGrid } from './city.js';
 import { streetFootpath, streetWidth } from './network.js';
 import { SIGN } from './sign-art.js';
 import { onSprayLot } from '../gameplay/spray-lots.js';
+import { boxesOverlap } from '../core/collision.js';
 
 const C = (h) => new THREE.Color(h);
 const SLAB = C(0xd6d2c8), CLOTH = C(0xe9e4da), BRICK = C(0x9c4a32), SAND = C(0xb49a6c), GRIT = C(0x77746d), MUCK = C(0x4b4436), YELLOW = C(0xd9a91c), TAR = C(0x2b2b2a), ROPE = C(0x3c3a34);
@@ -16,7 +17,12 @@ const hash = (x, z) => { const s = Math.sin(x * 12.9898 + z * 78.233) * 43758.54
 const frac = (v) => v - Math.floor(v);
 const STEP = 4;
 
-export function streetClutter({ streets, groundAt, streetCls, blocked: built, reserved = () => false, clearRoadVolume, occupied, tile, ground }) {
+// What the world can say once it is complete (life.js sets it): the height of the paving over the bare ground, the same
+// under four feet (null where a kerb runs between them), and whether a box is clear of walls, posts, ramps and stalls.
+let ground = { lift: () => 0, level: () => 0, clear: () => true };
+export const clutterGround = (world) => { ground = world; };
+
+export function streetClutter({ streets, groundAt, streetCls, blocked: built, reserved = () => false, clearRoadVolume, occupied, tile, ground: base }) {
   const blocked = (x, z, r) => built(x, z, r) || reserved(x, z, r);
   const grid = new SpatialGrid(tile), found = new Set(), length = new Map();
   for (const st of streets || []) {
@@ -77,7 +83,7 @@ export function streetClutter({ streets, groundAt, streetCls, blocked: built, re
     lump(K, D, x + Math.cos(q * 40) * r * .75, y - .02, z + Math.sin(q * 40) * r * .75, r * .62, .2, r * .5, q * 9, q * 57, c);
     const bx = x + ux * 1.65, bz = z + uz * 1.65;
     for (let n = 0; n < 5; n++) K.obox(D, bx, y + .06 + n * .125, bz, ux, uz, .55 - (n > 3 ? .2 : 0), .055, .3, n & 1 ? BRICK : C(0x87402c));
-    T.solids.push([bx, bz, .3, .55, Math.atan2(ux, uz), y + ground, .65]);
+    T.solids.push([bx, bz, .3, .55, Math.atan2(ux, uz), y + base, .65]);
   }
   function breaker(K, D, x, z, y, ux, uz, half) {
     const px = -uz, pz = ux, n = Math.round(half * 2 / .55), at = (u, v) => [x + ux * u + px * v, z + uz * u + pz * v];
@@ -108,7 +114,7 @@ export function streetClutter({ streets, groundAt, streetCls, blocked: built, re
       K.quad(D, [B, A, P, P], [Math.cos(w) * .3, .95, Math.sin(w) * .3], null, c[k & 1]);
       K.quad(D, [A, B, P, P], [-Math.cos(w) * .3, -.95, -Math.sin(w) * .3], null, c[k & 1]);
     }
-    T.solids.push([x, z, .5, 1, Math.atan2(ux, uz), y + ground, .5]);
+    T.solids.push([x, z, .5, 1, Math.atan2(ux, uz), y + base, .5]);
   }
   function cycles(K, T, x, z, y, ux, uz, nx, nz, q) {   // two or three bicycles leaning together
     const { D } = T, n = 2 + Math.floor(q * 40) % 2, rim = 18;
@@ -130,7 +136,7 @@ export function streetClutter({ streets, groundAt, streetCls, blocked: built, re
       bar(P(-.17, .8), P(.38, .82), .015, paint); bar(P(-.05, .3), P(.4, .72), .015, paint); bar(P(.53, .34), P(.37, .95), .014, STEEL);
       const g = P(.35, .98), st = P(-.19, .91), rk = P(-.5, .74); K.obox(D, g[0], g[1], g[2], nx, nz, .26, .012, .012, STEEL); K.obox(D, st[0], st[1], st[2], ux, uz, .13, .03, .07, DARK, true); K.obox(D, rk[0], rk[1], rk[2], ux, uz, .19, .01, .07, DARK, true);
     }
-    T.solids.push([x, z, .28 * n, .85, Math.atan2(ux, uz), y + ground, .95]);
+    T.solids.push([x, z, .28 * n, .85, Math.atan2(ux, uz), y + base, .95]);
   }
   function bins(K, T, x, z, y, ux, uz) {   // the corporation's pair, one always overflowing
     const { D } = T;
@@ -138,7 +144,7 @@ export function streetClutter({ streets, groundAt, streetCls, blocked: built, re
     for (const u of [-.65, 0, .65]) K.box(D, x + ux * u, y + .5, z + uz * u, .02, .5, .02, STEEL);
     K.obox(D, x, y + .98, z, ux, uz, .66, .018, .018, STEEL);
     heap(K, D, x + ux * 1.15, z + uz * 1.15, y - .04, .34);
-    T.solids.push([x, z, .26, .66, Math.atan2(ux, uz), y + ground, 1]);
+    T.solids.push([x, z, .26, .66, Math.atan2(ux, uz), y + base, 1]);
   }
   function transformer(K, T, x, z, y, ux, uz, nx, nz) {   // 100 kVA on two poles, fuse box at chest height, all of it tangled
     const { D } = T, POLE = C(0x8e8a82), TANK = C(0x6b716c);
@@ -150,7 +156,7 @@ export function streetClutter({ streets, groundAt, streetCls, blocked: built, re
     K.obox(D, x + ux * .8, y + 1.45, z + uz * .8, ux, uz, .27, .42, .16, C(0x59615c), true);
     for (let k = 0; k < 7; k++) { const u = .62 + k * .05; K.obox(D, x + ux * u - nx * (k % 3) * .03, y + 2.5 + (k % 2) * .1, z + uz * u - nz * (k % 3) * .03, ux, uz, .009, .68, .009, DARK); }
     for (let k = 0; k < 5; k++) K.obox(D, x + ux * .2, y + 2.86 + k * .06, z + uz * .2, ux, uz, .85, .01, .05 + k * .02, DARK);
-    T.solids.push([x, z, .22, 1.2, Math.atan2(ux, uz), y + ground, 3]);
+    T.solids.push([x, z, .22, 1.2, Math.atan2(ux, uz), y + base, 3]);
   }
   function shrine(K, T, x, z, y, ux, uz, nx, nz, q) {   // a whitewashed than at the roadside: Bajrangbali in sindoor, bell, red threads, flag
     const { D } = T, W = C(0xeae4d6), S = C(0xe06a1c), R = C(0xb3201c), at = (u, v) => [x + ux * u + nx * v, z + uz * u + nz * v];
@@ -164,7 +170,7 @@ export function streetClutter({ streets, groundAt, streetCls, blocked: built, re
     K.cyl(D, bell[0], y + 1.46, bell[1], .06, .12, 7, YELLOW); for (let k = 0; k < 6; k++) { const p = at(-.5 + k * .2, -.47); K.obox(D, p[0], y + 1.5, p[1], ux, uz, .012, .12 + (k & 1) * .05, .012, k & 1 ? R : FLAG[2]); }
     K.box(D, mast[0], y + 2, mast[1], .018, 2, .018, CANE);
     for (const s of [1, -1]) { const a = [mast[0], y + 3.95, mast[1]], b = [mast[0], y + 3.4, mast[1]], e = [mast[0] + ux * .75, y + 3.6, mast[1] + uz * .75]; K.quad(D, s > 0 ? [b, e, a, a] : [e, b, a, a], [nx * -s, 0, nz * -s], null, S); }
-    T.solids.push([x, z, .75, .85, Math.atan2(ux, uz), y + ground, 1.7]);
+    T.solids.push([x, z, .75, .85, Math.atan2(ux, uz), y + base, 1.7]);
   }
   // Metro works on the median of the big divided roads: a line of printed sheet between two carriageways.
   function barricade(K, T, x, z, y, ux, uz, n) {
@@ -175,9 +181,11 @@ export function streetClutter({ streets, groundAt, streetCls, blocked: built, re
     }
     for (const u of [-1.98, 0]) { const px = x + ux * u, pz = z + uz * u; K.box(D, px, y + 1.05, pz, .035, 1.05, .035, STEEL); K.obox(D, px, y + .06, pz, nx, nz, .42, .06, .07, STEEL); }
     if (n % 3 === 0) { K.cyl(D, x, y + 2, z, .07, .16, 7, C(0xd8301e)); K.obox(D, x, y + .3, z, ux, uz, 1.96, .09, .045, YELLOW); }
-    T.solids.push([x, z, .12, 2, Math.atan2(ux, uz), y + ground, 2]);
+    T.solids.push([x, z, .12, 2, Math.atan2(ux, uz), y + base, 2]);
   }
   const METRO = /^(bailey road|nehru path|station road|fraser road|old bypass|kankarbagh)/i;
+  // half its length along the street and half its depth
+  const FEET = new Map([[vendor, [1, .52]], [cycles, [.86, .7]], [bins, [.7, .28]], [transformer, [1.2, .22]], [shrine, [.85, .75]]]);
   const KIND = [[.17, vendor], [.33, cycles], [.4, bins], [.43, transformer], [.448, shrine]];
   // Vendors, bicycles and bins keep to where people live; an open plot has none. One transformer feeds many houses:
   // each stands in the middle part of its own 100 m square of the city, so two are never side by side.
@@ -189,7 +197,7 @@ export function streetClutter({ streets, groundAt, streetCls, blocked: built, re
   // Flags on a rope, or a flex sheet, between the houses either side of a lane.
   function strung(K, T, x, z, y, ux, uz, half, pick) {
     const { D, S } = T, px = -uz, pz = ux, N = 22, top = 6.4, sag = (t) => top - .75 * 4 * t * (1 - t);
-    if (!clearRoadVolume(x, z, half, y + ground + 4.9, y + ground + 6.6)) return;
+    if (!clearRoadVolume(x, z, half, y + base + 4.9, y + base + 6.6)) return;
     for (let k = 0; k < N; k++) {
       const t0 = k / N, t1 = (k + 1) / N, v0 = (t0 - .5) * 2 * half, v1 = (t1 - .5) * 2 * half, y0 = y + sag(t0), y1 = y + sag(t1);
       K.quad(D, [[x + px * v0, y0 - .012, z + pz * v0], [x + px * v1, y1 - .012, z + pz * v1], [x + px * v1, y1 + .012, z + pz * v1], [x + px * v0, y0 + .012, z + pz * v0]], [ux, 0, uz], null, ROPE);
@@ -207,10 +215,24 @@ export function streetClutter({ streets, groundAt, streetCls, blocked: built, re
     }
   }
 
+  // What has been set down so far, by the tile that built it: two streets that meet, or two tiles, would otherwise put a
+  // rubbish heap over somebody's ground sheet. A tile that is built again starts its own list anew.
+  const down = new Map();
+  let own = null, beside = [];
+  // Takes the place if it is free: hu along the street and hv across, and a second box for what lies beside it.
+  const take = (x, z, ux, uz, hu, hv, more) => {
+    const spots = [[x, z, hu, hv], ...(more ? [more] : [])].map(([px, pz, l, w]) => ({ x: px, z: pz, hw: w, hl: l, c: uz, s: ux }));
+    if (spots.some((a) => beside.some((list) => list.some((b) => Math.abs(a.x - b.x) < 4 && Math.abs(a.z - b.z) < 4 && boxesOverlap(a, b))))) return false;
+    own.push(...spots);
+    return true;
+  };
+
   // Yields after every stretch of street, so the tile's builder can stop when its frame time is spent.
   return function* (K, tx, tz) {
     const x0 = tx * tile, z0 = tz * tile, x1 = x0 + tile, z1 = z0 + tile, T = K.tile(), { D, S } = T, mine = (x, z) => x >= x0 && x < x1 && z >= z0 && z < z1;
     found.clear();
+    down.set(tx + ':' + tz, own = []); beside = [];   // one tile is built at a time
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const list = down.get((tx + i) + ':' + (tz + j)); if (list) beside.push(list); }
     let worked = 0;
     for (const g of [...grid.around(x0 + tile / 2, z0 + tile / 2, tile / 2 - .01, found)]) {
       const { st, ax, az, ux, uz, len } = g, half = streetWidth(st) / 2, path = streetFootpath(st), lane = st.cls >= 3;
@@ -219,10 +241,13 @@ export function streetClutter({ streets, groundAt, streetCls, blocked: built, re
         const s = n * STEP - g.s0, [cx, cz] = at(s, 0);
         if (!mine(cx, cz)) continue;
         if (++worked % 6 === 0) yield;
-        const roll = hash(cx, cz), y = groundAt(cx, cz) - ground;
+        const roll = hash(cx, cz), y = groundAt(cx, cz) - base;
         if (st.ow && st.cls <= 1 && !st.crossSection && METRO.test(st.name || '') && s + STEP < len && hash(Math.floor((cx + 40) / 90), Math.floor((cz + 40) / 90)) < .5) {
           const v = (st.ow === -1 ? -1 : 1) * (half + 1), [x, z] = at(s + 2, v), sign = Math.sign(v);
-          if ([4, 7, 10, 13].some((d) => streetCls(...at(s + 2, v + sign * d), 0) >= 0) && streetCls(x, z, .5) < 0 && ends(x, z, ux, uz, 2) && !blocked(x, z, .5) && !occupied(x, z, .6)) barricade(K, T, x, z, groundAt(x, z) - ground + .02, ux, uz, n);
+          // four metres of sheet, with its feet on one level and clear of a ramp's wall or a pier
+          const lift = ground.level(x, z, Math.atan2(ux, uz), .3, 2);
+          if (lift !== null && [4, 7, 10, 13].some((d) => streetCls(...at(s + 2, v + sign * d), 0) >= 0) && streetCls(x, z, .5) < 0 && ends(x, z, ux, uz, 2) && !blocked(x, z, .5)
+            && [-1.6, 0, 1.6].every((d) => !occupied(x + ux * d, z + uz * d, .6)) && ground.clear(x, z, Math.atan2(ux, uz), .4, 1.95, groundAt(x, z) + lift)) barricade(K, T, x, z, groundAt(x, z) - base + lift, ux, uz, n);
         }
         for (const side of [-1, 1]) {
           const h = hash(cx + side * 7, cz), edge = side * (half + (path ? path * .5 : .34));
@@ -230,7 +255,7 @@ export function streetClutter({ streets, groundAt, streetCls, blocked: built, re
             const m = at(s + STEP / 2, side * (half + .36));
             if (streetCls(m[0], m[1], .06) < 0 && !blocked(m[0], m[1], .3) && !onSprayLot(m[0], m[1], 1)) {
               const r = SIGN.drain, a = at(s, side * (half + .1)), b = at(s + STEP, side * (half + .1)), c = at(s + STEP, side * (half + .62)), d = at(s, side * (half + .62));
-              const ya = Math.max(groundAt(a[0], a[1]), groundAt(d[0], d[1])) - ground + .035, yb = Math.max(groundAt(b[0], b[1]), groundAt(c[0], c[1])) - ground + .035;
+              const ya = Math.max(groundAt(a[0], a[1]), groundAt(d[0], d[1])) - base + .035, yb = Math.max(groundAt(b[0], b[1]), groundAt(c[0], c[1])) - base + .035;
               const pts = [[a[0], ya, a[1]], [b[0], yb, b[1]], [c[0], yb, c[1]], [d[0], ya, d[1]]], uv = [r[0], r[1], r[2], r[1], r[2], r[3], r[0], r[3]];
               K.quad(S, side < 0 ? pts : pts.reverse(), [0, 1, 0], side < 0 ? uv : [uv[6], uv[7], uv[4], uv[5], uv[2], uv[3], uv[0], uv[1]], SLAB);
             }
@@ -239,17 +264,22 @@ export function streetClutter({ streets, groundAt, streetCls, blocked: built, re
           const near = path && !st.crossSection && n % 2 === 0 && s + g.s0 > 14 && s + g.s0 < length.get(st) - 14 ? hash(cz + side * 3, cx) : 1, kind = KIND.find(([p]) => near < p);
           if (kind && belongs(kind[1], ...at(s, side * (half + path + .95)), -uz * side, ux * side)) {
             const [x, z] = at(s, side * (half + path + .95)), nx = -uz * side, nz = ux * side, r = kind[1] === transformer || kind[1] === vendor ? 1.1 : .9;
+            // its feet on one level, and nothing already there: walls, posts and stalls keep their own boxes
+            const [hu, hv] = FEET.get(kind[1]), lift = ground.level(x, z, Math.atan2(ux, uz), hv, hu), y0 = groundAt(x, z) + lift;
             // a transformer frame never stands before a house front, where it would bar the gate
-            if (free(x, z, .55) && (r < 1 || ends(x, z, ux, uz, 1.3)) && !blocked(x, z, 1.05) && (kind[1] !== transformer || !blocked(x + nx * 3, z + nz * 3, 1.9)) && !occupied(x, z, r) && clearRoadVolume(x, z, 1.3, groundAt(x, z) + .3, groundAt(x, z) + 8)) kind[1](K, T, x, z, groundAt(x, z) - ground + .02, ux, uz, nx, nz, frac(near * 977));
+            if (lift !== null && free(x, z, .55) && (r < 1 || ends(x, z, ux, uz, 1.3)) && !blocked(x, z, 1.05) && (kind[1] !== transformer || !blocked(x + nx * 3, z + nz * 3, 1.9)) && !occupied(x, z, r)
+              && ground.clear(x, z, Math.atan2(ux, uz), hv + .08, hu + .08, y0) && clearRoadVolume(x, z, 1.3, y0 + .3, y0 + 8)
+              && take(x, z, ux, uz, kind[1] === bins ? 1.6 : hu + .1, hv + .1)) kind[1](K, T, x, z, y0 - base, ux, uz, nx, nz, frac(near * 977));
           }
           for (let k = 0; k < 3; k++) {   // what the wind leaves along the kerb and the wall foot
             const q = hash(cx + k * 5.3, cz + side); if (q > .5) continue;
-            const [x, z] = at(s + q * 8 - 2, side * (half + (path ? .25 + q * path * 1.7 : .7 + q))), y0 = groundAt(x, z) - ground + (path && q * path * 1.7 + .25 < path ? .15 : .04);
+            const [x, z] = at(s + q * 8 - 2, side * (half + (path ? .25 + q * path * 1.7 : .7 + q))), y0 = groundAt(x, z) - base + Math.max(.04, ground.lift(x, z));
             K.obox(D, x, y0 + .006, z, Math.cos(q * 40), Math.sin(q * 40), .035 + q * .09, .006, .03 + q * .06, LITTER[Math.floor(q * 113) & 7]);
           }
           const spotV = path ? edge : side * (half + 1.25);
-          if (h < (lane ? .055 : .028)) { const [x, z] = at(s, spotV); if (free(x, z, .75) && !occupied(x, z, .6)) heap(K, D, x, z, groundAt(x, z) - ground + (path ? .14 : .02), .5 + h * 6); }
-          else if (h > .982 && !path) { const [x, z] = at(s, side * (half + 1.7)); if (free(x, z, 1) && free(x + ux * 1.65, z + uz * 1.65, .7) && !occupied(x, z, .9) && !occupied(x + ux * 1.65, z + uz * 1.65, .6)) material(K, T, x, z, groundAt(x, z) - ground, ux, uz); }
+          if (h < (lane ? .055 : .028)) { const [x, z] = at(s, spotV); const r = .5 + h * 6; if (free(x, z, .75) && !occupied(x, z, Math.max(.6, r * 1.2)) && take(x, z, ux, uz, r * 1.35, r * 1.35)) heap(K, D, x, z, groundAt(x, z) - base + Math.max(.02, ground.lift(x, z)), r); }
+          else if (h > .982 && !path) { const [x, z] = at(s, side * (half + 1.7)); if (free(x, z, 1) && free(x + ux * 1.65, z + uz * 1.65, .7) && !occupied(x, z, .9) && !occupied(x + ux * 1.65, z + uz * 1.65, .6)
+            && take(x, z, ux, uz, 1.05, 1.05, [x + ux * 1.65, z + uz * 1.65, .6, .35])) material(K, T, x, z, groundAt(x, z) - base, ux, uz); }
         }
         if (st.cls >= 3 && st.cls <= 4 && s > 14 && s < len - 14 && roll < .035) breaker(K, D, cx, cz, y + .05, ux, uz, half - .15);
         else if (st.cls >= 3 && roll > .955 && !reserved(cx, cz, half + 8) && built(...at(s, half + 5), 2) && built(...at(s, -half - 5), 2)) strung(K, T, cx, cz, y, ux, uz, half + 2, (roll - .955) / .045);

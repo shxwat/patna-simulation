@@ -328,4 +328,11 @@ export function debadge(root, id, high = false) {
   if (id === 'Baleno') rearStrip(root, .145, .033, -.515, 1.085, -1.887, .21, 1.13);
   if (id === 'Scorpio') rearStrip(root, 1.29, .067, 0, 1.135, -2.266, .22, .16);
   for (const dimensions of inserts[id] ?? []) fitInsert(root, dimensions);
+  if (id === 'Fortuner') {
+    // the bezel stays on the grille: a plain domed cap fills it instead of an empty ring
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12).scale(0.108, 0.086, 0.02), trim);
+    cap.name = 'body_garnish';
+    cap.position.set(0, 0.96, 2.285);
+    root.add(cap);
+  }
 }

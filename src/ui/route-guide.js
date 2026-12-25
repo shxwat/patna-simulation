@@ -1,4 +1,5 @@
 import { Navigation } from '../sim/navigation.js';
+import { createStreetRouter } from './street-route.js';
 
 const gap = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -78,9 +79,31 @@ function directions(points, length) {
   return { points, turns, length, index: 0 };
 }
 
+// The corners of a street route as evenly spaced points with a heading. They carry no height: the street map has none.
+function alongStreets(corners) {
+  const points = [];
+  let length = 0;
+  for (let i = 1; i < corners.length; i++) {
+    const [x, z] = corners[i - 1],
+      dx = corners[i][0] - x,
+      dz = corners[i][1] - z,
+      d = Math.hypot(dx, dz);
+    if (d < 0.05) continue;
+    const yaw = Math.atan2(dx, dz);
+    for (let t = 0; t < d; t += 6) points.push({ x: x + (dx * t) / d, z: z + (dz * t) / d, at: length + t, yaw });
+    length += d;
+  }
+  if (!points.length) return null;
+  const [x, z] = corners.at(-1);
+  points.push({ x, z, at: length, yaw: points.at(-1).yaw });
+  const route = directions(points, length);
+  route.reach = 26; // a wide road is drawn along its middle, the car keeps to its lane
+  return route;
+}
+
 function follow(r, p) {
-  const { points, index } = r;
-  let best = 18 ** 2;
+  const { points, index, reach = 18 } = r;
+  let best = reach ** 2;
   // Reacquire anywhere after a detour, then track locally across parallel carriageways.
   const ahead = r.authored ? (r.head ? 5 : points.length) : 32;
   for (let i = Math.max(0, index - 8); i < Math.min(points.length - 1, index + ahead); i++) {
@@ -97,22 +120,25 @@ function follow(r, p) {
     r.index = i;
     r.head = { x, z, at: a.at + (b.at - a.at) * f };
   }
-  if (best >= 18 ** 2) return false;
+  if (best >= reach ** 2) return false;
   r.remaining = r.length - r.head.at;
   r.next = r.turns.find((t) => t.at >= r.head.at - 3);
   return true;
 }
 
-export function createGuide(police, living) {
+export function createGuide(police, living, world) {
+  const streets = createStreetRouter(world);
   let nav = living?.dispatch.nav,
     lastPin,
     origin,
-    route;
+    route,
+    lost;
   return (p, pin) => {
     if (pin === lastPin) {
       if (route && follow(route, p)) return route;
       if (gap(origin, p) < 16 && Math.abs(origin.y - p.y) < 4) return null;
     }
+    if (pin !== lastPin) lost = null;
     origin = { x: p.x, y: p.y, z: p.z };
     lastPin = pin;
     route = null;
@@ -144,6 +170,12 @@ export function createGuide(police, living) {
         return route;
       }
     }
+    // A pin no street leads to costs a search of the whole city: not again before the player is somewhere else.
+    if (lost && gap(lost, p) < 150) return null;
+    const corners = streets(p, pin),
+      way = corners && alongStreets(corners);
+    if (way && follow(way, p)) return (route = way);
+    lost = origin;
     return null;
   };
 }

@@ -15,6 +15,8 @@ const profiles = {
   bike: { transfer: 1.03, pause: .26 },
   scooter: { transfer: .88, pause: .24 },
 };
+export const EXIT_SPEED = 6;   // m/s: asked to get out below this, the driver brakes to a stop first
+const CRAWL_SECONDS = 2.5;
 export const AI_TAKE_SPEED = 4.5;   // m/s: traffic slower than this pulls up when you go for its door
 export const supportsInteraction = (vehicle) => Boolean(vehicle?.dims && vehicle.variant);
 // On its side or roof the doors are out of reach.
@@ -137,6 +139,19 @@ export class VehicleInteractions {
   frontPassenger(v, pv, baseZ) {
     if (pv) return pv.passengers?.find(p => p.position.x > 0 && Math.abs(p.position.z-baseZ) < .56) || null;
     return v.seats?.slice(1).find(p => p.x > 0 && Math.abs(p.z-baseZ) < .56) || null;
+  }
+
+  // Out of a car lying on its side or roof there is no door to use: a clear patch beside it, wherever that is.
+  crawlSpot(v) {
+    const half = Math.max(v.dims.W, v.dims.H) / 2, z = v.driver.position.z;
+    for (const [x, at] of [[-1, z], [1, z], [-1, z - 1], [1, z - 1], [0, -1], [0, 1]]) for (const gap of [.75, 1.1, 1.6]) {
+      const lx = x * (half + gap), lz = x ? at : at * (v.dims.L / 2 + gap), p = toWorld(v, lx, lz), y = this.world.heightAt(p.x, p.z, v.y + .6);
+      if (Math.abs(y - v.y) > 1.4 || bounds(p.x, p.z, .4, this.world, true, p.x, y)) continue;
+      if (this.world.near(p.z).some(wall => circleOBB(p.x, p.z, .4, wall, undefined, y + .25)) || this.obstacles(v, p.x, p.z).some(o => circleOBB(p.x, p.z, .4, vehicleBox(o)))) continue;
+      const d = Math.hypot(p.x - v.x, p.z - v.z);
+      return { x: p.x, y, z: p.z, nx: (p.x - v.x) / d, nz: (p.z - v.z) / d };
+    }
+    return null;
   }
 
   // Where someone put out of the vehicle stands: beside the door the player uses, clear of the body,
@@ -322,13 +337,27 @@ export class VehicleInteractions {
 
   start(target, exiting = false, arrest = null) {
     if (this.active || !target?.v?.dims || target.v.interaction) return false;
-    if (overturned(target.v)) { this.message('Vehicle is overturned'); return false; }
+    if (this.walker.tumble > 0) return false;
+    if (overturned(target.v)) {
+      if (exiting && target.v.speed > 1.2) { this.message('Still sliding'); return false; }
+      const spot = exiting && this.crawlSpot(target.v);
+      if (!spot) { this.message(exiting ? 'No room to crawl out' : 'Vehicle is overturned'); return false; }
+      const { v } = target;
+      this.active = v.interaction = { target, v, pv: v, exiting, crawl: spot, phase: 'transfer', elapsed: 0, age: 0, progress: 1, support: 0, side: -1, origin: new THREE.Vector3(v.x, v.y, v.z) };
+      this.sound('handle', v.x, v.y + .8, v.z);
+      return true;
+    }
     if (target.kind === 'parked') {
       // an empty parked car: make sure a door can be reached before it becomes a drivable vehicle
       if (![-1,1].some(side => this.access(target.v, side, false, null))) { this.message('No room to use the door or mount'); return false; }
       target = { kind:'own', v:this.adopt(target.v) };
     }
     const { v } = target;
+    if (exiting && Math.abs(v.speed || 0) > .9 && Math.abs(v.speed) < EXIT_SPEED) {
+      // still rolling: the interaction holds the handbrake (PlayerVehicle.update), the door follows
+      this.active = v.interaction = { target, v, pv: v, exiting, phase: 'halt', elapsed: 0, age: 0, progress: 1, support: 1, side: -1, origin: new THREE.Vector3(v.x, v.y, v.z) };
+      return true;
+    }
     if (Math.abs(v.speed || 0) > (exiting ? .9 : target.kind === 'ai' ? AI_TAKE_SPEED : 2.2) || Math.abs(v.spin || 0) > .3 || Math.abs(v.lean || 0) > .65 && exiting) return false;
     const pv = target.kind === 'own' ? v : null;
     const position = toLocal(v, this.walker.x, this.walker.z);
@@ -344,7 +373,7 @@ export class VehicleInteractions {
       if (chosen) break;
     }
     if (!chosen) { this.message('No room to use the door or mount'); return false; }
-    const j = { target, v, pv, occupied, exiting, ...chosen, phase: pv ? (exiting ? 'reach' : 'approach') : 'stop', elapsed: 0, age: 0, progress: 0, support: exiting ? 1 : 0, origin: new THREE.Vector3(v.x, v.y, v.z) };
+    const j = { target, v, pv, occupied, exiting, ...chosen, phase: pv ? (exiting ? 'reach' : 'approach') : 'stop', elapsed: 0, age: 0, progress: exiting ? 1 : 0, support: exiting ? 1 : 0, origin: new THREE.Vector3(v.x, v.y, v.z) };
     if (arrest) {
       j.arrest=true;
       j.phase='transfer';
@@ -369,7 +398,7 @@ export class VehicleInteractions {
   cancel(quiet = false) {
     const j = this.active;
     if (!j) return false;
-    if (!['stop','approach','align','reach','open'].includes(j.phase)) {
+    if (!['stop','halt','approach','align','reach','open'].includes(j.phase)) {
       if (!quiet) this.message('Finishing the current movement');
       return false;
     }
@@ -491,7 +520,7 @@ export class VehicleInteractions {
     if (v.bars || v.handlebar) {
       // Rotate the shoulder line into a tight turn so the outside arm
       // can still reach the grip at full steering lock.
-      av.riderTurn(steering, v.body.rotation.z, v.tuck);
+      av.riderTurn(v.handlebar ? v.handlebar.rotation.y : steering, v.body.rotation.z, v.tuck);
     }
     this.drivingHands(v, av);
     if (!v.interaction && ['Thar','Roxx','ScorpioS11'].includes(v.variant) && v.vf > 0) {
@@ -517,9 +546,10 @@ export class VehicleInteractions {
         // Slide palms around the rim instead of crossing wrists at full lock.
         const limit = wheel ? .72 : .38;
         const turn = bars ? 0 : clamp(-v.steerAngle * 14, -limit, limit);
-        const angle = turn - (wheel?.rotation.z || 0);
+        const angle = turn - (wheel?.rotation.z || 0) + side * (frame === v.body && fit.hold || 0);
         const radius = wheel ? wheel.userData.rimRadius - .016 : fit.span;
-        grip.set(side * radius * Math.cos(angle), side * radius * Math.sin(angle), 0);
+        const up = side * radius * Math.sin(angle), rake = frame === v.body && fit.rake || 0;
+        grip.set(side * radius * Math.cos(angle), up * Math.cos(rake), up * Math.sin(rake));
         if (frame === v.body) grip.add(localSeat.set(fit.x, fit.controlY, fit.controlZ));
         frame.localToWorld(grip);
         gripDirection.set(0,bars ? -.36 : .12,1).transformDirection(frame.matrixWorld);
@@ -713,6 +743,7 @@ export class VehicleInteractions {
     if (j.phase === 'stop') {
       if (!j.v.active || j.age > 3.6) { this.finish(j,false); return false; }
       this.walk(j, dt, input, cameraYaw, solids);
+      if (this.active !== j) return false;
       if (j.v.speed <= .20) {
         const zone = this.access(j.v, j.side, false, null);
         if (!zone) { this.finish(j,false); return false; }
@@ -728,6 +759,13 @@ export class VehicleInteractions {
     }
     const v = j.pv;
     if (!v.group.parent) { this.finish(j,false); return false; }
+    if (j.phase === 'halt') {
+      this.drivePose(v, dt);
+      if (Math.abs(v.speed) > .3 && j.age < 3) return true;
+      this.finish(j, false);
+      return Math.abs(v.speed) < .9 && this.start(j.target, true);
+    }
+    if (j.crawl) { this.crawl(j, dt); return true; }
     if (j.flee) this.stepFlee(j, dt);
     w.av.doorContact=null;
     const drift = Math.hypot(v.x-j.origin.x,v.z-j.origin.z);
@@ -736,6 +774,7 @@ export class VehicleInteractions {
     }
     if (j.phase === 'approach' || j.phase === 'align') {
       this.walk(j, dt, input, cameraYaw, solids);
+      if (this.active !== j) return false;
       if (j.stalled > 3.5) { this.finish(j,false); this.message('Path to vehicle blocked'); }
       return true;
     }
@@ -762,8 +801,8 @@ export class VehicleInteractions {
       const error=this.handle(j,w.av,amount,j.exiting,true);
       if (j.door) {
         // from the seat the hand finds the inner pull by feel; the body stays seated rather than sliding to it
-        // against a wall there is no room to shift the feet, so the fingertips do the last centimetre or two
-        if (amount>.97 && (error<(j.elapsed>1 ? .052 : .034) || j.exiting && j.elapsed>j.profile.pause+.12)) {
+        // against a wall there is no room to shift the feet, so the fingertips do the last centimetres, as they do for a low handle from a kerb
+        if (amount>.97 && (error<(j.elapsed>1 ? .075 : .034) || j.exiting && j.elapsed>j.profile.pause+.12)) {
           this.sound('handle',at.x,y+.9,at.z);
           // yanked open for a carjack: swung wide so the driver can be thrown out past its edge
           j.door.openAngle = j.occupied && j.target.kind === 'ai' && this.sweepClear(v,j.door,1.30) ? 1.30 : 1.01;
@@ -878,7 +917,7 @@ export class VehicleInteractions {
         this.finish(j,j.completed);
       } else if (door.state==='open' || door.state==='opening') {
         // from the seat the arm swings it shut without the body following it out
-        if (seated ? j.elapsed>.24 : contact>.94 && (error<.045 || !j.completed)) door.request(j,false);
+        if (seated ? j.elapsed>.24 : contact>.94 && (error<.065 || !j.completed)) door.request(j,false);   // from a kerb a low handle is 5 cm out of reach
         else if (j.elapsed>1.3) { this.message('Door remains open'); this.finish(j,j.completed); }
       }
     } else if (j.phase === 'unblock') {
@@ -888,8 +927,24 @@ export class VehicleInteractions {
     return true;
   }
 
+  // Dragged out through the window on his back, then up on his feet beside the wreck.
+  crawl(j, dt) {
+    const w = this.walker, { crawl: at, pv: v } = j, clip = w.av.tpl.clips.getup;
+    const out = smoothstep(j.elapsed, 0, .95), rise = clamp((j.elapsed - .75) / (CRAWL_SECONDS - .75), 0, 1);
+    const back = (1 - out) * 1.1;
+    j.progress = 1 - out;
+    target.set(at.x - at.nx * back, lerp(Math.max(at.y, v.y + .25), at.y, out), at.z - at.nz * back);
+    Object.assign(w, { x: target.x, y: target.y, z: target.z, yaw: Math.atan2(-at.nx, -at.nz), vx: 0, vz: 0, vy: 0, speed: 0, ground: true, _px: target.x });
+    w.group.position.copy(target); w.group.rotation.set(0, w.yaw, 0, 'YXZ'); w.group.scale.setScalar(1);
+    w.av.move(0, dt, 'idle', 'walk', 0, { lockFeet: false, down: clip && rise < 1 ? ['getup', rise * clip.duration] : null });
+    if (!j.landed && out > .8) { j.landed = true; this.sound('land', w.x, w.y, w.z); }
+    if (rise >= 1) this.finish(j, true);
+  }
+
   walk(j, dt, input, cameraYaw, solids) {
     const w = this.walker, v = j.pv || j.v;
+    // knocked down on the way to the door: that is the end of it
+    if (w.tumble > 0) { this.finish(j, false); return; }
     const waypoint = j.route[0] || j.stand;
     const pos = toWorld(v,waypoint.x,waypoint.z), yaw = v.yaw - j.side * Math.PI * .49;
     const distance = Math.hypot(w.x-pos.x,w.z-pos.z);
@@ -897,8 +952,12 @@ export class VehicleInteractions {
     // when the walker has stopped getting closer to the next corner.
     if (j.waypoint !== waypoint || distance < j.closest - .02) { j.waypoint = waypoint; j.closest = distance; j.stalled = 0; }
     else j.stalled += dt;
-    if (distance < .13 && j.route.length > 1) j.route.shift();
-    this.walker.update(dt, {...input, mx:0,mz:0,run:false,crouch:false,guarding:false,jump:false,goal:{...pos,yaw}}, cameraYaw, this.world, this.traffic, solids, this.crowd.nearby(w.x,w.z,w.y,1.65));
+    if (distance < (j.jog ? .2 : .13) && j.route.length > 1) j.route.shift();
+    // The driver's door is on the far side of a bus: he jogs round, and walks the last steps to the handle.
+    let left = distance;
+    for (let i = 1; i < j.route.length; i++) left += Math.hypot(j.route[i].x - j.route[i-1].x, j.route[i].z - j.route[i-1].z);
+    j.jog = left > (j.jog ? 1.3 : 3.2);
+    this.walker.update(dt, {...input, mx:0,mz:0,run:false,crouch:false,guarding:false,jump:false,goal:{...pos,yaw,pace:j.jog?2.75:0,pass:j.route.length>1}}, cameraYaw, this.world, this.traffic, solids, this.crowd.nearby(w.x,w.z,w.y,1.65));
     if (j.phase === 'approach' && j.route.length === 1 && distance < .16) this.next(j,'align');
     // Some handles are only just in reach, so use up the last few centimetres
     // before stopping. A crowd in the way may hold the walker slightly off.

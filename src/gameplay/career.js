@@ -75,7 +75,7 @@ function route(id, title, ride, reward, seconds, path, line, extra = {}) {
 }
 // Keep in-progress saves from the original two-stop introduction playable.
 const welcome = route('welcome', 'Patna Mein Swagat', 'Fortuner', 2500, 0, '=junction =driveWest',
-  'Chabi Junction pe hai. Fortuner Marine Drive tak pahucha do.');
+  'Chabi Junction pe hai. Highcrest Marine Drive tak pahucha do.');
 export const story = [
   route(
     'arrival',
@@ -215,10 +215,10 @@ export const jobs = [
   ),
   route(
     'detail', 'Riverfront Convoy', 'Bolero', 2700, 285, '=digha >river >kurji =drive',
-    'Kaafile ko Kurji se Marine Drive le chalo. Black Fortuner ko 30 m ke andar rakho.',
+    'Kaafile ko Kurji se Marine Drive le chalo. Black Highcrest ko 30 m ke andar rakho.',
     { service: 'police', hour: 6, escort: true,
       objectives: ['Meet convoy', 'Lead convoy', 'Pass Kurji', 'Park together'],
-      radio: ['Control · Meet the Fortuner at Digha', 'Convoy rolling · Keep a steady pace',
+      radio: ['Control · Meet the Highcrest at Digha', 'Convoy rolling · Keep a steady pace',
         'Ganga Path clear · Continue to Kurji', 'Final stretch · Stop at Marine Drive'] },
   ),
 ];

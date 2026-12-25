@@ -52,7 +52,7 @@ try {
       Object.assign(v,{x:q.x,y:q.y,z:q.z,vx:0,vz:0,vf:0,speed:0,spin:0});
       for(const u of g.traffic.near(v.x,v.z,18)) g.traffic.hide(u);
     };
-    const labels = v.body.getObjectsByProperty('name','Bihar Police door');
+    const labels = v.body.getObjectsByProperty('name','Police door');
     check(labels.length===2,'missing police livery '+labels.length);
     if (v.doors.size) check(labels.every(o=>[...v.doors.values()].some(d=>d.pivot===o.parent)),'floating police decal');
     put(c.target);tick(65);

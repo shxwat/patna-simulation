@@ -2,6 +2,12 @@
 const lerp = (a, b, t) => a + (b - a) * t;
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 const ease = (x) => { const t = clamp(x, 0, 1); return t * t * (3 - 2 * t); };
+// The mapped viaduct at Digha Thana starts 60 m before Ashok Rajpath and crosses it and four lanes: 5.5 m of headroom,
+// the 1.28 m of girder bridges-real.js hangs below the rail, and a hand's breadth. approx: the railway's own levels are not
+// published; the bank before the viaduct climbs 1 in 60 to reach this in the 520 m of it that are kept.
+const VIADUCT_RAIL = 5.5 + 1.28 + 0.22;
+// an even grade with a quarter of its length rounded off at either end
+const climb = (x) => { const t = clamp(x, 0, 1), a = 0.2, k = 1 / (1 - a); return t < a ? k * t * t / (2 * a) : t > 1 - a ? 1 - k * (1 - t) ** 2 / (2 * a) : k * (t - a / 2); };
 
 export function mappedTrack(ways, groundAt, bridgeHeight, northLimit = Infinity) {
   if (!ways?.length) return null;
@@ -49,12 +55,27 @@ export function mappedTrack(ways, groundAt, bridgeHeight, northLimit = Infinity)
     if (way.kind === 'truss') trussEnd = distance.at(-1);
   }
   if (!(trussEnd - trussStart > 1000)) return null;
+  const first = kinds.indexOf('viaduct'), viaductStart = first < 0 ? Infinity : distance[first], viaductEnd = first < 0 ? 0 : distance[kinds.lastIndexOf('viaduct') + 1];
   const heights = points.map(([x, z], i) => {
     const s = distance[i], ground = groundAt(x, z) + 0.22;
-    if (s < trussStart) return lerp(ground, bridgeHeight, ease(s / trussStart));
+    if (s < trussStart) {
+      const slope = lerp(ground, bridgeHeight, ease(s / trussStart));
+      if (s > viaductEnd || first < 0) return slope;
+      return Math.max(slope, ground - 0.22 + lerp(0.22, VIADUCT_RAIL, climb(s / (viaductStart - 5))));
+    }
     if (s <= trussEnd) return bridgeHeight;
     return lerp(bridgeHeight, ground, ease((s - trussEnd) / 850));
   });
+  // Round the break where the level stretch over the streets meets the long climb to the truss.
+  const raw = heights.slice();
+  for (let i = 1, a = 0; i < heights.length - 1 && distance[i] < viaductEnd; i++) {
+    const reach = Math.min(60, distance[i], trussStart - distance[i], Math.max(0, distance[i] - viaductStart - 120));
+    if (reach < 4) continue;
+    while (distance[a] < distance[i] - reach) a++;
+    let sum = 0, n = 0;
+    for (let k = a; distance[k] <= distance[i] + reach; k++) { sum += raw[k]; n++; }
+    heights[i] = sum / n;
+  }
   // Filter abrupt steps from the land raster out of the rail grade while
   // preserving the constant-height section through the steel truss.
   for (let i = heights.length - 2; i >= 0; i--) {

@@ -111,11 +111,14 @@
     const pic = { v, unit, dims: v.dims, pcol: unit ? unit.pcol : colour, distance: 0, speed: 0, accel: 0, steer: 0, type: v.type, variant, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, film: true,
       set(pose) { Object.assign(pic, pose); return pic; },
       show(t) {
-        if (o.hero) { v.x = pic.x; v.y = pic.y; v.z = pic.z; v.yaw = pic.yaw; v.slope = pic.pitch || 0; v.speed = pic.speed; v.groundVisuals?.(G.world); }
+        const ground = pic.floor ? { driveSurfaceAt: pic.floor } : G.world;
+        if (o.hero) { v.x = pic.x; v.y = pic.y; v.z = pic.z; v.yaw = pic.yaw; v.slope = pic.pitch || 0; v.speed = pic.speed; v.groundVisuals?.(ground); }
+        // every tyre is set on the surface that is drawn below it: a lane's own height is up to 5 cm off it, and the game fits its cars only within 26 m
+        else if (v.wheels.length && !pic.air) { v.x = pic.x; v.y = pic.y; v.z = pic.z; v.yaw = pic.yaw; v.slope = pic.pitch || 0; const only = v.trafficOnly; v.trafficOnly = false; v.groundVisuals(ground); v.trafficOnly = only; }
         v.showTraffic(pic, G.traffic.lights ?? G.traffic.night, t);
         if (v.contact) v.contact.visible = !pic.tumble;   // nothing dark under a car in the air
         if (o.hero && o.lamps !== false) v.driven = true;
-        if (unit) { const n = Math.floor(t * 12 + (o.phase || 0)) % 12, s = 2.2 + G.traffic.night * 5; unit.lights[0].emissiveIntensity = n < 4 && n !== 1 ? s : .15; unit.lights[1].emissiveIntensity = n > 5 && n < 10 && n !== 7 ? s : .15; }
+        if (unit) { const n = Math.floor(t * 12 + (o.phase || 0)) % 12, s = 2.2 + G.traffic.night * 5; unit.lights[0].emissiveIntensity = n < 4 && n !== 1 ? s : .15; unit.lights[1].emissiveIntensity = n > 5 && n < 10 && n !== 7 ? s : .15; if (pic.silent) unit.lights[0].emissiveIntensity = unit.lights[1].emissiveIntensity = .15; }
         if (pic.tumble) { const q = pic.tumble, g = v.group, h = pic.dims.H * .5; g.rotation.set(0, pic.yaw, 0); g.quaternion.multiply(tq.setFromEuler(te.set(q[0], q[1], q[2]))); tv.set(0, h, 0).applyQuaternion(g.quaternion); g.position.set(pic.x - tv.x, pic.y + h - tv.y, pic.z - tv.z); }
         else if (pic.tumbled) { v.group.rotation.set(0, pic.yaw, 0); }
         F.lampsShow(pic);
@@ -151,12 +154,24 @@
     pic.v.group.updateMatrixWorld(true); const dead = pic.condition?.blown || pic.v.condition?.blown;
     nose.set(Math.sin(pic.yaw), 0, Math.cos(pic.yaw));
     for (const h of pic.heads) { eye.copy(G.camera.position).sub(pic.v.group.position); const d = eye.length(), k = Math.max(0, eye.divideScalar(d).dot(nose)) ** 3; h.material.color.copy(h.hex).multiplyScalar(k * 2.6 * F.lampGain * pic.lampK); onGlass(h, .1); h.scale.set(h.size * 4 * (.6 + d * .012), h.size * (.6 + d * .012), 1); h.visible = !dead && k * pic.lampK > .02; }
-    pic.beacons?.forEach((b, i) => { const on = pic.unit.lights[i].emissiveIntensity > 1, d = G.camera.position.distanceTo(pic.v.group.position); b.material.color.copy(b.hex).multiplyScalar(on ? 6 * F.lampGain : .05); onGlass(b, .2); if (dead) b.visible = false; b.scale.set(b.size * 4 * (.7 + d * .016), b.size * (.7 + d * .016), 1); });
+    pic.beacons?.forEach((b, i) => { const on = pic.unit.lights[i].emissiveIntensity > 1, d = G.camera.position.distanceTo(pic.v.group.position); b.material.color.copy(b.hex).multiplyScalar(on ? 6 * F.lampGain : pic.silent ? 0 : .05); onGlass(b, .2); if (dead) b.visible = false; b.scale.set(b.size * 4 * (.7 + d * .016), b.size * (.7 + d * .016), 1); });
   };
   // the lane is sampled at both axles so that a long car neither snaps in bends nor floats on a crest
   F.on = (lane, s, side = 0, L = 2.7) => {
     const a = lane.sample(s - L / 2, {}), b = lane.sample(s + L / 2, {}), yaw = Math.atan2(b.x - a.x, b.z - a.z);
     return { x: (a.x + b.x) / 2 + Math.cos(yaw) * side, z: (a.z + b.z) / 2 - Math.sin(yaw) * side, y: (a.y + b.y) / 2, yaw, pitch: -Math.atan2(b.y - a.y, L) };
+  };
+  // The floor of a building or a box underpass lies some centimetres above the ground the game's surface query knows:
+  // a car on it is set on the drawn mesh instead. root: the group that holds the floor
+  F.floor = (root) => {
+    const ray = new THREE.Raycaster(), from = new THREE.Vector3(), down = new THREE.Vector3(0, -1, 0); ray.far = .9; let meshes = null;
+    return (x, z, y) => { if (!meshes?.length) { meshes = []; root()?.traverse((o) => { if (o.isMesh && !o.material.transparent) meshes.push(o); }); } ray.set(from.set(x, y + .45, z), down); const hit = ray.intersectObjects(meshes, false)[0]; return Math.max(G.world.driveSurfaceAt(x, z, y), hit ? hit.point.y : -1e9); };
+  };
+  // people the film places itself: [{ x, z, y, yaw, sit }], kept where they stand
+  F.extras = (list) => {
+    const folk = list.map(({ x, z, y, yaw, sit, act, tpl }) => { const p = { zone: 'film', ar: 'film', x, z, y: y ?? G.world.walkAt(x, z), yaw, look: yaw, mode: sit ? 'sit' : 'stand', act: act || (sit ? 'sitC' : 'idle'), timer: 1e9, spd: 0, v: 1.2, path: [], hp: 3, tpl }; G.crowd.clamp = null; try { G.crowd.initPerson(p); } finally { delete G.crowd.clamp; } p.at = [p.x, p.y, p.z, yaw]; G.crowd.people.push(p); return p; });
+    const drop = () => { G.crowd.people = G.crowd.people.filter((p) => !folk.includes(p)); };
+    return { folk, drop, hold: () => { for (const p of folk) { [p.x, p.y, p.z, p.yaw] = p.at; p.timer = 1e9; p.spd = 0; if (!G.crowd.people.includes(p)) G.crowd.people.push(p); } } };
   };
   F.lanes = (name, min = 300) => G.traffic.paths.filter((p) => (p.name || '').match(name) && p.len > min);
   // keep ordinary traffic out of the picture cars' way

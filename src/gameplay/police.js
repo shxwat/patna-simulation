@@ -198,7 +198,7 @@ export class Police {
   // borrows its two plaques for the shift, including on animated doors.
   markBolero(model) {
     const {W,H,L} = model.dims;
-    const map = this.livery ||= signTexture(['बिहार पुलिस','BIHAR POLICE'],{
+    const map = this.livery ||= signTexture(['नगर पुलिस','CITY POLICE'],{
       w:512,h:208,bg:'#13345c',font:i=>i?'bold 66px Arial':'bold 66px "Kohinoor Devanagari","Noto Sans Devanagari",Arial'
     });
     const doorLabel = this.doorLabel ||= new THREE.MeshStandardMaterial({map,roughness:.66,polygonOffset:true,polygonOffsetFactor:-1});
@@ -216,7 +216,7 @@ export class Police {
       if (!surface) continue;
       const plaque = new THREE.Mesh(this.labelPlane ||= new THREE.PlaneGeometry(.67,.27),doorLabel);
       plaque.rotation.y = side*Math.PI/2;
-      plaque.name = 'Bihar Police door';
+      plaque.name = 'Police door';
       plaque.position.set(model.body.worldToLocal(surface.point).x + side*.025,y,z);
       model.body.add(plaque);
       model.doors.get(side)?.pivot.attach(plaque);
@@ -326,7 +326,7 @@ export class Police {
         if (d > 7) this.goRound(u, dt, block);
       }
       this.roll(u, target, dt, block);
-      u.model.showTraffic(u,this.traffic.night);
+      this.traffic.showUnit(u);
       const blown = u.condition?.blown;
       if (blown && u.seat) u.seat.visible = false;
       for (const light of u.lights) light.emissiveIntensity = blown ? 0 : .15;
@@ -565,7 +565,7 @@ export class Police {
       // the pursuit controller changes lanes or the suspect starts rolling.
       if (deployed === u) u.speed = u.accel = target = 0;
       this.roll(u,target,dt,block);
-      u.model.showTraffic(u,this.traffic.night);
+      this.traffic.showUnit(u);
       const pulse=Math.floor(this.time*12)%12, strong=1.5+this.traffic.night*3, dim=u.condition?.blown?0:.15;   // a burnt-out patrol has a dead light bar
       u.lights[0].emissiveIntensity = dim && (pulse===0 || pulse===2) ? strong : dim;
       u.lights[1].emissiveIntensity = dim && (pulse===6 || pulse===8) ? strong : dim;

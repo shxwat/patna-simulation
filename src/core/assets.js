@@ -361,10 +361,33 @@ function threeWheelerTex() {
     erkRoof: canvasMap('#aba393'),
     canvasBump,
     autoBody: enamelMap('#124420', 'rgba(85,155,105,0.07)'),
-    erkBody: enamelMap('#153a5c', 'rgba(95,145,195,0.08)'),
     seatMap,
     floorMap,
   });
+}
+
+// Patna's battery rickshaws come in red, dark red, blue, navy and green. A moving one gets its colour from `paint`, asked for
+// once per vehicle; a parked one has no colour of its own in the batch and takes it from the spot where it stands.
+const RICKSHAWS = [0x17479c, 0xa8161a, 0x640f14, 0x14244a, 0x155c33, 0xa8161a, 0x17479c, 0x640f14];
+let rickshawCount = 0;
+const rickshawPaint = { clone: () => new THREE.Color(RICKSHAWS[rickshawCount++ * 5 % RICKSHAWS.length]) };
+function paintParkedRickshaws(material) {
+  const before = material.onBeforeCompile, key = material.customProgramCacheKey();
+  material.onBeforeCompile = (shader, renderer) => {
+    before.call(material, shader, renderer);
+    shader.uniforms.uRickshaws = { value: RICKSHAWS.map((c) => new THREE.Color(c)) };
+    const parked = '#if defined(USE_INSTANCING) && !defined(USE_INSTANCING_COLOR)\n';
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\n' + parked + 'uniform vec3 uRickshaws[8];\n#endif\nvarying vec3 vRickshaw;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        ${parked}vec2 stand = floor(instanceMatrix[3].xz * 2.);
+        vRickshaw = uRickshaws[int(mod(stand.x * 3. + stand.y * 5., 8.))];
+        #else
+        vRickshaw = vec3(-1.);
+        #endif`);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vRickshaw;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\nif (vRickshaw.x >= 0.) diffuseColor.rgb = vRickshaw;');
+  };
+  material.customProgramCacheKey = () => key + '|rickshaw';
 }
 
 const CAR_FIX = {
@@ -380,7 +403,7 @@ const CAR_FIX = {
   get Erick() {
     const t = threeWheelerTex();
     return {
-      erk_body: { color: new THREE.Color(0xffffff), map: t.erkBody, roughness: 0.26, metalness: 0.20, envMapIntensity: 0.88 },
+      erk_body: { color: new THREE.Color(RICKSHAWS[0]), map: null, roughness: 0.26, metalness: 0.20, envMapIntensity: 0.88 },
       erk_roof: { color: new THREE.Color(0xffffff), map: t.erkRoof, bumpMap: t.canvasBump, bumpScale: 0.014, roughness: 0.88, metalness: 0, envMapIntensity: 0.30 },
       erk_seat: { color: new THREE.Color(0xffffff), map: t.seatMap, bumpMap: t.canvasBump, bumpScale: 0.008, roughness: 0.66, metalness: 0, envMapIntensity: 0.35 },
       erk_floor: { color: new THREE.Color(0xffffff), map: t.floorMap, roughness: 0.90, metalness: 0, envMapIntensity: 0.28 },
@@ -527,6 +550,7 @@ function polishCar(node, hi = false) {
           clearcoatRoughness: thar ? .115 : threeWheelerPaint ? .18 : .045, specularIntensity: thar ? .39 : .5, envMapIntensity: thar ? .81 : threeWheelerPaint ? .88 : 1, side: m.side,
         });
         if (thar && m.map) p.color.setRGB(.63, .73, .77);
+        if (/^erk_body$/i.test(m.name)) paintParkedRickshaws(p);
         swap.set(m, threeWheelerPaint ? p : roadPaint(p));
       }
       o.material = swap.get(m);
@@ -626,6 +650,7 @@ async function loadVehicles(quality, requested) {
     }
     fitIndianCabin(car, CARS[i]);
     if (CARS[i] === SCORPIO_S11) A.veh[SCORPIO_S11].paint = Z_BLACK;
+    if (CARS[i] === 'Erick') car.paint = rickshawPaint;
   });
   // Traffic and parking request the original meshes as they approach the camera.
   if (pendingHero) await (_hiLoading[hero] ||= finishHighModel(hero, pendingHero));

@@ -30,6 +30,23 @@ const JP_SETU = [3506, -4512, 3620, -4422, 7345, -1744, 7384, -1732, 7437, -1726
 const ATAL = [3327, -4604, 2269, -4652, 1578, -4239, 1125, -3940, 624, -3625, 190, -3368, -356, -3021, -870, -2679, -1357, -2372, -1893, -2024, -2218, -1432];
 const G_SETU = [-1623, 5821, -1205, 6040, -873, 6219, -700, 6305, 857, 7049, 3061, 8105, 4286, 8688];
 
+// Places people steer by that OpenStreetMap has no name for: [name, x, z, zoom at which it appears]
+const LANDMARKS = [
+  ['Kurji Chowk', 2071, -3060, .1], ['Digha Golambar', 3492, -4327, .1], ['Gate No. 93', 2806, -4383, .22],
+  ['Gate No. 83', 2518, -3710, .6], ['Gate No. 86', 2677, -3979, .6], ['Gate No. 88', 2709, -4067, .6], ['Gate No. 90', 2754, -4190, .6],
+  ['Gate No. 92', 2790, -4302, .9], ['Gate No. 94', 2829, -4453, .9], ['Gate No. 95', 2837, -4494, .9], ['Gate No. 96', 2847, -4570, .6],
+];
+// Names mappers typed for themselves or for fun, and names that need one spelling in one script
+const NOT_PLACES = /^(ground|mandir|carpenter shop|alternate ground|82 run bouncer ground|michael's (tt coat|ka jungle)|homeopathy man|chemitry ground|gyan ganga|swimming pool|school grounds|उद्यान|अरविंद रेसीडेंसी|अशोक रेजीडेंसी)$|medical$|stores?$/i;
+const SPELLED = {
+  'गांधी संग्रहालय पटना': 'Gandhi Sangrahalaya', 'दरभंगा हाउस': 'Darbhanga House', 'इन्दिरा गाँधी आकस्मिक सेन्टर': 'Indira Gandhi Emergency Centre',
+  'Patna popular hosp[ital': 'Patna Popular Hospital', 'vijay nuirsing home': 'Vijay Nursing Home', 'agam kuaa thana': 'Agam Kuan Thana', 'Mahavir canser sansathan': 'Mahavir Cancer Sansthan',
+  'hanuman mandir,mithapur': 'Hanuman Mandir, Mithapur', 'Buddha Smirti Museum': 'Buddha Smriti Museum', 'Patliputra Univerity': 'Patliputra University', 'Baapu Sabha ghar': 'Bapu Sabhagar',
+  'Sahid Kargil Chowk': 'Kargil Chowk', 'RAM KRISHNA DWARIKA COLLEGE': 'Ram Krishna Dwarika College', 'RBI staff quarter': 'RBI Staff Quarters',
+};
+const capitals = (t) => t.replace(/(^|\s)([a-z])/g, (m) => m.toUpperCase());
+const placeName = (n) => SPELLED[n] ?? capitals(n);
+
 const ZONE_LABELS = [
   ['DIGHA', 2905, -5060], ['KURJI', 2380, -3720], ['LCT GHAT', 1180, -2120], ['GOLGHAR', -20, -110],
   ['GANDHI MAIDAN', -300, 508], ['COLLECTORATE', 250, 860], ['PMCH', 40, 2030], ['GANDHI GHAT · NIT', -30, 3260], ['GAI GHAT', -1467, 5780],
@@ -73,6 +90,13 @@ class Grid {
   }
 }
 // polyline helpers on flat [x, z, ...] arrays
+const onLine = (p, q) => {
+  for (let i = 2; i < p.length; i += 2) {
+    const x = p[i - 2], z = p[i - 1], dx = p[i] - x, dz = p[i + 1] - z, t = Math.max(0, Math.min(1, ((q.x - x) * dx + (q.z - z) * dz) / (dx * dx + dz * dz || 1)));
+    if (Math.hypot(x + dx * t - q.x, z + dz * t - q.z) < 4) return true;
+  }
+  return false;
+};
 function chainLen(p) { const L = [0]; for (let i = 2; i < p.length; i += 2) L.push(L.at(-1) + Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1])); return L; }
 function alongChain(p, L, d) {
   d = Math.max(0, Math.min(L.at(-1), d));
@@ -104,6 +128,9 @@ const CSS = `
 #fmap .fm-compass{right:26px;top:80px;width:54px;height:54px;border-radius:50%;display:grid;place-items:center}
 #fmap .fm-tools{position:absolute;left:26px;bottom:24px;display:flex;gap:6px;flex-wrap:wrap}
 #fmap .fm-tools .z{width:36px;padding:12px 0 9px;font-size:16px}
+#fmap .fm-tools .fm-travel{background:rgba(255,255,255,.94);color:#0c151c}
+#fmap .fm-say{flex-basis:100%;width:0;min-width:100%;font:600 14px/1.3 var(--body);color:#ffd7a8;text-shadow:0 1px 3px #000,0 0 8px #0b0e13}
+#fmap .fm-say:empty{display:none}
 #fmap .fm-legend{right:26px;bottom:44px;padding:16px 18px 12px;font:500 13px/1.2 var(--body);color:#dbe4eb;display:grid;grid-template-columns:auto auto;gap:6px 18px}
 #fmap .fm-legend div{display:flex;align-items:center;gap:9px;white-space:nowrap}
 #fmap .fm-legend h4{grid-column:1/-1;margin:0 0 2px;font:500 22px/1 var(--disp);color:#fff}
@@ -125,21 +152,20 @@ const CSS = `
 }
 @media (max-width:920px){
   #fmap .fm-legend{bottom:72px}
-  #fmap .fm-credit{font-size:9px}
+  #fmap .fm-credit{font-size:10px}
 }
 @media (max-width:740px), (max-height:520px){
   #fmap{--ml:calc(10px + var(--safe-left));--mr:calc(10px + var(--safe-right));--mt:calc(10px + var(--safe-top));--mb:calc(10px + var(--safe-bottom))}
-  #fmap .fm-head{left:var(--ml);right:calc(82px + var(--mr));top:var(--mt);padding:7px 10px}
-  #fmap .fm-kick{font-size:9px}
-  #fmap .fm-title{font-size:17px}
-  #fmap .fm-title span,#fmap .fm-note,#fmap .fm-keys,#fmap .fm-legend,#fmap button b{display:none}
+  #fmap .fm-head{left:var(--ml);max-width:calc(100% - 92px - var(--ml) - var(--mr));top:var(--mt);padding:7px 12px 5px}
+  #fmap .fm-title{font-size:20px;margin-top:2px}
+  #fmap .fm-kick,#fmap .fm-title span,#fmap .fm-note,#fmap .fm-keys,#fmap .fm-legend,#fmap button b{display:none}
   #fmap .fm-close{right:var(--mr);top:var(--mt);min-height:44px}
   #fmap .fm-compass{right:var(--mr);top:calc(52px + var(--mt));width:40px;height:40px}
   #fmap .fm-tools{left:var(--ml);right:var(--mr);bottom:calc(25px + var(--mb));gap:4px}
-  #fmap .fm-tools button{min-height:44px;padding:6px 8px;font-size:10px;letter-spacing:.04em}
-  #fmap .fm-tools .z{width:42px;font-size:16px}
-  #fmap .fm-credit{left:var(--ml);right:var(--mr);bottom:var(--mb);padding:0;font-size:9px;background:transparent}
-  body.touch #fmap .fm-touch{display:block;margin-top:5px;color:#bbc6d5;font-size:10px}
+  #fmap .fm-tools button{min-height:44px;padding:8px 10px 6px;font-size:12px}
+  #fmap .fm-tools .z{width:44px;font-size:18px}
+  #fmap .fm-credit{left:var(--ml);right:var(--mr);bottom:var(--mb);padding:0;font-size:min(10px,calc(var(--game-width) * .0144));background:transparent}
+  body.touch #fmap .fm-touch{display:block;margin-top:3px;color:#c9d3df;font-size:12px}
 }
 `;
 const HTML = `
@@ -150,11 +176,11 @@ const HTML = `
   <div class="fm-touch">Drag to pan · Pinch to zoom · Tap to pin</div></div>
 <button class="fm-close" data-a="close">Close<b>M</b></button>
 <div class="fm-panel fm-compass" title="North"><svg width="40" height="40" viewBox="-20 -20 40 40"><path d="M0-15 6 4 0 0-6 4Z" fill="#fff"/><path d="M0 15 6 4 0 0-6 4Z" fill="#3a4350"/><text y="-4" x="0" font-size="0">N</text></svg></div>
-<div class="fm-tools"><button data-a="me">Centre on me<b>C</b></button><button class="z" data-a="in" aria-label="Zoom in">+</button><button class="z" data-a="out" aria-label="Zoom out">−</button><button data-a="repair">Auto repair</button><button data-a="clear" class="fm-clear">Clear waypoint<b>⌫</b></button></div>
+<div class="fm-tools"><div class="fm-say" role="status"></div><button data-a="travel" class="fm-travel" hidden>Travel there<b>T</b></button><button data-a="me">Centre on me<b>C</b></button><button class="z" data-a="in" aria-label="Zoom in">+</button><button class="z" data-a="out" aria-label="Zoom out">−</button><button data-a="repair">Auto repair</button><button data-a="clear" class="fm-clear">Clear waypoint<b>⌫</b></button></div>
 <div class="fm-keys"><b>Drag</b> pan · <b>Wheel</b> zoom · <b>Click</b> set waypoint · <b>Right-click</b> clear · <b>Esc</b> resume</div>
 <div class="fm-panel fm-legend">
   <h4>Legend</h4>
-  <div><span class="sw line" style="background:${PAL.jp}"></span>J.P. Ganga Path</div>
+  <div><span class="sw line" style="background:${PAL.jp}"></span>Ganga Path · Atal Path</div>
   <div><span class="sw line" style="background:${PAL.bridge}"></span>Bridge · flyover</div>
   <div><span class="sw line" style="background:${PAL.streets[0]}"></span>Main road</div>
   <div><span class="sw line" style="background:${PAL.streets[3]}"></span>Street</div>
@@ -187,8 +213,8 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
   $('.fm-note').textContent = city ? 'Zoom in for local streets and building outlines.' : real ? 'Real scale: the drive is laid on the actual road.'
     : 'Compact drive: your position is mapped onto the real 12 km route between Digha and Gai Ghat.';
 
-  const M = { open: false, waypoint: null, route: null };
-  const guide = real && police ? createGuide(police, living) : null;
+  const M = { open: false, waypoint: null, route: null, travel: null };   // travel: ui/fast-travel.js, set by main.js
+  const guide = real && police ? createGuide(police, living, world) : null;
   let D = null, loading = null, dirty = true, W = 0, H = 0, dpr = 1;
   const view = { cx: 0, cz: 0, k: 0.2 };
   const tiles = new Map();
@@ -270,6 +296,12 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
     const trackIds = new Set(jpTracks.map(way => way.id));
     d.bridges = osm.bridges.filter(way => !trackIds.has(way.id)).concat(jpTracks.map(way => ({ ...way, k: 'rail' })))
       .map(b => ({ p: Float32Array.from(b.p), k: b.k, n: b.n || '', w: Math.max(8, (b.lanes || 2) * 3.5 + 3), metro: /red line|metro/i.test(b.n || '') }));
+    // a culvert on a street that is drawn anyway would only be a white crumb on it
+    for (const b of d.bridges) {
+      const L = chainLen(b.p), len = L.at(-1); if (b.k !== 'road' || len > 80) continue;
+      const a = alongChain(b.p, L, len * .2), e = alongChain(b.p, L, len * .8);
+      b.short = d.sGrid.query(Math.min(a.x, e.x) - 4, Math.min(a.z, e.z) - 4, Math.max(a.x, e.x) + 4, Math.max(a.z, e.z) + 4).some((s) => onLine(s.p, a) && onLine(s.p, e));
+    }
     d.landCanvas = landImage(L, d, osm.buildings);
     // the J.P. Ganga Path overlays (centreline, compact-drive anchors, setu chains, road and river labels)
     // belong to the corridor locations; another place gets its streets, buildings and named places only
@@ -321,7 +353,7 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
     }
     function visit(j, dd) { if (dist[j] !== 65535 || src[j] !== 0 || block[j]) return; dist[j] = dd; q[qt++] = j; }
     const lc = document.createElement('canvas'); lc.width = w; lc.height = h;
-    const lg = lc.getContext('2d'), id = lg.createImageData(w, h), o = id.data;
+    const lg = lc.getContext('2d', { willReadFrequently: true }), id = lg.createImageData(w, h), o = id.data;
     const SAND = [74, 66, 47], FLOOD = [40, 44, 36], LAND = LAND_RGB[0];
     for (let i = 0; i < n; i++) {
       let c = LAND_RGB[src[i]] || LAND;
@@ -416,16 +448,18 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
     // roads and bridges
     for (const s of [2000, 4300, 7900, 11300, 14600, 18000]) { const c = centreAt(s); add({ t: 'J.P. GANGA PATH', x: c.x - c.tz * 70, z: c.z + c.tx * 70, kind: 'road', pri: 1, kMin: .08, ang: -Math.atan2(c.tx, c.tz) }); }
     const mid = (p, L, f) => alongChain(p, L, L.at(-1) * f);
-    for (const [t, p, L, f] of [['J.P. SETU', JP_SETU, d.jpL, .55], ['MAHATMA GANDHI SETU', G_SETU, d.gsL, .6], ['ATAL PATH FLYOVER', ATAL, d.atalL, .45]]) {
+    for (const [t, x, z, kMin] of LANDMARKS) add({ t, x, z, kind: 'spot', pri: kMin < .3 ? 1.5 : 2.5, kMin });
+    for (const [t, p, L, f] of [['JP SETU', JP_SETU, d.jpL, .55], ['JP SETU', JP_SETU, d.jpL, .1], ['JP SETU', JP_SETU, d.jpL, .3], ['JP SETU', JP_SETU, d.jpL, .8], ['MAHATMA GANDHI SETU', G_SETU, d.gsL, .6], ['ATAL PATH FLYOVER', ATAL, d.atalL, .45]]) {
       const m = mid(p, L, f); add({ t, x: m.x, z: m.z, kind: 'bridge', pri: 1, kMin: .05, ang: -m.yaw });
     }
     { const e = alongChain(JP_SETU, d.jpL, 1e9); add({ t: 'to Sonpur', x: e.x + 120, z: e.z + 80, kind: 'dir', pri: 2, kMin: .05 }); }
     { const e = alongChain(G_SETU, d.gsL, 1e9); add({ t: 'to Hajipur', x: e.x + 140, z: e.z + 60, kind: 'dir', pri: 2, kMin: .05 }); }
     }
     // ghats, neighbourhoods, landmarks
-    add({ t: 'Biscomaun Bhawan', x: -314.5, z: 122, kind: 'poi', v: 'building', pri: 2, kMin: .22 });
-    for (const p of osm.poi.ghats) if (!/entran|line/i.test(p.n)) add({ t: p.n, x: p.x, z: p.z, kind: 'ghat', pri: 2, kMin: .14 });
-    for (const p of osm.poi.places) add({ t: p.n, x: p.x, z: p.z, kind: 'place', pri: 2, kMin: .12 });
+    add({ t: 'Biscomaun Bhavan', x: -314.5, z: 122, kind: 'poi', v: 'building', pri: 2, kMin: .22 });
+    for (const p of osm.poi.ghats) if (!/entran|line/i.test(p.n)) add({ t: placeName(p.n), x: p.x, z: p.z, kind: 'ghat', pri: 2, kMin: .14 });
+    const zones = corridor ? ZONE_LABELS.map(([t]) => t.toLowerCase()) : [];
+    for (const p of osm.poi.places) if (!zones.includes(p.n.toLowerCase())) add({ t: placeName(p.n), x: p.x, z: p.z, kind: 'place', pri: 2, kMin: .12 });
     const westMaidan = new Map([
       ['SBI Regional Head Office','SBI Local Head Office'],
       ['Srikrishna Science Museum','Srikrishna Science Centre'],
@@ -438,14 +472,20 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
         continue;
       }
       const v = p.v || p.k; if (!major.test(v) || p.n.length > 30 || seen.has(p.n)) continue;
-      if (/blood bank|medical hall|clinic|pvt|store/i.test(p.n)) continue;
+      if (NOT_PLACES.test(p.n) || /blood bank|medical hall|clinic|pvt|store/i.test(p.n)) continue;
       seen.add(p.n);
       const big = /museum|memorial|attraction|park|stadium|university/.test(v);
-      add({ t: p.n, x: p.x, z: p.z, kind: 'poi', v, pri: big ? 3 : 4, kMin: big ? .35 : .7 });
+      add({ t: placeName(p.n), x: p.x, z: p.z, kind: 'poi', v, pri: big ? 3 : 4, kMin: big ? .35 : .7 });
     }
     for (const s of d.named) {
-      const p = s.p, i = (p.length >> 2) * 2; if (i + 3 >= p.length) continue;
-      add({ t: s.n, x: (p[i] + p[i + 2]) / 2, z: (p[i + 1] + p[i + 3]) / 2, kind: 'street', pri: 5, kMin: s.cls <= 1 ? .55 : .9, ang: -Math.atan2(p[i + 2] - p[i], p[i + 3] - p[i + 1]) });
+      // a long road carries its name all along, thinned out when drawn, a short one in its middle.
+      // A name typed in small letters is a mapper's own description: the road's proper name goes
+      // first, and so it does over the name of a flyover above it.
+      const L = chainLen(s.p), len = L.at(-1), n = Math.max(1, Math.round(len / 140)), known = /[A-Z]/.test(s.n), t = known ? s.n : capitals(s.n);
+      for (let i = 0; i < n; i++) {
+        const m = alongChain(s.p, L, len * (i + .5) / n);
+        add({ t, x: m.x, z: m.z, len, kind: 'street', pri: 3.5 + s.cls * .1 + (known && !/fly ?over|overbridge|underpass|ramp/i.test(t) ? 0 : .05), kMin: s.cls <= 1 ? .28 : s.cls === 2 ? .42 : .7, ang: -m.yaw });
+      }
     }
     out.sort((a, b) => a.pri - b.pri);
     return out;
@@ -457,6 +497,7 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
     c.fillStyle = PAL.land; c.fillRect(zA, -xTop, w * mpp, h * mpp);
     c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high';
     c.drawImage(D.landCanvas, D.Z0, -D.X1, D.Z1 - D.Z0, D.X1 - D.X0);
+    if (lvl) drawBank(c, zA, xTop, mpp, w, h);
     const x0 = xTop - h * mpp - 60, x1 = xTop + 60, z0 = zA - 60, z1 = zA + w * mpp + 60;
     // buildings
     c.fillStyle = lvl === 0 ? '#252b35' : PAL.bld;
@@ -507,13 +548,8 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
       }
       if (br === 0) drawJP(c, mpp, lvl, line);
     }
-    // major bridges / flyovers and rail
-    const roadsB = D.bridges.filter((b) => b.k === 'road'), rails = D.bridges.filter((b) => b.k !== 'road');
-    for (const pass of [0, 1]) for (const b of roadsB) {
-      const wpx = Math.max([2, 3.2, 4.4][lvl], b.w / mpp);
-      c.beginPath(); line(b.p); c.lineWidth = (pass ? wpx : wpx + [1.4, 2.6, 3][lvl]) * mpp;
-      c.strokeStyle = pass ? PAL.bridge : PAL.casing; c.stroke();
-    }
+    // rails first, then major bridges / flyovers: the road of JP Setu runs on top of its tracks
+    const roadsB = D.bridges.filter((b) => b.k === 'road' && !b.short), rails = D.bridges.filter((b) => b.k !== 'road');
     for (const b of rails) {
       const wpx = Math.max([1.6, 2.6, 3.4][lvl], 4 / mpp);
       c.beginPath(); line(b.p); c.lineCap = 'butt';
@@ -521,6 +557,57 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
       c.setLineDash([wpx * 2.2 * mpp, wpx * 1.6 * mpp]); c.lineWidth = wpx * mpp * .7; c.strokeStyle = b.metro ? PAL.metro : PAL.rail; c.stroke();
       c.setLineDash([]); c.lineCap = 'round';
     }
+    for (const pass of [0, 1]) for (const b of roadsB) {
+      const wpx = Math.max([2, 3.2, 4.4][lvl], b.w / mpp);
+      c.beginPath(); line(b.p); c.lineWidth = (pass ? wpx : wpx + [1.4, 2.6, 3][lvl]) * mpp;
+      c.strokeStyle = pass ? PAL.bridge : PAL.casing; c.stroke();
+    }
+  }
+  // The land cover has 8 m cells, which show as steps along the river once the map is zoomed in. Where a tile has a
+  // bank in it, the cells are smoothed into one line and the water is painted up to that.
+  function drawBank(c, zA, xTop, mpp, w, h) {
+    const L = D.land, cell = L.cell, src = L.img.data;
+    const c0 = Math.floor((zA - L.z0) / cell) - 4, r0 = Math.floor((L.x1 - xTop) / cell) - 4;
+    const cw = Math.ceil(w * mpp / cell) + 9, ch = Math.ceil(h * mpp / cell) + 9, n = cw * ch;
+    let field = new Float32Array(n), wet = 0;
+    for (let r = 0; r < ch; r++) for (let q = 0; q < cw; q++) {
+      const row = Math.max(0, Math.min(L.h - 1, r0 + r)), col = Math.max(0, Math.min(L.w - 1, c0 + q));
+      if (src[row * L.w + col] === 1) { field[r * cw + q] = 1; wet++; }
+    }
+    if (!wet || wet === n) return;
+    // the dry cells next to the water lend it their colour, so no blue is left outside the line
+    const patch = D.landCanvas.getContext('2d').getImageData(c0, r0, cw, ch), o = patch.data, dry = Uint8Array.from(field, (v) => (v ? 0 : 1));
+    for (let pass = 0; pass < 4; pass++) {
+      const was = dry.slice();
+      for (let r = 1; r < ch - 1; r++) for (let q = 1; q < cw - 1; q++) {
+        const i = r * cw + q; if (was[i]) continue;
+        for (const j of [i - 1, i + 1, i - cw, i + cw]) if (was[j]) { o.copyWithin(i * 4, j * 4, j * 4 + 4); dry[i] = 1; break; }
+      }
+    }
+    for (let pass = 0; pass < 2; pass++) for (const step of [1, cw]) {
+      const next = field.slice();
+      for (let i = step; i < n - step; i++) next[i] = field[i] * .5 + (field[i - step] + field[i + step]) * .25;
+      field = next;
+    }
+    const land = document.createElement('canvas'), water = document.createElement('canvas');
+    land.width = cw; land.height = ch; land.getContext('2d').putImageData(patch, 0, 0);
+    water.width = w; water.height = h;
+    const wg = water.getContext('2d'), image = wg.createImageData(w, h), a = image.data, [R, G, B] = LAND_RGB[1], sharp = 26 / mpp;
+    for (let y = 0; y < h; y++) {
+      const v = (L.x1 - xTop + (y + .5) * mpp) / cell - r0 - .5, r = Math.floor(v), fy = v - r;
+      for (let x = 0; x < w; x++) {
+        const u = (zA - L.z0 + (x + .5) * mpp) / cell - c0 - .5, q = Math.floor(u), fx = u - q, i = r * cw + q;
+        const top = field[i] + (field[i + 1] - field[i]) * fx, low = field[i + cw] + (field[i + cw + 1] - field[i + cw]) * fx;
+        const on = (top + (low - top) * fy - .5) * sharp + .5;
+        if (on <= 0) continue;
+        const k = (y * w + x) * 4;
+        a[k] = R; a[k + 1] = G; a[k + 2] = B; a[k + 3] = on < 1 ? on * 255 : 255;
+      }
+    }
+    wg.putImageData(image, 0, 0);
+    const z = L.z0 + c0 * cell, x = -(L.x1 - r0 * cell);
+    c.drawImage(land, z, x, cw * cell, ch * cell);
+    c.drawImage(water, zA, -xTop, w * mpp, h * mpp);
   }
   function drawJP(c, mpp, lvl, line) {
     for (const pass of [0, 1]) {
@@ -582,6 +669,20 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
     dpr = scale; W = width; H = height;
     resetPointers();
     canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr); dirty = true; clampView();
+    layout();
+  }
+  // Where the panels stand, in the map's own pixels: names keep out from under them and the scale sits on the buttons.
+  const scaleAt = { x: 28, y: 0 };
+  let panels = [];
+  function layout() {
+    const tools = $('.fm-tools');
+    scaleAt.x = tools.offsetLeft + 2; scaleAt.y = tools.offsetTop - 15;
+    panels = ['.fm-head', '.fm-close', '.fm-compass', '.fm-keys', '.fm-legend', '.fm-tools', '.fm-credit'].flatMap((s) => {
+      const e = $(s); if (!e.offsetWidth) return [];
+      const x = e.offsetLeft - (s === '.fm-keys' && getComputedStyle(e).transform !== 'none' ? e.offsetWidth / 2 : 0);
+      return [[x - 4, e.offsetTop - 4, x + e.offsetWidth + 4, e.offsetTop + e.offsetHeight + 4]];
+    });
+    panels.push([scaleAt.x - 8, scaleAt.y - 22, scaleAt.x + 190, scaleAt.y + 14]);
   }
   new ResizeObserver(() => { if (M.open) resize(); }).observe(document.body);
 
@@ -615,6 +716,7 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
       }
       g.strokeStyle='#fb765f'; g.lineWidth=Math.max(3,view.k*3); g.stroke(); g.restore();
     }
+    if (M.waypoint && M.route) drawRoute(g, sx, sy);   // under the names: it runs along the roads that carry them
     drawLabels();
     drawMarkers();
     drawScale();
@@ -630,11 +732,12 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
     road: ['800 10.5px system-ui,sans-serif', '#ffc77a', '2.5px'], bridge: ['800 10.5px system-ui,sans-serif', '#f1f3f6', '2px'],
     dir: ['italic 600 11px system-ui,sans-serif', '#9fb0c2', '1px'], place: ['italic 600 11.5px system-ui,sans-serif', '#c3ccd8', '1px'],
     ghat: ['700 11px system-ui,sans-serif', '#e9c27a', '.5px'], poi: ['600 10.5px system-ui,sans-serif', '#d3d9e1', '0px'],
-    street: ['600 10px system-ui,sans-serif', '#aeb7c3', '.5px'],
+    spot: ['700 13px Hind,system-ui,sans-serif', '#ffffff', '.2px'],
+    street: ['600 12.5px Hind,system-ui,sans-serif', '#d3dbe4', '.3px'],
   };
   const DOT = { ghat: '#e9c27a', hospital: '#ef6b6b', clinic: '#ef6b6b', park: '#5fbf7a', stadium: '#5fbf7a', college: '#7fb0ff', university: '#7fb0ff', place_of_worship: '#e9c27a', museum: '#c99cff', memorial: '#c99cff', attraction: '#c99cff', police: '#2e8cff' };
   function drawLabels() {
-    const boxes = [], k = view.k, same = [];
+    const boxes = [...panels, ...markerBoxes()], k = view.k, same = [];
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
     for (const L of D.labels) {
       if (k < L.kMin) continue;
@@ -645,14 +748,15 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
       g.font = font; g.letterSpacing = ls;
       const tw = g.measureText(L.t).width, th = 14;
       let ang = L.ang || 0; if (ang > Math.PI / 2) ang -= Math.PI; if (ang < -Math.PI / 2) ang += Math.PI;
-      const dot = L.kind === 'ghat' || L.kind === 'poi';
+      const dot = L.kind === 'ghat' || L.kind === 'poi' || L.kind === 'spot';
       const ox = dot ? 8 + tw / 2 : 0;
       const c = Math.abs(Math.cos(ang)), s = Math.abs(Math.sin(ang));
       const bw = tw * c + th * s + 6, bh = tw * s + th * c + 4, cx0 = x + ox;
       const box = [cx0 - bw / 2 - (dot ? 10 : 0), y - bh / 2, cx0 + bw / 2, y + bh / 2];
       if (box[2] < 0 || box[0] > W || box[3] < 0 || box[1] > H) continue;
       if (boxes.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
-      if ((L.kind === 'river' || L.kind === 'road') && same.some((o) => o.t === L.t && Math.hypot(o.x - x, o.y - y) < 520)) continue;
+      if (L.len * k < tw * .8) continue;   // a name longer than its street
+      if (L.kind === 'river' || L.kind === 'road' || L.kind === 'bridge' || L.kind === 'street') { const apart = L.kind === 'street' ? 300 : 520; if (same.some((o) => o.t === L.t && Math.hypot(o.x - x, o.y - y) < apart)) continue; }
       same.push({ t: L.t, x, y });
       boxes.push(box);
       if (dot) {
@@ -665,6 +769,15 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
       g.restore();
     }
     g.letterSpacing = '0px';
+  }
+  // the names and icons drawn over the labels: garages, the tower, the waypoint and the player
+  function markerBoxes() {
+    const p = player(), out = [[sx(p.z) - 18, sy(p.x) - 18, sx(p.z) + 18, sy(p.x) + 18]];
+    const at = (place, l, t, r, b) => { const q = toReal(place.x, place.z), x = sx(q.z), y = sy(q.x); out.push([x + l, y + t, x + r, y + b]); };
+    for (const place of garages) at(place, -45, -12, 45, 31);
+    if (world.tower) at(world.tower.entrance, -13, -13, view.k > .12 ? 150 : 13, 13);
+    if (M.waypoint) { const x = sx(M.waypoint.z), y = sy(M.waypoint.x); out.push([x - 28, y - 50, x + 28, y + 4]); }
+    return out;
   }
   function pin(c, x, y, r = 1) {
     c.save(); c.translate(x, y); c.scale(r, r);
@@ -733,7 +846,6 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
     const p = player(), px = sx(p.z), py = sy(p.x);
     if (M.waypoint) {
       const wx = sx(M.waypoint.z), wy = sy(M.waypoint.x);
-      if (M.route) drawRoute(g, sx, sy);
       pin(g, wx, wy, 1.15);
       const d = M.route?.remaining > 8 ? M.route.remaining : Math.hypot(M.waypoint.x - p.x, M.waypoint.z - p.z);
       g.font = '800 11px system-ui,sans-serif'; g.letterSpacing = '1px'; g.textAlign = 'center';
@@ -754,7 +866,7 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
   function drawScale() {
     const targetM = 130 / view.k, steps = [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000];
     const m = steps.reduce((a, b) => Math.abs(b - targetM) < Math.abs(a - targetM) ? b : a), w = m * view.k;
-    const x = 28, y = H - 80;
+    const x = scaleAt.x, y = scaleAt.y;
     g.fillStyle = 'rgba(9,12,17,.86)'; g.fillRect(x - 8, y - 22, w + 16, 34);
     g.fillStyle = '#fff'; g.fillRect(x, y, w / 2, 4); g.fillStyle = '#6b7685'; g.fillRect(x + w / 2, y, w / 2, 4);
     g.strokeStyle = '#fff'; g.lineWidth = 1; g.strokeRect(x + .5, y + .5, w - 1, 3);
@@ -769,9 +881,9 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
     if (!real && !D) return;
     const gp = toGame(x, z);
     M.waypoint = { x, z, gx: gp.x, gz: gp.z, mission, repair, via, walking, story };
-    dirty = true; updateHud(); syncBeam();
+    offerTravel(); updateHud(); syncBeam();
   }
-  function clearWaypoint() { M.waypoint = null; M.route = null; dirty = true; updateHud(); syncBeam(); }
+  function clearWaypoint() { M.waypoint = null; M.route = null; offerTravel(); updateHud(); syncBeam(); }
   function syncBeam() {
     // Story objectives already draw their own height-aware marker in the world.
     if (!M.waypoint || M.waypoint.story) { if (beam) beam.visible = false; return; }
@@ -810,8 +922,28 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
     const html = '<small>' + type + ' · ' + info + ' ' + total + '</small>' + cue;
     wpEl.classList.remove('hidden');
     if (wpEl.innerHTML !== html) wpEl.innerHTML = html;
-    const label = root.querySelector('.fm-wp'), text = ' · ' + info + ' ' + total;
+    const label = root.querySelector('.fm-wp'), text = ' · ' + info[0] + info.slice(1).toLowerCase() + ' ' + total;
     if (label.textContent !== text) label.textContent = text;
+  }
+
+  // ------------------------------------------------------------ fast travel
+  // The button stands there while a pin does. What is in the way is said beside it, in one line.
+  let sayFor = 0;
+  function offerTravel(text = '') {
+    clearTimeout(sayFor);
+    if (text) sayFor = setTimeout(offerTravel, 5000);
+    $('.fm-travel').hidden = !M.travel || !M.waypoint;
+    $('.fm-say').textContent = text;
+    if (M.open) layout();
+    dirty = true;
+  }
+  function travelThere() {
+    if (!M.travel || !M.waypoint) return;
+    const pin = M.waypoint, why = pin.mission || pin.story ? 'Not during a mission' : M.travel.refusal(pin);
+    if (why) { offerTravel(why); return; }
+    const metres = M.route?.remaining;
+    close();
+    M.travel.go(pin, metres).then((there) => { if (there && M.waypoint === pin) clearWaypoint(); });
   }
 
   // ------------------------------------------------------------ input
@@ -864,16 +996,16 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
       const place=nearestGarage(getFocus()), p=toReal(place.x,place.z);
       setWaypoint(p.x, p.z, false, true); close();return;
     }
-    if (a === 'close') close(); else if (a === 'me') centreOnMe(); else if (a === 'in') zoomAt(1.6); else if (a === 'out') zoomAt(1 / 1.6); else if (a === 'clear') clearWaypoint();
+    if (a === 'close') close(); else if (a === 'me') centreOnMe(); else if (a === 'in') zoomAt(1.6); else if (a === 'out') zoomAt(1 / 1.6); else if (a === 'clear') clearWaypoint(); else if (a === 'travel') travelThere();
   });
   document.getElementById('mapWrap')?.addEventListener('click', (e) => { e.stopPropagation(); open(); });
 
   // ------------------------------------------------------------ open / close
   function open() {
-    if (M.open) return;
+    if (M.open || M.travel?.busy) return;
     M.open = true; root.classList.remove('hidden');
     if (document.pointerLockElement) document.exitPointerLock?.();
-    onPause(true); resize();
+    onPause(true); resize(); offerTravel();
     const focus=getFocus();
     $('.fm-zone').textContent = (city && world.zoneAt(focus.z,focus.x)) || hud.lastZone || world.location?.zone || 'J.P. Ganga Path';
     const ready = () => {
@@ -899,6 +1031,7 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
     if (!M.open) return false;
     if (D) {
       if (once.has('KeyC') || once.has('Space')) centreOnMe();
+      if (once.has('KeyT')) { travelThere(); if (!M.open) return true; }
       if (once.has('Backspace') || once.has('Delete')) clearWaypoint();
       if (once.has('Equal') || once.has('NumpadAdd')) zoomAt(1.6);
       if (once.has('Minus') || once.has('NumpadSubtract')) zoomAt(1 / 1.6);

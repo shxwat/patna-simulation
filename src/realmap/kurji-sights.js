@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import { pavedStreets } from './network.js';
 import { plantTree } from './kurji-ground.js';
-import { LandmarkKit, frame, placeLandmark, placeParts, printSheet, takeGround } from './kurji-kit.js';
+import { LandmarkKit, frame, placeLandmark, placeParts, printSheet, roundMaterial, takeGround } from './kurji-kit.js';
 
 const RED = 0xb81f2d, DEEP = 0x553234, PANEL = 0xd9303c, WHITE = 0xdfe2de, BLUEBAND = 0x9fc3d8, STONE = 0x9c9384, YELLOW = 0xe0ae35, OCHRE = 0xc98f2a;
 
@@ -117,9 +117,9 @@ export function kurjiSights(scene, W, terrain, solid) {
     }
     return null;
   };
-  const stand = (name, F, build, { solids, ground, far = null, range = 900 }) => {
+  const stand = (name, F, build, { solids, ground, far = null, range = 900, material = solid }) => {
     const y = terrain.at(F.x, F.z), k = build(R);
-    if (far) placeLandmark(scene, M, name, k, far(), F, y, { swap: 450, range: 2600 });
+    if (far) placeLandmark(scene, { ...M, solid: material }, name, k, far(), F, y, { swap: 450, range: 2600 });
     else placeParts(scene, { name, F, y, groups: [[k.solid, solid], [k.print, P.material]], range });
     for (const [a, d, hw, hl, h] of solids) { const [x, z] = F.at(a, d); W.addOBB(x, z, hw, hl, F.yaw, y - .3, h + .3); }
     takeGround(W, F, ...ground);
@@ -130,7 +130,7 @@ export function kurjiSights(scene, W, terrain, solid) {
   const slide = (x, z, tx, tz, ox, oz, a, d, hw, hl, reach) => { for (let s = 0; s <= reach; s += 1) for (const q of s ? [s, -s] : [0]) for (const back of [0, 1.5, 3]) { const F = frame(x + tx * q - ox * back, z + tz * q - oz * back, ox, oz); if (freeBox(F, a, d, hw, hl)) return F; } return null; };
 
   const t = find(2455, -3556, 5.2, 60, (u, v) => !paved(u, v, 4.8));
-  if (t) stand('Kurji water tank', frame(...t, -.879, -.477), tank, { far: tankFar, solids: [[0, 0, 4.1, 4.1, 17]], ground: [0, 0, 4.6, 4.6] });
+  if (t) stand('Kurji water tank', frame(...t, -.879, -.477), tank, { far: tankFar, material: roundMaterial(), solids: [[0, 0, 4.1, 4.1, 17]], ground: [0, 0, 4.6, 4.6] });
   // Balupar: road direction (-.477, .879); the south side looks to (.879, .477)
   const T = slide(2506, -3700, -.477, .879, .879, .477, 0, -2.6, 5, 4.2, 26);
   if (T) stand('Kali temple, Balupar', T, temple, { solids: [[0, -3.6, 4.7, 2.8, 7], [-4.45, -.3, .24, .24, 3.4], [0, -.3, .24, .24, 3.4], [4.45, -.3, .24, .24, 3.4], [-7.1, .5, .2, .2, 3], [7.1, -.5, 1.4, 1.4, .5]], ground: [.5, -2, 8.2, 4.8] });

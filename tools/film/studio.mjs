@@ -8,13 +8,15 @@ import { spawn } from 'node:child_process';
 import { launch, openPage, ROOT } from '../headless.mjs';
 
 const port = +(process.argv[2] || 8901), extra = process.argv[3] || '';
-const OUT = path.join(ROOT, '.captures/film');
+const OUT = path.resolve(ROOT, process.env.FILM_OUT || '.captures/film');   // FILM_OUT: another folder with stills/ and shots/, so that scouting never touches the finished takes
 // The film ports shoot at full size in ultra; any other port is for looking around, smaller and in balanced
 // (FILM_SIZE=1600x900 and FILM_Q=ultra change that): the full one took over 9 GB of memory.
 const film = port === 8901 || port === 8902, Q = process.env.FILM_Q || (film ? 'ultra' : 'balanced');
 const [W, H] = (process.env.FILM_SIZE || (film ? '2560x1088' : '1440x810')).split('x').map(Number);
 const swap = (text, from, to) => { if (!text.includes(from)) throw Error('film hook not found: ' + from); return text.replace(from, () => to); };
 const transform = (name, text) => {
+  // the film calls the timetable train in when the camera is ready for it
+  if (name === 'src/locations/patna-junction/rail.js') return swap(text, 'const update = (dt, t) => { trains.update(dt, t); };', 'window.__trains = trains; const update = (dt, t) => { trains.update(dt, t); };');
   if (name !== 'src/main.js') return text;
   text = swap(text, 'if (cameraInStep && !captureFocus) { updateCamera(dt); garages?.frame(camera); tower?.frame(camera, camS, dt, motionAmount, mode === \'foot\'); }',
     'if (cameraInStep) { if (!captureFocus) { updateCamera(dt); garages?.frame(camera); tower?.frame(camera, camS, dt, motionAmount, mode === \'foot\'); } window.__lens?.(camera, dt); }');
@@ -38,7 +40,7 @@ await page.route('http://game.local/__film/**', async (route) => {
   await route.fulfill({ status: 200, body: 'ok' });
 });
 const kit = path.join(ROOT, 'tools/film/kit.js');
-const load = async () => { for (const f of [kit, path.join(ROOT, 'tools/film/shots.js')]) await page.evaluate(fs.readFileSync(f, 'utf8')); };
+const load = async () => { for (const f of [kit, ...['shots.js', 'placement-check.js'].map((n) => path.join(ROOT, 'tools/film', n))]) await page.evaluate(fs.readFileSync(f, 'utf8')); };
 await load();
 http.createServer((q, s) => {
   const parts = []; q.on('data', (d) => parts.push(d)); q.on('end', async () => {

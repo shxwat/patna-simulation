@@ -50,6 +50,8 @@ try {
     Object.assign(auto,{lane:stand,s:15,active:true,speed:0,stopT:0,plan:null});
     traffic.paths[stand].sample(auto.s,auto);
     traffic.reindex(auto);
+    // The stand may be busy: only this auto is there to take the fare.
+    for (const other of traffic.vehicles) if (other!==auto && other.active && !other.parked && Math.hypot(other.x-auto.x,other.z-auto.z)<14) traffic.hide(other);
     const rider={citizen:'fare-check',tpl:2,zone:'sidewalk',mode:'stand',x:auto.x+1.5*Math.cos(auto.yaw),
       z:auto.z-1.5*Math.sin(auto.yaw),y:auto.y};
     crowd.people.push(rider);

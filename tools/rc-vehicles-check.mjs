@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import { launch, openPage } from './headless.mjs';
 import { garageIds } from '../src/vehicles/catalog.js';
 
-// seconds to 60 km/h and top speed: [least, most]
+// seconds to 60 km/h and listed top speed: [least, most]; on the open road all but the Ace run on past it (OPEN in vehicle-specs.js)
 const NEW = {
   M800: [[4.5, 8], [118, 136]], Omni: [[5.5, 9.5], [96, 114]], Eeco: [[3.8, 7], [130, 150]],
   Nano: [[4.5, 8.5], [95, 112]], Ambassador: [[4, 7.5], [125, 146]], AmbyTaxi: [[5.5, 10], [104, 122]],
@@ -140,7 +140,8 @@ try {
     expect(at.doors === 2, 'front doors ' + at.doors);
     const d = await page.evaluate(() => __drive()), [t60, top] = NEW[id];
     expect(d.t60 >= t60[0] && d.t60 <= t60[1], '0-60 in ' + d.t60.toFixed(1));
-    expect(d.top >= top[0] && d.top <= top[1], 'top speed ' + d.top.toFixed(0));
+    const open = id === 'Ace' ? 1 : 1.2;
+    expect(d.top >= top[0] * open && d.top <= top[1] * open, 'top speed ' + d.top.toFixed(0));
     expect(d.drift < .01, 'pulls to one side');
     expect(d.spun, 'wheels do not roll with the road');
     expect(d.steer > .02 && d.turned > .05 && d.rim > .1, `steering ${d.steer.toFixed(2)} ${d.turned.toFixed(2)} ${d.rim.toFixed(2)}`);

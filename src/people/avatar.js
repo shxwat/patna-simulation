@@ -432,7 +432,7 @@ export class Avatar {
     this.root.updateMatrixWorld(true);
   }
   punch(side = 1) {
-    if (this.pt > 0 || !this.tpl.combat.jab || !this.tpl.combat.cross) return false;
+    if (this.pt > 0 || this.cur === 'knock' || this.cur === 'getup' || !this.tpl.combat.jab || !this.tpl.combat.cross) return false;
     this.pt = 1e-4; this.pside = side;
     // mix the strikes like a real street fight: jabs from the lead hand, crosses and wild hooks from the rear
     const c = this.tpl.combat;
@@ -814,7 +814,8 @@ export class Avatar {
       f.toe.getWorldPosition(soleV);
       g = Math.max(g, groundAt(x + (soleV.x - current.x) * 1.15, z + (soleV.z - current.z) * 1.15, y));
     }
-    return g;
+    // past the edge of a roof or a wall there is nothing to stand on: the foot swings on, level, and does not reach down
+    return g < y - 0.75 * this.root.scale.x ? y : g;
   }
 
   // A foot about to land across a step edge (heel and toe over different treads) slides along itself, by the

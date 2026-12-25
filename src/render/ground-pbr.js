@@ -64,8 +64,25 @@ export function groundSet() {
   })).then(() => { alb.needsUpdate = true; nrm.needsUpdate = true; }).catch((e) => console.warn('[ground] textures', e));
   const tile = new Float32Array(8);
   LAYERS.forEach(([, s], k) => { tile[k] = 1 / s; });
-  shared = { alb, nrm, ready, tile, tint, mean, near: { tex: null, size: { value: 128 }, on: { value: 0 } } };
+  shared = { alb, nrm, ready, tile, tint, mean, near: { tex: null, size: { value: 128 }, on: { value: 0 } }, town: townMap() };
   return shared;
+}
+
+// Where people walk, sweep and park all day no lawn grows: how trodden the ground is, 0 to 1, in cells of TOWN_CELL m.
+// The near house tiles (src/realmap/houses.js) write their own square of it when they appear and clear it when they go.
+// The texture wraps round, and every square that is ever live lies inside one turn of it.
+export const TOWN_CELL = 4;
+const TOWN = 512;
+function townMap() {
+  const data = new Uint8Array(TOWN * TOWN), tex = new THREE.DataTexture(data, TOWN, TOWN, THREE.RedFormat);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true;
+  return { data, tex };
+}
+// value(x, z) for the cells of the square from (x0, z0), `side` metres long; null clears it.
+export function treadTown(x0, z0, side, value) {
+  const { data, tex } = groundSet().town, i0 = Math.floor(x0 / TOWN_CELL), j0 = Math.floor(z0 / TOWN_CELL), n = Math.round(side / TOWN_CELL);
+  for (let i = i0; i < i0 + n; i++) for (let j = j0; j < j0 + n; j++) data[(i & (TOWN - 1)) * TOWN + (j & (TOWN - 1))] = value ? Math.round(255 * value((i + .5) * TOWN_CELL, (j + .5) * TOWN_CELL)) : 0;
+  tex.needsUpdate = true;
 }
 
 // Shared GLSL: noise (sine-free, so the JS port in noise2 matches), the splat and its helpers.
@@ -93,7 +110,7 @@ const SPLAT_GLSL = `
   uniform highp sampler2DArray gAlb, gNrm;
   uniform float gTile[8];
   uniform vec3 gTint[8], gMean[8];
-  uniform sampler2D gNear; uniform float gNearSize, gNearOn;
+  uniform sampler2D gNear, gTown; uniform float gNearSize, gNearOn;
   vec3 gsN; float gsR; float gsWet; float gsPath; float gsFar; float fRow; vec3 fTint; vec3 gsTn; float gsCrop;
   ${NOISE_GLSL}
   float gRh(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
@@ -189,6 +206,18 @@ const SPLAT_GLSL = `
   // weighted mean colour of all eight with the dominant scan's grain, so patches fade into each other
   // smoothly instead of ending on a hard edge.
   vec3 groundSplat(vec3 wp, vec3 wn, vec4 w0, vec4 w1, float bump) {
+    // trodden town ground: beaten earth and ash, a tuft left against a wall, here and there a skin of old cement
+    float gFrom = max(abs(wp.x - cameraPosition.x), abs(wp.z - cameraPosition.z)), trod = 0., cement = 0., ash = 0.;
+    if (gFrom < 440.) {
+      trod = texture(gTown, wp.zx / ${(TOWN * TOWN_CELL).toFixed(1)}).r * (1. - smoothstep(330., 430., gFrom)) * step(.7, wn.y);
+      if (trod > .004) {
+        ash = gNoise(wp.xz * .37 + 5.);
+        float bed = gNoise(wp.xz * .105 + 47.), worn = trod * (.80 + .45 * ash);
+        w1.yw *= 1. - min(.97, worn); w1.y *= 1. - .5 * trod;
+        w0.x += trod * 1.1; w0.y *= 1. - .6 * trod; w0.z += trod * .35 * smoothstep(.4, .15, bed);
+        cement = trod * smoothstep(.60, .635, bed + .09 * ash);
+      }
+    }
     float w[8] = float[8](w0.x, w0.y, w0.z, w0.w, w1.x, w1.y, w1.z, w1.w);
     int i1 = 0, i2 = 1; float b1 = -1., b2 = -1., sum = 0.; vec3 mean = vec3(0.);
     for (int k = 0; k < 8; k++) {
@@ -222,6 +251,16 @@ const SPLAT_GLSL = `
       alb = mean;
       tn = gsTn * bump * .4;
       gsR = .9;
+    }
+    if (trod > .004) {
+      alb = mix(alb, vec3(dot(alb, gLum)) * vec3(1.06, 1., .90), .45 * trod);
+      alb *= 1. - .22 * trod * smoothstep(.45, .85, ash);
+      if (cement > .004) {
+        float grit = .5, crack = 0.;
+        if (px < .03) { grit = gNoise(wp.xz * 9.); crack = 1. - smoothstep(.0, .012 + px * 2., abs(gNoise(wp.xz * .8 + 3.) - .5)); }
+        vec3 slab = vec3(.165, .153, .134) * (.74 + .36 * ash + .16 * grit) * (1. - .22 * crack);
+        alb = mix(alb, slab, cement * .82); tn *= 1. - .75 * cement; gsR = mix(gsR, .9, cement);
+      }
     }
     // trampled paths: packed, paler, smoother
     alb = mix(alb, alb * vec3(1.14, 1.11, 1.06), gsPath * .8);
@@ -258,6 +297,7 @@ export function splatMaterial(mat, { weights, vdecl = '', fdecl = '', vertex = '
     sh.uniforms.gAlb = { value: S.alb }; sh.uniforms.gNrm = { value: S.nrm };
     sh.uniforms.gTile = { value: S.tile }; sh.uniforms.gTint = { value: S.tint }; sh.uniforms.gMean = { value: S.mean };
     sh.uniforms.gNear = { get value() { return S.near.tex; } };
+    sh.uniforms.gTown = { value: S.town.tex };
     sh.uniforms.gNearSize = S.near.size; sh.uniforms.gNearOn = S.near.on;
     Object.assign(sh.uniforms, uniforms);
     sh.vertexShader = sh.vertexShader

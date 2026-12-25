@@ -16,7 +16,7 @@ if (!process.argv[2]) throw Error('Usage: node tools/build-game.mjs <new-directo
 const out = resolve(process.argv[2]);
 mkdirSync(out);
 for (const file of ['src','lib','assets','LICENSE','CREDITS.md','THIRD_PARTY_NOTICES.md','apple-touch-icon.png',
-  'icon.svg','icon-192.png','icon-512.png','manifest.webmanifest','og-image.jpg']) {
+  'icon.svg','icon-192.png','icon-512.png','manifest.webmanifest','og-image.jpg','legal.html']) {
   cpSync(file, join(out,file), {recursive:true, filter:p=>!p.endsWith('.DS_Store')});
 }
 const people = join(out,'assets/pedestrians'), animations = join(out,'assets/anims');

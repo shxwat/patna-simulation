@@ -2,10 +2,13 @@
 // Patna Museum on Buddha Marg, and Takht Sri Harmandir Ji in Patna City.
 //  Secretariat: OSM footprint 113 m long; tower 184 ft (56 m) to the lightning conductor (en.wikipedia.org/wiki/Patna_Secretariat).
 //  Museum: 25.6125 N 85.1331 E, two storeys, a chhatri over the centre, domes over the four corners, jharokha windows
-//          (en.wikipedia.org/wiki/Patna_Museum); its length and colours are estimates.
+//          (en.wikipedia.org/wiki/Patna_Museum); cream walls, dark red domes and window hoods, a square tower of red brick
+//          and a cannon on a round white base (Commons photograph, 2013); its length is an estimate.
 //  Harmandir: the mapped footprint beside the shrine's OSM point; white marble with ribbed domes; heights are estimates.
 import * as THREE from 'three';
 import { box, cyl, merge, paint } from '../core/geo.js';
+import { citySights } from './city-sights.js';
+import { frame, takeGround } from './kurji-kit.js';
 
 const HERITAGE = {
   tower: { x: -2364, z: -2309, yaw: Math.PI / 2 - .1 },
@@ -76,7 +79,7 @@ function clockTower() {
 }
 
 function museum() {
-  const k = kit(), { add, face, arch, chhatri } = k, BUFF = 0xe6cda6, TRIM = 0xf1e4c8, RED = 0xb06a45;
+  const k = kit(), { add, face, arch, chhatri } = k, BUFF = 0xe6cda6, TRIM = 0xf1e4c8, RED = 0x8a3328, DOME = 0x7a211d, BRICK = 0x9a4a38;
   const block = (w, h, d, x, z) => { add(box(w, h, d, x, h / 2, z), BUFF); add(box(w + .5, .8, d + .5, x, .4, z), RED); for (const y of [5.4, h]) add(box(w + .9, .35, d + .9, x, y, z), TRIM); add(box(w + .2, .9, d + .2, x, h + .6, z), BUFF); };
   block(74, 10.6, 17, 0, 0);
   for (const s of [-1, 1]) block(12, 11.6, 22, s * 33, 0);
@@ -90,9 +93,16 @@ function museum() {
       face(box(.7, 13.2, .7, s * 9.4, 6.6, 11.5), q, RED);
     }
   }
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) chhatri(sx * 36.4, sz * 8.4, 12.6, 1.9, TRIM, BUFF);
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) chhatri(sx * 7.6, sz * 9.4, 14.2, 1.3, TRIM, BUFF);
-  add(cyl(6, 6.2, 2.4, 8, 0, 15.4, 0), BUFF); chhatri(0, 0, 16.6, 4.4, TRIM, BUFF);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) chhatri(sx * 36.4, sz * 8.4, 12.6, 1.9, DOME, DOME);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) chhatri(sx * 7.6, sz * 9.4, 14.2, 1.3, DOME, DOME);
+  add(box(7.6, 9.4, 7.6, 0, 18.6, 0), BRICK); for (const y of [16.6, 20.2, 23.3]) add(box(8.3, .4, 8.3, 0, y, 0), DOME);
+  for (let q = 0; q < 4; q++) for (const x of [-1.9, 1.9]) arch(x, 17, 3.8, 1.5, 1.7, q, TRIM);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) { add(cyl(.42, .5, 1.5, 8, sx * 3.6, 24.2, sz * 3.6), BRICK); add(dome(.55, .8, 25).translate(sx * 3.6, 0, sz * 3.6), DOME); }
+  chhatri(0, 0, 23.4, 2.3, BRICK, DOME);
+  // the cannon on its round base in the garden
+  add(cyl(3.4, 3.5, .7, 28, -13, .35, 27), 0xe9e6dd); add(cyl(.16, .26, 3.4, 10, 0, 0, 0, 'x').rotateZ(.2).translate(-13, 2.05, 27), 0x3c3f3a);
+  for (const s of [-1, 1]) { add(new THREE.TorusGeometry(.85, .07, 5, 18).translate(-13, 1.6, 27 + s * .55), 0x5b4a3a); for (let n = 0; n < 5; n++) add(box(.06, 1.7, .05).rotateZ(n * Math.PI / 5).translate(-13, 1.6, 27 + s * .55), 0x5b4a3a); }
+  add(box(2, .18, .3).rotateZ(.45).translate(-12, 1.15, 27), 0x5b4a3a);
   add(box(12, 4.8, 5, 0, 2.4, 14), BUFF); add(box(13, .4, 6, 0, 5, 14), RED);
   for (const x of [-3.8, 0, 3.8]) arch(x, .2, 16.5, 2.6, 2.6, 0, TRIM, .2);
   for (let n = 0; n < 4; n++) add(box(14 + n * .7, .17, 1.2 + n * .7, 0, .6 - n * .17, 17 + n * .35), TRIM);
@@ -129,8 +139,36 @@ function harmandir() {
   return k.parts;
 }
 
+// The spire of the Karuna Stupa: a thick shaft of stacked rings on a flared foot (photograph of May 2025). The model file has
+// a thin mast with loose discs, which this encloses; it ends at the same published 61 m.
+function stupaSpire(scene, terrain, material) {
+  const x = -1482, z = -401, STONE = 0x86807a, EDGE = 0x9b958d, parts = [], add = (g, c) => parts.push(paint(g, c)), turn = Math.PI / 8;
+  add(new THREE.CylinderGeometry(4.35, 6.1, 4.2, 4).rotateY(Math.PI / 4).translate(0, 44.6, 0), STONE); add(box(6.9, .5, 6.9, 0, 46.9, 0), EDGE);
+  for (let k = 0; k < 8; k++) {
+    const r = 3.02 - k * .12, y = 47 + k * 1.5;
+    add(new THREE.CylinderGeometry(r - .14, r, 1.2, 8).rotateY(turn).translate(0, y + .6, 0), STONE); add(new THREE.CylinderGeometry(r + .2, r + .06, .34, 8).rotateY(turn).translate(0, y + 1.33, 0), EDGE);
+  }
+  add(new THREE.CylinderGeometry(.5, 1.95, 2.3, 8).rotateY(turn).translate(0, 60.1, 0), STONE);
+  const m = new THREE.Mesh(merge(parts), material); for (const p of parts) p.dispose();
+  m.name = 'Karuna Stupa spire'; m.position.set(x, terrain.at(x, z), z); m.castShadow = m.receiveShadow = true; scene.add(m);
+}
+
+// Kurji's list of bare ground is closed before these places are built, so theirs is asked for beside it: no tree of the
+// survey and no grass on the given [x, z, radius] spots.
+function keepBare(W, spots) {
+  const cells = new Map(), key = (x, z) => Math.floor(x / 8) * 100003 + Math.floor(z / 8), before = W.kucchaAt;
+  for (const p of spots) for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const k = key(p[0] + a * 8, p[1] + b * 8); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(p); }
+  W.kucchaAt = (x, z, margin = 0) => !!cells.get(key(x, z))?.some(([a, b, r]) => (a - x) ** 2 + (b - z) ** 2 < (r + Math.min(3, margin)) ** 2) || !!before?.(x, z, margin);
+}
+
 export function heritage(scene, W, terrain, material) {
+  const taken = (W.kurjiGround ||= []).length;
+  stupaSpire(scene, terrain, material); citySights(scene, W, terrain);
   const solid = { tower: [[0, 0, 5.2, 5.2], [0, 8, 7.5, 3]], museum: [[0, 0, 37, 8.5], [-33, 0, 6, 11], [33, 0, 6, 11], [0, 2, 9.6, 14.5]], harmandir: [[0, 0, 19.5, 13.4], [13, 21, .9, .9]] };
+  // no tree of the survey inside the museum or through the cannon's base
+  const F = frame(HERITAGE.museum.x, HERITAGE.museum.z, Math.sin(HERITAGE.museum.yaw), Math.cos(HERITAGE.museum.yaw));
+  takeGround(W, F, 0, 0, 39, 11, 1); takeGround(W, F, 0, 14.5, 7, 4, .5); takeGround(W, F, -13, 27, 3.6, 3.6, 1.5);
+  keepBare(W, W.kurjiGround.slice(taken));
   const names = { tower: 'Patna Secretariat clock tower', museum: 'Patna Museum', harmandir: 'Takht Sri Harmandir Ji Patna Sahib' };
   for (const [id, build] of [['tower', clockTower], ['museum', museum], ['harmandir', harmandir]]) {
     const { x, z, yaw } = HERITAGE[id], parts = build(), g = merge(parts), y = terrain.at(x, z) - .05;

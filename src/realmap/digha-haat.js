@@ -13,6 +13,7 @@ import { pavedStreets, streetWidth } from './network.js';
 import { roadDust } from './kurji-ground.js';
 import { frame, roadside, takeGround } from './kurji-kit.js';
 import { haatCrowd } from './kurji-haat-crowd.js';
+import { STALLS } from './digha-forecourt.js';
 
 const Z0 = -5080, Z1 = -4838;
 const SETS = [[0x2f8f4e, 0xe2c53a, 0x2f58a8, 0xc23a32], [0xc8403a, 0xe8e2d2, 0xc8403a, 0xe8e2d2], [0x2b61b0, 0xe6b92e, 0x2b61b0, 0x3a9a57], [0xd9782c, 0x36884f, 0xe7dcc2, 0x36538f]];
@@ -223,6 +224,11 @@ export function dighaHaat(scene, W, terrain, { low = false } = {}) {
       next = i + (++bunch % 5 ? 8 : 15 + Math.floor(R() * 9));   // 4 m from stall to stall, a gap after five
     });
   }
+  // the few under sheets on the forecourt further east, between Gates 88 and 96
+  for (const [z, off] of STALLS) {
+    const p = roadside(W, z - 6, z + 6, false, half + off, .5).reduce((best, q) => (!best || Math.abs(q.z - z) < Math.abs(best.z - z) ? q : best), null);
+    if (p && [-1.55, 0, 1.55].every((t) => [-1.1, 1.05].every((d) => clear(p.x + p.tx * t - p.nx * d, p.z + p.tz * t - p.nz * d, .3)))) spots.push({ ...p, y: terrain.at(p.x, p.z) + (paved(p.x, p.z) ? .15 : 0), sheet: true });
+  }
   if (!spots.length) return { stalls: 0 };
   const cloth = bulbLit(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9 })), wares = bulbLit(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .78 }));
   const night = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .72 }), glow = poolMaterial(), lamp = bulb();
@@ -236,7 +242,7 @@ export function dighaHaat(scene, W, terrain, { low = false } = {}) {
     const key = Math.floor((s.z - Z0) / (low ? 41 : 82));   // on low the goods show from near only, so the stretches are short
     if (!parts.has(key)) parts.set(key, []);
     parts.get(key).push(s);
-    s.yaw = Math.atan2(s.nx, s.nz); s.pick = R() < .58 ? Math.floor(R() * SETS.length) : SETS.length + Math.floor(R() * TARPS.length); s.tilt = s.yaw + (R() - .5) * .3;
+    s.yaw = Math.atan2(s.nx, s.nz); s.pick = R() < .58 && !s.sheet ? Math.floor(R() * SETS.length) : SETS.length + Math.floor(R() * TARPS.length); s.tilt = s.yaw + (R() - .5) * .3;
     s.load = i % loads.length; s.shutAt = 22.6 + R() * .8; s.openAt = 5.4 + R() * .9; s.open = true; s.seed = i;
     if (i % 2 === 0) W.lampPos?.push(s.lamp = Object.assign([s.x + Math.cos(s.yaw) * BULB[0], s.y + BULB[1], s.z - Math.sin(s.yaw) * BULB[0], .3], { stall: true }));
     // customers walk round it and cars stop at it
@@ -281,7 +287,7 @@ export function dighaHaat(scene, W, terrain, { low = false } = {}) {
     wait = 12;   // frames
     const { x, z } = camera.position, hour = ENV.driven ? ENV.time.ist.hour : 16, jumped = Math.abs(hour - clock) > .4 || (x - last.x) ** 2 + (z - last.z) ** 2 > 60 ** 2;
     last.copy(camera.position); clock = hour;
-    if (Math.abs(z - (Z0 + Z1) / 2) > 900) return;
+    if (z < Z0 - 780 || z > -4040 + 780) return;
     camera.getWorldDirection(look);
     let moved = false;
     for (const row of rows) {

@@ -379,7 +379,14 @@ export class Dispatch {
     } else {
       u.job = null;
       u.jobId = 0;
-      if (!u.progress) u.plan = null;
+      if (!u.progress && !u.plan?.onward) u.plan = null;
+      // Its street runs out: on into the next one, like everybody else.
+      if (!u.plan && path.open && path.len - u.s < 55 && t >= (u.wayAt || 0)) {
+        u.wayAt = t + 2;
+        const way = this.traffic.wayOn(u, path) || this.traffic.wayOn(u, path, true);
+        if (way) u.plan = { turns: [way], onward: true };
+      }
+      if (!u.plan && path.open) speed = Math.min(speed, Math.sqrt(4 * Math.max(0, path.len - u.s - 9)));
     }
     if (u.person && (!u.job || e.phase === 'clearing')) this.crew.recall(u);
     if (u.person) speed = 0;
@@ -410,19 +417,22 @@ export class Dispatch {
       }
     } else u.waiting = 0;
     enter(u.mind, state, t);
+    let red = false;
     if (!u.job && path.signals)
       for (const stop of path.signals) {
         const d = stop.s - u.s - u.dims.L / 2;
-        if (stop.phase !== 2 && d >= 0) speed = Math.min(speed, Math.max(0, d - 0.7) * 0.7);
+        if (stop.phase !== 2 && d >= 0) { speed = Math.min(speed, Math.max(0, d - 0.7) * 0.7); red ||= d < 6; }
       }
     // Brake behind the queue before reaching the geometric collision guard.
     if (t >= (u.followAt || 0)) {
       u.followAt = t + 0.15;
       u.followSpeed = Infinity;
+      u.lead = null;
+      let closest = Infinity;
       const fx = Math.sin(u.yaw),
         fz = Math.cos(u.yaw);
       for (const car of this.traffic.near(u.x, u.z, 45, this.near)) {
-        if (!level(u, car)) continue;
+        if (!level(u, car) || (car === u.passing && car.yieldTo === u)) continue;
         const dx = car.x - u.x,
           dz = car.z - u.z,
           ahead = dx * fx + dz * fz;
@@ -430,9 +440,14 @@ export class Dispatch {
         const gap = ahead - (u.dims.L + car.dims.L) * 0.5 - 1.6;
         const lead = Math.max(0, car.speed * Math.cos(car.yaw - u.yaw));
         u.followSpeed = Math.min(u.followSpeed, Math.sqrt(Math.max(0, lead * lead + 8 * gap)));
+        if (gap < closest) { closest = gap; u.lead = car; }
       }
     }
     speed = Math.min(speed, u.followSpeed);
+    // A jeep can be one of a ring of waiting vehicles as well: see Traffic.untangle.
+    if (u.passing) { if (u.passing.yieldTo === u) speed = Math.min(speed, 1.8); else u.passing = null; }
+    if (u.yieldTo) { if (this.traffic.letThrough(u)) u.yieldTo = null; else speed = 0; }
+    if (u.job || u.person || red || !(Math.hypot(u.x - u.stillX, u.z - u.stillZ) < 2.2)) { u.stillAt = this.traffic.age; u.stillX = u.x; u.stillZ = u.z; }
     this.block.length = 0;
     for (const o of obstacles) {
       if (o !== u && Math.abs(o.x - u.x) < 24 && Math.abs(o.z - u.z) < 24) this.block.push(o);
@@ -448,12 +463,14 @@ export class Dispatch {
       ? Math.min(
           1,
           (u.progress || 0) +
-            (u.progress ? u.speed * dt : Math.max(0, s - edge.from)) / Math.max(5, distance(edge.start, edge.end))
+            (u.progress ? u.speed * dt : Math.max(0, s - edge.from)) / Math.max(5, edge.length ?? distance(edge.start, edge.end))
         )
       : 0;
     const pose = turning ? this.nav.turn(edge, f, u.v) : path.sample(s, u.v);
     pose.dims = u.dims;
-    if ((!turning || this.police.canReach(u, pose)) && this.traffic.roomAt(pose, this.block, 0.12, true)) {
+    const was = this.was ||= {};   // so that it may draw away from somebody it almost touches
+    was.x = u.x; was.z = u.z; was.c = Math.cos(u.yaw); was.s = Math.sin(u.yaw); was.hw = u.dims.W / 2 + 0.03; was.hl = u.dims.L / 2 + 0.12;
+    if ((!turning || this.police.canReach(u, pose)) && this.traffic.roomAt(pose, this.block, 0.12, true, was)) {
       u.distance += distance(pose, u);
       const turn = Math.sin(pose.yaw - u.yaw);
       u.steer +=
@@ -467,16 +484,17 @@ export class Dispatch {
           u.path = edge.dest;
           u.s = edge.to;
           u.plan.turns.shift();
+          if (u.plan.onward) u.plan = null;
           u.progress = 0;
           this.nav.stats.transfers++;
           this.nav.stats[edge.parallel ? 'parallel' : 'junctions']++;
         }
       }
-    } else u.speed = 0;
+    } else { u.speed = 0; u.refused = this.traffic.age; u.refusedBy = this.traffic.blocker; }
     u.accel = Math.max(-7, (u.speed - old) / dt);
     u.braking = u.accel < -0.6 || speed < 1;
     u.stalled = u.speed < 0.2 && !u.job ? u.stalled + dt : 0;
-    u.model.showTraffic(u, this.traffic.night, t);
+    this.traffic.showUnit(u, t);
     for (let i = 0; i < u.lights.length; i++)
       u.lights[i].emissiveIntensity = u.condition?.blown ? 0 : u.job && Math.floor(t * 6) % 2 === i ? 3 : 0.12;
   }

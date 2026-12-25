@@ -185,10 +185,10 @@ export class Sound {
     if (this.player !== vehicle) {
       if (this.player) {
         const previous = powertrain(this.player);
-        if (previous.cylinders && previous.recording !== 'fortuner-diesel') this.play('shutdown', this.player, .54);
+        if (previous.cylinders && previous.recording !== 'fortuner-diesel' && this.player.condition?.health !== 0) this.play('shutdown', this.player, .54);
       }
       this.player = vehicle;
-      this.ignitionAt = vehicle ? now + .40 : null;
+      this.ignitionAt = vehicle && vehicle.condition?.health !== 0 ? now + .40 : null;
     }
     if (vehicle && this.ignitionAt !== null) {
       const p = powertrain(vehicle);

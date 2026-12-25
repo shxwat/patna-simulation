@@ -37,15 +37,16 @@ export function createMenu({ settings, save, apply, quality, automaticQuality = 
           <button data-act="reset">Reset to road</button>
           <button data-act="controls">Controls</button>
           <button data-act="restart">Main menu</button>
+          <a class="legal" href="./legal.html" target="_blank" rel="noopener">Legal notice and credits</a>
         </nav>
         <section class="pane" data-pane="settings">
           <h3>Graphics</h3>
           <div class="seg" data-key="quality" role="group" aria-label="Graphics preset">${PRESETS.map(([value, label]) => `<button data-value="${value}">${label}</button>`).join('')}</div>
           <p class="note" data-note></p>
-          <label class="row check"><span>Laptop mode<br><small>Lower GPU and crowd load on Balanced or Low</small></span><input type="checkbox" data-key="laptop"></label>
+          <label class="row check"><span>Laptop mode<br><small>Runs cooler and quieter, with a smaller crowd. For Low and Balanced</small></span><input type="checkbox" data-key="laptop"></label>
           <label class="row check"><span>Ambient occlusion</span><input type="checkbox" data-key="ao"></label>
           <label class="row check"><span>Film grain and vignette</span><input type="checkbox" data-key="grain"></label>
-          <label class="row check"><span>Estimated buildings<br><small>houses no dataset records; applies as districts load</small></span><input type="checkbox" data-key="estimatedBuildings"></label>
+          <label class="row check"><span>Estimated buildings<br><small>Fills the gaps in the map with houses. Seen as new areas load</small></span><input type="checkbox" data-key="estimatedBuildings"></label>
           <label class="row"><span>Bloom</span><input type="range" min="0" max="1.6" step="0.05" data-key="bloom"></label>
           <label class="row"><span>Camera motion</span><input type="range" min="0" max="1" step="0.05" data-key="shake"></label>
           <h3>Controls and sound</h3>
@@ -80,10 +81,14 @@ export function createMenu({ settings, save, apply, quality, automaticQuality = 
     laptopSwitch.checked = requestedLaptop;
     laptopSwitch.disabled = target !== 'balanced' && target !== 'low';
     const differs = target !== quality || (!laptopSwitch.disabled && laptopSwitch.checked !== laptop);
-    note.innerHTML = NOTES[chosen] + (differs ? ' <button data-act="reload">Reload to apply</button>' : chosen === 'auto' ? ` Running ${quality}.` : '');
+    note.innerHTML = NOTES[chosen] + (differs ? ' <button data-act="reload">Reload to apply</button>' : chosen === 'auto' ? ` Now using ${PRESETS.find(([value]) => value === quality)?.[1] ?? quality}.` : '');
     root.querySelector('[data-key="ao"]').disabled = quality === 'low';
   }
-  function show(pane) { if (pane === 'controls') controls(); for (const p of panes) p.classList.toggle('hidden', p.dataset.pane !== pane); }
+  function show(pane) {
+    if (pane === 'controls') controls();
+    root.querySelector('[data-act="controls"]').textContent = pane === 'controls' ? 'Settings' : 'Controls';
+    for (const p of panes) p.classList.toggle('hidden', p.dataset.pane !== pane);
+  }
   function toggle(next = !open, title = false) {
     if (next === open) return open;
     open = next; root.classList.toggle('hidden', !open);
@@ -93,7 +98,7 @@ export function createMenu({ settings, save, apply, quality, automaticQuality = 
       root.querySelector('.sheet').setAttribute('aria-label', heading);
       root.querySelector('[data-act="resume"]').textContent = title ? 'Back' : 'Resume';
       for (const act of ['reset', 'restart', 'progress']) {
-        root.querySelector('[data-act="' + act + '"]').hidden = title || (act === 'progress' && !actions.canProgress?.());
+        root.querySelector('[data-act="' + act + '"]').hidden = title || (act === 'progress' && !actions.canProgress?.()) || (act === 'reset' && actions.canReset?.() === false);
       }
       sync();
       show('settings');

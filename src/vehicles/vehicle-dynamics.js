@@ -158,6 +158,9 @@ export function stepDynamics(car, dt, ctl) {
 // How far the car's travel points away from its nose (rad, sign of w); used by the counter-steer assist.
 export const sideslip = (u, w) => Math.atan2(w, Math.max(Math.abs(u), 1));
 
+// Above town speeds: how much less a key turns the wheels, and how much better the rear pair holds.
+const CALM = 2, STEADY = .3;
+
 // The driver's inputs as forces and a wheel angle for stepDynamics (shared by PlayerVehicle.update and
 // tools/handling-test.mjs). s: throttle, brake (0..1), hand, reversing, forward and lateral speed,
 // pedal (the smoothed throttle), steer (the smoothed wheel, -1..1), vmax, offRoad, aquaK, driven.
@@ -170,7 +173,8 @@ export function driverControls(P, m, s) {
   else if (s.reversing) { drive = forward > -6.2 ? -m * Math.min(2.4, s.spec.launch * .6) : 0; resist = 0; }
   else if (!s.hand) drive = m * s.pedal * pull(s.spec, forward, s.tune);
   // full lock shrinks with speed, less than v1 did: past the front tyres' grip the car pushes wide
-  const maxTurn = P.steer / (1 + (Math.abs(forward) / 17) ** 1.5);
+  // Above town speeds a key press asks for less again: a tap moves the car within its lane, not two lanes over.
+  const maxTurn = P.steer / ((1 + (Math.abs(forward) / 17) ** 1.5) * (1 + CALM * smooth(23, 40, Math.abs(forward))));
   // counter-steer help: past a few degrees of slide the front wheels turn towards where the car is going
   const beta = sideslip(forward, s.lateral), excess = Math.sign(beta) * Math.max(0, Math.abs(beta) - .07);
   const help = forward > 4 && !s.hand ? ASSIST * .85 * excess : 0;
@@ -179,6 +183,9 @@ export function driverControls(P, m, s) {
 }
 
 // Use the same combined-slip curves for each loaded wheel in the 3D solver.
+// At motorway speed the rear pair holds a little better, as it does with the tail pressed down and stability control
+// on: without it a tall rear-driven car under full power starts to snake from the driver's own small corrections.
 export function tyreForce(out, demand, grip, lateral, forward, abs, lock, front) {
+  if (!front && !lock) grip *= 1 + STEADY * smooth(25, 42, Math.abs(forward));
   axleForce(out, demand, grip, lateral, forward, abs, lock, front ? tyreF : tyreR);
 }

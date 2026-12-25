@@ -3,6 +3,7 @@ import { trade } from './localities.js';
 // Nehru Path traffic follows the baked OSM centerlines and the renderer's deck elevations.
 // Some through lanes and surface connectors have missing or inconsistent OSM names.
 import { rng } from '../core/geo.js';
+import { pick, roadOf, shares } from '../vehicles/traffic-mix.js';
 import { neighbourhoodTraffic } from './neighbourhood.js';
 import { inBazaar, spotBlocked } from './market.js';
 import { SpatialGrid } from './city.js';
@@ -28,8 +29,9 @@ const service = [
 const pointKey = ([x, z]) => `${Math.round(x * 10)}:${Math.round(z * 10)}`;
 const wayKey = ([a, b]) => pointKey(a) + '/' + pointKey(b);
 
-// Keep lane chains on mapped endpoints and separate at changes in elevation.
-function appendRuns(routes, pieces, name, localSpeed, offsets) {
+// Keep lane chains on mapped endpoints and separate at changes in elevation. An offset is metres to the left of the
+// middle, or a function of the width of the road at each point (points: x, z, y, width).
+function appendRuns(routes, pieces, name, localSpeed, offsets, ramps = []) {
   const used = new Set();
   const byStart = new Map(pieces.map(piece => [pointKey(piece.ends[0]), piece]));
   const next = piece => {
@@ -45,21 +47,29 @@ function appendRuns(routes, pieces, name, localSpeed, offsets) {
     const points = [];
     for (let piece = first; piece && !used.has(piece); piece = next(piece)) {
       used.add(piece);
-      points.push(...piece.points.slice(points.length ? 1 : 0));
+      // One name can cover a wide stretch and a narrow one. Where they meet the narrow one counts.
+      const joint = points.at(-1), width = piece.points[0][3];
+      if (joint?.[3] > width) joint[3] = width;
+      points.push(...piece.points.slice(points.length ? 1 : 0).map(p => [...p]));
     }
     if (points.length < 2) continue;
     const frame = roadFrame(points);
     for (const offset of offsets) {
-      const line = points.map(([x, z, y], i) => [x - frame[i][0] * offset, z - frame[i][1] * offset, y]);
+      const side = typeof offset === 'number' ? () => offset : offset;
+      const line = points.map(([x, z, y, width], i) => [x - frame[i][0] * side(width), z - frame[i][1] * side(width), y]);
       const lane = new OpenLane(line, name, false);
-      if (lane.len < 65) continue;
+      // the last metres of street below a slip road are short, but the traffic coming down needs them
+      if (lane.len < 65 && !(lane.len > 40 && ramps.some(([x, z]) => Math.hypot(points[0][0] - x, points[0][1] - z) < 3))) continue;
       lane.localSpeed = localSpeed;
       lane.parallel = first;
-      lane.curbLane = offset > 0;
+      lane.curbLane = side(points[0][3]) > 0;
       routes.push(lane);
     }
   }
 }
+
+// The middle of the left half of a two-way street.
+const middle = w => Math.min(2.6, Math.max(1.2, w / 4));
 
 export function baileyRoad(world, decks) {
   const roads = [], footways = [], keyMap = new Map();
@@ -137,26 +147,27 @@ export function cityStreetActivity(world) {
       if (street.br || street.cls > 2 || street.pts.length < 2 || !pattern.test(street.name || '')) continue;
       const [first, last] = [street.pts[0], street.pts.at(-1)];
       if (pointKey(first) === pointKey(last)) continue;
-      const points = street.pts.map(([x, z]) => [x, z, world.terrainAt(x, z) + 0.045]);
+      const points = street.pts.map(([x, z]) => [x, z, world.terrainAt(x, z) + 0.045, streetWidth(street)]);
       // a one-way carriageway drawn against its traffic is driven the mapped way
       pieces.push(street.ow === -1 ? { ends: [last, first], points: points.reverse() } : { ends: [first, last], points });
       footways.push(street);
     }
     // Packed streets retain source way order. Follow that order and stay left of the centreline.
-    appendRuns(routes, pieces, name, speed, [1.55]);
+    appendRuns(routes, pieces, name, speed, [w => Math.min(1.55, middle(w))]);
   }
   // Every other main street (trunk, primary, secondary) carries borrowed local traffic too, on its real carriageway:
   // a two-way street both ways on the left half, the one-way carriageway of a divided road (OSM oneway, s.ow) its
   // mapped way only, in two lanes when it is wide enough. Without these the city off the named corridors had no
   // moving traffic at all. Stretches that other routes already drive are cut out later (trimCovered).
   const named = new Set(footways), groups = new Map();
+  const ramps = world.bridges.links.filter((l) => l.ow === 1 && !l.foot).map((l) => l.p.at(-1));
   for (const street of world.streets) {
     if (street.br || street.cls > 2 || street.pts.length < 2 || named.has(street)) continue;
     if (Bailey.test(street.name || '')) continue;
     const [first, last] = [street.pts[0], street.pts.at(-1)];
     if (pointKey(first) === pointKey(last)) continue;
     const key = street.cls + '|' + (street.name || '') + '|' + (street.ow ? 'one' : 'two');
-    const points = street.pts.map(([x, z]) => [x, z, world.terrainAt(x, z) + 0.045]);
+    const points = street.pts.map(([x, z]) => [x, z, world.terrainAt(x, z) + 0.045, streetWidth(street)]);
     if (street.crossSection?.kind === 'atal-main') {
       addAtal(street.ow === -1 ? points.reverse() : points, street.crossSection.lanes);
       continue;
@@ -173,12 +184,12 @@ export function cityStreetActivity(world) {
   for (const g of groups.values()) {
     const width = g.width.reduce((a, b) => a + b, 0) / g.width.length, speed = [8.5, 7.2, 6.2][g.cls];
     const label = g.name || ['City arterial', 'City street', 'City street'][g.cls];
-    const half = Math.min(2.1, width / 4);
+    const half = w => Math.min(2.1, w / 4);
     // The Kurji - Digha pair runs close together with a divider between: both lanes keep a little more to the kerb.
     const keep = g.one && /^ashok rajpath$/i.test(g.name) ? .35 : 0;
-    const offsets = g.one ? (width >= 6.5 ? [half + keep, keep - half] : [0]) : [Math.min(2.6, Math.max(1.2, width / 4))];
+    const offsets = g.one ? (width >= 6.5 ? [w => half(w) + keep, w => keep - half(w)] : [0]) : [middle];
     const before = routes.length;
-    appendRuns(routes, g.fwd, label, speed, offsets);
+    appendRuns(routes, g.fwd, label, speed, offsets, ramps);
     if (g.back.length) appendRuns(routes, g.back, label, speed, offsets);
     for (let i = before; i < routes.length; i++) routes[i].general = true;
   }
@@ -264,7 +275,11 @@ export function trimCovered(lanes, others) {
   return { lanes: out, trimmed: dropped };
 }
 
-const MIX = ['auto', 'hatch', 'bike', 'auto', 'sedan', 'hatch', 'auto', 'bike', 'hatch', 'truck'];   // truck: the Tata Ace loader
+// Who comes when the pool has none of the kind that is wanted: the nearest to it first, then a bike, then anybody.
+const INSTEAD = {
+  bike: ['bike'], auto: ['auto', 'erick', 'bike'], erick: ['erick', 'auto', 'bike'], truck: ['truck', 'hatch', 'bike'],
+  hatch: ['hatch', 'sedan', 'suv', 'bike'], sedan: ['sedan', 'hatch', 'suv', 'bike'], suv: ['suv', 'sedan', 'hatch', 'bike'],
+};
 const COMPACT = /^(Swift|Baleno|Alto|Creta|Brezza|Omni|Eeco|M800|Nano|City|Ambassador|AmbyTaxi|Ace)$/;
 const REACH = 170, BEHIND = 150, AHEAD = 200;
 
@@ -283,10 +298,18 @@ export function localStreetTraffic(traffic, W, routes, firstLane) {
   const sample = {};
   const idle = [], spare = [];
   const available = v => !borrowed.has(v);
-  const take = (type, strict = false) => {
-    const match = v => v.type === type && available(v);
-    return idle.find(match) || spare.find(match) || (!strict && (idle.find(available) || spare.find(available)));
+  const take = (wanted, strict = false) => {
+    for (const kind of strict ? [wanted] : INSTEAD[wanted]) {
+      const match = v => (v.variant === 'Erick' ? 'erick' : v.type) === kind && available(v);
+      const v = idle.find(match) || spare.find(match);
+      if (v) return v;
+    }
+    return !strict && (idle.find(available) || spare.find(available));
   };
+  // Each street's shares, worked out once. Golden-ratio steps through them keep even a dozen vehicles near the shares.
+  const kerbs = new Set(routes.filter(r => r.curbLane).map(r => r.parallel)), fasts = new Set(routes.filter(r => !r.curbLane).map(r => r.parallel));
+  const wanted = lane => pick(lane.shares ||= shares(roadOf(lane.name, lane.x[lane.n >> 1], lane.z[lane.n >> 1]),
+    !lane.parallel ? '' : lane.curbLane ? fasts.has(lane.parallel) && 'kerb' : kerbs.has(lane.parallel) && 'fast'), (mix++ * .6180339887) % 1);
 
   const release = (v, home) => {
     traffic.hide(v);
@@ -372,12 +395,12 @@ export function localStreetTraffic(traffic, W, routes, firstLane) {
           // Take cars that are not being simulated first; a running one only from well away from the player, so
           // the corridor the player drives along (the Ganga Path beside a side street) keeps its own traffic.
           const residential = traffic.paths[id].residential;
-          const v = traffic.paths[id].bikesOnly ? take('bike',true) : take(traffic.paths[id].autoStand && win.count%3 !== 2 ? 'auto' : residential ? (win.count ? 'auto' : 'bike') : MIX[mix++ % MIX.length]);
+          const v = traffic.paths[id].bikesOnly ? take('bike',true) : take(traffic.paths[id].autoStand && win.count%3 !== 2 ? 'auto' : residential ? (win.count ? 'auto' : 'bike') : wanted(traffic.paths[id]));
           if (!v) break;
           const home = { lane: v.lane, offset: v.latOff, base: v.latBase };
           borrowed.set(v, home);
           traffic.hide(v);
-          v.lane = id; v.latOff = v.latBase = (R() - .5) * (traffic.paths[id].bikesOnly ? .28 : v.type === 'bike' ? 1.15 : .56);
+          v.lane = id; v.latOff = v.latBase = (R() - .5) * (traffic.paths[id].bikesOnly ? .28 : v.type === 'bike' ? 1.15 : .56) + (v.variant === 'Erick' ? .35 : 0);   // e-rickshaws crawl along the edge
           traffic.tryRespawn(v, focus, obstacles);
           if (!v.active) {
             release(v, home);

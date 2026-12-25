@@ -105,7 +105,8 @@ export class EngineVoice {
     c.rpm = recordedDiesel ? d.rpm : d.rpm * (.26 + .74 * catchUp);
     c.load = d.load; c.speed = d.speed; c.skid = d.traction; c.brake = d.brake;
     c.wet = config.wet; c.rough = config.rough;
-    c.gain = config.player ? .90 * catchUp : .52;
+    // a wrecked or burning engine does not turn over
+    c.gain = vehicle.condition?.health === 0 ? 0 : config.player ? .90 * catchUp : .52;
     // Orbiting or easing the chase camera changes microphone distance,
     // but should never bend the pitch of the player's own engine.
     c.doppler = config.player || config.inside || config.teleported ? 1 : speedOfSound / (speedOfSound - radial);

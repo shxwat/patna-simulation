@@ -20,6 +20,9 @@ const byTrade = {};
 BOARD_TRADES.forEach((t, i) => (byTrade[t] ||= []).push(i));
 const LOCAL = { medical: ['medical'], books: ['books'], tuition: ['books'], furniture: ['furniture', 'hardware'], travel: ['travel', 'food', 'paan'], mobile: ['mobile'] };
 
+// The standing board in front names something the shop deals in (SIGN.poster): no typing class before a chemist's.
+const STANDING = { medical: [11, 15], books: [1, 2], travel: [0, 14], mobile: [3, 10], plain: [9, 14] };
+
 // A board for this bay. Neighbouring bays walk the list with a stride, so no name comes twice in a row of shops.
 export function boardFor(seed, bay, x, z, local, fabric) {
   if (fabric && hash(x, z) < .7) return byTrade.cloth[Math.floor(hash(z, x) * byTrade.cloth.length)];
@@ -109,7 +112,7 @@ export function shopFront(K, T, f, x, z, { bay, board, ground, lane, goods, tarp
   } else {   // a shop with nothing to sell outside: a standing board and the owner's chair
     const p = at(side * (edge - .2), .42);
     K.obox(D, p[0], on(.62), p[1], ux, uz, .33, .56, .03, STEEL);
-    sign(K, S, f, p[0], p[1], .036, .62, on(.1), on(1.16), SIGN.poster[board % 16], PAPER);
+    sign(K, S, f, p[0], p[1], .036, .62, on(.1), on(1.16), SIGN.poster[(STANDING[trade] || STANDING.plain)[board % 2]], PAPER);
     box(-side * .7, .36, on(.4), .21, .025, .2, VINYL[board % 6]); box(-side * .7, .17, on(.62), .21, .24, .02, VINYL[board % 6]); box(-side * .7, .36, on(.19), .18, .19, .17, VINYL[board % 6]);
   }
 }

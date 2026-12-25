@@ -195,7 +195,7 @@ function texel(map, uv, out) {
   return out.setRGB(d[i] / 255, d[i + 1] / 255, d[i + 2] / 255, THREE.SRGBColorSpace);
 }
 const PROBES = [[.34, .33, .33], [.8, .1, .1], [.1, .8, .1], [.1, .1, .8], [.48, .48, .04], [.04, .48, .48], [.48, .04, .48], [.6, .2, .2], [.2, .6, .2], [.2, .2, .6]];
-function bakeVehicle(name) {
+export function bakeVehicle(name) {
   const vd = A.veh?.[name];
   if (!vd?.parts?.length) return null;
   const body = { p: [], n: [], c: [] }, pane = { p: [], n: [], c: [] }, printed = new Map(), panels = new Map(), box = new THREE.Box3(), col = new THREE.Color(), tex = new THREE.Color(), uv = new THREE.Vector2(), v = new THREE.Vector3();
@@ -243,7 +243,7 @@ function bakeVehicle(name) {
 }
 // Fewer triangles: a piece smaller than `drop` goes, and the vertices of a small or rounded piece that share a cell
 // become one. A long piece of up to `keep` triangles stays as it is, or posts and rails would vanish.
-function thin({ p, n, c }, cell, keep = 120, drop = .075) {
+export function thin({ p, n, c }, cell, keep = 120, drop = .075) {
   const count = p.length / 3, parent = new Int32Array(count), first = new Map(), q = (v, s) => Math.round(v / s) + 1048576, key = (i, s) => q(p[i * 3], s) + ':' + q(p[i * 3 + 1], s) + ':' + q(p[i * 3 + 2], s);
   const root = (i) => { while (parent[i] !== i) i = parent[i] = parent[parent[i]]; return i; };
   for (let i = 0; i < count; i++) { parent[i] = i; const k = key(i, .0004); if (first.has(k)) parent[i] = root(first.get(k)); else first.set(k, i); }
@@ -271,7 +271,7 @@ function thin({ p, n, c }, cell, keep = 120, drop = .075) {
   return out;
 }
 // another colour of enamel: whatever is as strongly red or blue as the paint of the model
-function recoat({ p, n, c }, color) {
+export function recoat({ p, n, c }, color) {
   const to = new THREE.Color(color), out = c.slice();
   for (let i = 0; i < c.length; i += 3) {
     const hi = Math.max(c[i], c[i + 1], c[i + 2]), scooter = c[i] === hi && c[i + 1] < hi * .12 && c[i + 2] < hi * .12, blue = c[i + 2] === hi && c[i] < hi * .45;
@@ -279,7 +279,7 @@ function recoat({ p, n, c }, color) {
   }
   return { p, n, c: out };
 }
-function soup({ p, n, c }) {
+export function soup({ p, n, c }) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
   return g;

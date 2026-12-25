@@ -1,6 +1,7 @@
 // What each vehicle is, from maker listings: kerb mass plus a driver (kg), engine power (kW), top speed
-// (km/h) and fuel. `shell` is how much of a given blow reaches the running gear against a mid-size
-// monocoque: ladder frames and five-star shells below 1, thin city cars above it (estimates by class).
+// (km/h; past it on an open road, see OPEN) and fuel. `shell` is how much of a given blow reaches the running
+// gear against a mid-size monocoque: ladder frames and five-star shells below 1, thin city cars above it
+// (estimates by class).
 import { DYN_VARIANT, DYN_TYPE } from './vehicle-dynamics.js';
 
 const specs = {
@@ -23,6 +24,13 @@ const byType = {
 // Hardest pull away the driven tyres and clutch take, m/s².
 const launch = { hatch: 3.9, sedan: 4.1, suv: 4, auto: 2.1, bus: 1.5, truck: 1.4, bike: 5.2 };
 const ROLL = .15;   // rolling resistance, m/s²
+// Marine Drive is mapped at its full 21 km, which at the listed figures takes as long as in Patna. From 80 km/h up
+// the engine is geared for the open road: it pulls harder and the car runs on past its listed top speed. Town
+// driving stays below that and is exactly as listed. [top speed over the listed one, power over the listed one]
+const OPEN = { hatch: [1.2, 1.65], sedan: [1.2, 1.65], suv: [1.2, 1.65], bike: [1.35, 2.3] };
+const TOWN = 80 / 3.6;
+// How far a vehicle is into its open-road gearing at v; a slow one is all the way in by its listed top speed.
+const openRoad = (s, v) => { const t = Math.min(1, Math.max(0, (v - TOWN) / s.shift)); return t * t * (3 - 2 * t); };
 const cache = new Map();
 
 export function specFor(type, variant) {
@@ -31,17 +39,21 @@ export function specFor(type, variant) {
   if (!s) {
     const [kw, top, fuel, shell, kg] = specs[variant] || byType[type] || byType.sedan;
     const mass = kg ?? DYN_VARIANT[variant]?.mass ?? DYN_TYPE[type]?.mass ?? 1250;
-    const maxV = top / 3.6, power = kw * 820 / mass;   // W/kg at the wheels
-    // Air drag is whatever holds this engine to the listed top speed.
-    const drag = Math.max(.0001, (power / maxV - ROLL) / (maxV * maxV));
-    s = { kw, top, fuel, shell, mass, maxV, power, drag, roll: ROLL, launch: Math.min(launch[type] ?? 4, 1.1 + power * .085) };
+    const power = kw * 820 / mass;   // W/kg at the wheels
+    // Air drag is whatever holds this engine to a top speed: the listed one in town, the higher one on the open road.
+    const hold = (kmh, watts) => { const v = kmh / 3.6; return Math.max(.0001, (watts / v - ROLL) / (v * v)); };
+    const [faster, stronger] = top > 80 && OPEN[type] || [1, 1];
+    const reach = Math.max(top, Math.min(240, Math.round(top * faster)));   // the dial in the cabin ends at 240
+    s = { kw, top: reach, listed: top, fuel, shell, mass, maxV: reach / 3.6, power, roll: ROLL,
+      open: stronger - 1, shift: Math.min(13, Math.max(3, top / 3.6 - TOWN)),
+      drag: hold(top, power), openDrag: hold(reach, power * stronger), launch: Math.min(launch[type] ?? 4, 1.1 + power * .085) };
     cache.set(key, s);
   }
   return s;
 }
 // Pull at the wheels in m/s²: tyre and clutch limited from rest, engine power limited after that.
-export const pull = (s, v, tune = 1) => Math.min(s.launch * Math.sqrt(tune), (s.power * tune) / Math.max(v, 1));
-export const resistance = (s, v, offRoad) => s.roll + (offRoad ? 1.15 : 0) + v * v * s.drag;
+export const pull = (s, v, tune = 1) => Math.min(s.launch * Math.sqrt(tune), (s.power * tune * (1 + s.open * openRoad(s, v))) / Math.max(v, 1));
+export const resistance = (s, v, offRoad) => s.roll + (offRoad ? 1.15 : 0) + v * v * (s.drag + (s.openDrag - s.drag) * openRoad(s, v));
 
 // How a wreck burns: engine health where it catches, seconds before the tank goes, and the blast against
 // petrol. Diesel is slow to light. Lithium packs burn long and jet instead of bursting.

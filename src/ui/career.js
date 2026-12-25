@@ -16,7 +16,7 @@ const fee = (n) => (storyMode ? n : 0);
 const priced = (name, n) => name + (fee(n) ? ' ' + money(n) : '');
 const figures = (id) => {
   const s = specFor(garageType(id), id);
-  return `${s.top} km/h · ${Math.round(s.kw * 1.36)} PS · ${s.mass.toLocaleString('en-IN')} kg`;
+  return `${s.top}\u00a0km/h · ${Math.round(s.kw * 1.36)}\u00a0PS · ${s.mass.toLocaleString('en-IN')}\u00a0kg`;
 };
 
 export function createCareer(game) {
@@ -77,9 +77,9 @@ export function createCareer(game) {
   function status() {
     return `${Math.ceil(s.fuel)}% fuel · ${Math.ceil(s.health)}% condition`;
   }
-  // The upgrade goes on the vehicle at hand, which can be one taken off the street.
+  // The upgrade goes on the vehicle at hand, which can be one taken off the street. On foot it is the one left behind.
   const atHand = () => {
-    const id = game.driving || game.nearCar ? game.car.variant : s.ride;
+    const id = active || game.driving || game.nearCar ? game.car.variant : s.ride;
     return garageIds.includes(id) ? id : null;
   };
   function paint() {
@@ -125,14 +125,28 @@ export function createCareer(game) {
     }
     const count = 3;
     const progress = Math.round((completed * 100) / count);
-    const scrolled = panel.querySelector('.pages')?.scrollTop ?? 0;
+    const scrolled = panel.querySelector('.pages')?.scrollTop ?? 0,
+      slid = panel.querySelector('.shelves')?.scrollLeft ?? 0;
     panel.innerHTML = `<div class="book"><header><div>${storyMode ? `<small>Patna · ${completed} of ${count}</small><h2>${money(s.cash)} · ${s.rep} REP</h2>` : `<small>Patna</small><h2>Garage</h2>`}</div>${button('close', 'Resume')}</header>
       ${storyMode ? `<div class="chapters"><div style="width:${progress}%"></div></div>` : ''}
       ${active && storyMode ? '<nav>' + tabs.map((n, i) => button('tab' + i, n, i === tab)).join('') + '</nav>' : ''}
-      <div class="pages">${!saved ? '<p>Save unavailable · progress may be lost</p>' : ''}${notice ? '<p>' + notice + '</p>' : ''}
-      ${body}</div></div>`;
+      <div class="pages">${!saved ? '<p>Save unavailable · progress may be lost</p>' : ''}
+      ${body}</div>${notice ? `<p class="answer" role="alert">${notice}</p>` : ''}</div>`;
     panel.querySelector('.pages').scrollTop = scrolled;
+    const shelves = panel.querySelector('.shelves');
+    if (shelves) shelves.scrollLeft = slid;
+    back();
   }
+  // The filters stay at the top of the list; once cars pass under them they need a back of their own.
+  const shelvesAt = () => {
+    const [pages, shelves, cars] = ['.pages', '.shelves', '.cars'].map((c) => panel.querySelector(c));
+    return cars.offsetTop - pages.offsetTop - shelves.offsetHeight;
+  };
+  function back() {
+    const shelves = panel.querySelector('.shelves');
+    shelves?.classList.toggle('over', panel.querySelector('.pages').scrollTop > shelvesAt() + 2);
+  }
+  panel.addEventListener('scroll', back, true);
   function toggle() {
     if (panel.hidden && !game.allowed()) return;
     panel.hidden = !panel.hidden;
@@ -147,7 +161,7 @@ export function createCareer(game) {
   function swap(id) {
     const next = game.replace(id);
     if (!next) {
-      notice = 'Yahan jagah nahi hai. Khuli sadak par aao.';
+      notice = 'No room here. Move to an open road.';
       return false;
     }
     vehicle = next;
@@ -155,7 +169,7 @@ export function createCareer(game) {
   }
   function buy(cost, apply) {
     if (s.cash < cost) {
-      notice = 'Balance kam hai.';
+      notice = 'Not enough money.';
       return;
     }
     s.cash -= cost;
@@ -248,11 +262,12 @@ export function createCareer(game) {
       });
     else if (a.startsWith('shelf-')) {
       shelf = a.slice(6);
-      panel.querySelector('.pages').scrollTop = 0;
+      const pages = panel.querySelector('.pages');
+      pages.scrollTop = Math.min(pages.scrollTop, shelvesAt());
     } else if ((a === 'tune' || a.startsWith('ride-')) && active) {
-      if (game.driving && game.car.speed > 1.5) notice = 'Pehle gaadi roko.';
+      if (game.driving && game.car.speed > 1.5) notice = 'Stop the vehicle first.';
       else if (a === 'tune') {
-        if (!game.driving && !game.nearCar) notice = 'Gaadi ke paas aao.';
+        if (!game.driving && !game.nearCar) notice = 'Go to the vehicle first.';
         else
           buy(fee(1200), () => {
             s.tuned.push(atHand());

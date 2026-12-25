@@ -1,7 +1,7 @@
 // Metres in the bike's frame. One set of mounts for the live and baked riders.
 export const bikes = {
   SplendorPlus: {
-    name: 'Splendor Plus (custom)',
+    name: 'Commuter 100 Custom',
     model: 'YBR125',
     fork: 0.35,
     base: 1.236,
@@ -11,7 +11,7 @@ export const bikes = {
     pitch: 0.14,
   },
   YBR125: {
-    name: 'YBR 125',
+    name: 'Streetline 125',
     model: 'YBR125',
     fork: 0.36,
     base: 1.29,
@@ -22,7 +22,7 @@ export const bikes = {
   },
   // Keep the original save / URL key for the replacement Pulsar.
   Pulsar150: {
-    name: 'Pulsar 135',
+    name: 'Voltline 135',
     model: 'Pulsar135LS',
     fork: 0.413,
     base: 1.325,
@@ -32,7 +32,7 @@ export const bikes = {
     pitch: 0.27,
   },
   Classic350: {
-    name: 'Classic 350',
+    name: 'Old Guard 350',
     base: 1.39,
     hip: 0.892,
     bar: [0.334, 1.079, 0.206],

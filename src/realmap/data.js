@@ -10,7 +10,9 @@ export const EMB = 10;            // road deck / embankment top above the city g
 export const GROUND = -EMB;       // city ground level
 export const WATER_Y = -EMB - 0.7;
 // one carriageway, measured from the OSM centreline (between the two lanes), + = away from the median
-export const CW_IN = -3.9, CW_OUT = 7.1;   // matches the 11 m road texture (u = 0 at the median edge)
+// 9 m of asphalt a side, as the aerial picture shows it on the bank (8 to 9.4 m); the viaduct is narrower still
+export const CW_IN = -3.9, CW_OUT = 5.1;
+export const ROAD_TEXTURE = 11;   // metres across the road texture (u = 0 at the median edge); the road uses the inner part
 export const LANES = [-1.85, 1.85];         // fast lane by the median, slow lane outside
 export const PARAPET = CW_OUT + 0.35;
 

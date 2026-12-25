@@ -2,7 +2,8 @@ import { waveMaterial } from '../env/city-life.js';
 import * as THREE from 'three';
 import { box, cyl, merge, paint, rng } from '../core/geo.js';
 import { cityFrame } from '../locations/geography.js';
-import { streetWidth } from './network.js';
+import { pavedStreets, streetWidth } from './network.js';
+import { boxesOverlap, circleOBB } from '../core/collision.js';
 
 // Approximate Bari Path market frontage. Individual counters are procedural.
 const centre = cityFrame.project(25.6150795, 85.1525939);
@@ -25,7 +26,50 @@ export function frontageBlocked(world, x, z, pad) {
 }
 
 // The same for a stall or a parked bike, which also keep clear of the electric poles that stand on the footpath.
-export const spotBlocked = (world, x, z, pad) => frontageBlocked(world, x, z, pad) || !!world.houses?.poleNear?.(x, z, pad);
+export const spotBlocked = (world, x, z, pad) => frontageBlocked(world, x, z, pad) || !!world.houses?.poleNear?.(x, z, pad) || taken(x, z, pad);
+
+// Places no list knows of when the stalls are laid out, x, z, radius: the footpath that runs down to the deck of the
+// southern Kurji nala bridge (BURIED in street-surface.js), and what boring-road.js stands on the footpath of Boring
+// Road once its models have arrived: the police booths, the hoardings on one post and the lit signs.
+const TAKEN = [[2362, -3446, 9],
+  ...[[24.4, -3103.5], [-65.5, -2999.6], [-177.1, -2866.2], [-284.9, -2737.2], [-404.9, -2600.1], [-485.1, -2503.1], [-574.2, -2398.8], [-654.4, -2307.2],
+    [-759.4, -2183.6], [-1015.3, -1915], [-1165.1, -1745.9]].map(([x, z]) => [x, z, 1.1]),
+  ...[[63.6, -3148.7], [-224.2, -2809.3], [-372.4, -2635.8], [-519.2, -2461.6], [-669, -2289.8], [-893.2, -2063.7], [-1038.7, -1887.9]].map(([x, z]) => [x, z, .4]),
+  ...[[20.6, -3099.6], [-126.8, -2926.1], [-423.5, -2579.5], [-470.7, -2520], [-718.9, -2232.8], [-767.5, -2174.3], [-940.8, -2004.2], [-1136.7, -1772.5]].map(([x, z]) => [x, z, .15])];
+const taken = (x, z, pad) => TAKEN.some(([tx, tz, r]) => Math.hypot(x - tx, z - tz) < r + pad);
+
+// How far the drawn paving stands above the bare ground at (x, z). The street tile knows exactly; until it has arrived
+// the mapped widths say it, and are wrong at about one place in a hundred.
+export function pavingLift(world, x, z) {
+  if (world.maidanTrail?.(x, z)) return world.groundAt(x, z) - world.terrainAt(x, z);
+  const tiles = world.streetTiles;
+  if (tiles?.readyAt(x, z)) return tiles.liftAt(x, z) ?? 0;
+  return pavedStreets(world)(x, z) ? .15 : 0;
+}
+// The same for something that stands on four feet, hw to each side and hl along yaw: null where a kerb runs under it.
+export function levelLift(world, x, z, yaw, hw, hl) {
+  const c = Math.cos(yaw), s = Math.sin(yaw), lift = pavingLift(world, x, z);
+  for (const [u, v] of [[hw, hl], [hw, -hl], [-hw, hl], [-hw, -hl]]) if (Math.abs(pavingLift(world, x + u * c + v * s, z - u * s + v * c) - lift) > .02) return null;
+  return lift;
+}
+// Whether a box on the ground runs into something solid that already stands there: a booth, a railing, a wall.
+export function solidIn(world, x, z, yaw, hw, hl, y = world.terrainAt(x, z)) {
+  const own = { x, z, hw, hl, c: Math.cos(yaw), s: Math.sin(yaw) };
+  return !!world.walkerWalls?.(x, z).some((o) => !o.broken && !(y > o.top || y + 1.5 < o.bottom) && (o.footprint ? circleOBB(x, z, hw, o) : boxesOverlap(own, o)));
+}
+// Puts a cart or a counter level beside the road: a step aside, if a kerb would run under it. False: no room here.
+export function standLevel(world, st) {
+  const nx = st.dz * st.side, nz = -st.dx * st.side;
+  for (const d of [0, .35, -.35, .7, -.7, 1.05, 1.4]) {
+    const x = st.x + nx * d, z = st.z + nz * d, lift = levelLift(world, x, z, st.th, .62, 1.05);
+    if (lift === null || solidIn(world, x, z, st.th, .62, 1.05)) continue;
+    const y = world.terrainAt(x, z) + lift;
+    if (d && (world.streetCls(x, z, 1.35) >= 0 || world.trafficSurfaceAt(x, z, y, .55) || spotBlocked(world, x, z, 1.35) || world.landClassAt(x, z) === 1)) continue;
+    st.x = x; st.z = z; st.y = y;
+    return true;
+  }
+  return false;
+}
 
 // Traffic lanes cut across corners and forecourts that no street polygon covers. Mark them in the same raster, so
 // that no stall, parked bike or boundary wall is put where the cars drive.
@@ -106,7 +150,7 @@ function counter(model, variant, low) {
   };
   // Local -X faces the street. The long dimension runs along the pavement.
   for (const x of [-.42,.42]) for (const z of [-.96,.96])
-    add(box(.045,2.42,.045,x,1.14,z),steel);
+    add(box(.045,2.35,.045,x,1.175,z),steel);   // from the ground up
   add(box(1.12,.09,2.12,0,.78,0),0x62472d);
   const skirt=pick();
   add(box(1.04,.61,2.1,0,.46,0),skirt);
@@ -251,7 +295,7 @@ export function addTextiles(W,roads,spots,quality) {
           spots.some(st=>(st.x-x)**2+(st.z-z)**2<4.5**2)) continue;
       const y=W.terrainAt(x,z);
       if (W.trafficSurfaceAt(x,z,y,.7) || W.bounds(x,z,.85,true,x,y)) continue;
-      spots.push({ x,z,y:y+(road.cls <= 2 ? .14 : .025),dx,dz,side,th:Math.atan2(dx,dz),
+      spots.push({ x,z,y,dx,dz,side,th:Math.atan2(dx,dz),
         kind:'street',model:'cloth',label:'TEXTILES',variant:count++%3 });
       if (count >= (quality.low?20:45)) return;
     }

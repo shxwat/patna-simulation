@@ -119,8 +119,12 @@ button.addEventListener('click',async()=>{
       walls[0].top=3; press(); advance(130);
       assert(g.mode==='car'&&!v.interaction,'Obstructed exit failed to recover into the seat');
       walls[0].top=-15;
-      v.speed=3; v.vz=3; press(); step();
+      v.speed=8; v.vz=8; press(); step();
       assert(!g.jack&&g.mode==='car','Moving exit was accepted');
+      v.speed=3; v.vz=3; advance(18); v.speed=3; v.vz=3; press(); step();
+      assert(g.jack?.phase==='halt','A rolling car was not stopped for the exit');
+      win.__press('Escape'); step();
+      assert(!g.jack&&!v.interaction&&g.mode==='car','Cancelling the stop left a reservation');
       v.speed=v.vz=0; advance(18);
       const neighbors=[-1,1].map(side=>({x:v.x+side*(v.dims.W+.63),z:v.z,y:v.y,yaw:v.yaw,dims:v.dims,speed:0}));
       g.world.parked.push(...neighbors);

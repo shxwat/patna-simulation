@@ -1,5 +1,7 @@
 import { distance, level } from './minds.js';
 
+const CAR = { dims: { W: 1.85, L: 4.4, H: 1.6 } };
+
 // Search only at lane portals. Existing paths own the detailed half-metre geometry.
 // Costs are seconds. The geographic lower bound remains admissible at 24 m/s.
 export class Navigation {
@@ -110,6 +112,13 @@ export class Navigation {
     if (!level(near, start) || distance(near, start) > 5 || Math.cos(near.yaw - start.yaw) < 0.95) return null;
     return { path, dest, from, to, start, end, parallel: true };
   }
+  // Lanes have moved. The links between them are found again a few at a time.
+  rebuild() {
+    this.links.clear();
+    this.incoming.clear();
+    this.regions.clear();
+    this.buildCursor = 0;
+  }
   warm() {
     const paths = this.traffic.paths;
     for (let i = 0; i < 4 && this.buildCursor < paths.length; i++) {
@@ -158,7 +167,9 @@ export class Navigation {
   }
   route(path, s, dest, goal, t = 0) {
     const start = performance.now();
-    const result = this.search(path, s, dest, goal, t);
+    let result = this.search(path, s, dest, goal, t);
+    // The corners of a planned way are measured the first time somebody means to drive them.
+    for (let i = 0; result && !this.drivable(result); i++) result = i < 4 ? this.search(path, s, dest, goal, t) : null;
     const ms = performance.now() - start;
     const stats = this.stats;
     stats.ms += ms;
@@ -178,6 +189,16 @@ export class Navigation {
       stats.failures[reason] = (stats.failures[reason] || 0) + 1;
     }
     return result;
+  }
+  // Settles the arc of every corner on the way. Closes the ones no car gets round without climbing a kerb.
+  drivable(route) {
+    let good = true;
+    for (const edge of route.turns) {
+      if (edge.parallel) continue;
+      if (edge.over === undefined) edge.closed = !this.fits(CAR, edge) || edge.over > 0.3;
+      if (edge.closed) good = false;
+    }
+    return good;
   }
   search(path, s, dest, goal, t) {
     this.stats.plans++;
@@ -244,6 +265,7 @@ export class Navigation {
         found = a;
       }
       for (const edge of this.exits(a.path)) {
+        if (edge.closed) continue;
         if (region && (region.get(edge.dest) ?? -1) < edge.to) continue;
         const cost = a.cost + travel(edge.from) + 3;
         if (cost >= (best.get(edge) ?? Infinity) || cost >= bound) continue;
@@ -272,7 +294,7 @@ export class Navigation {
     const a = edge.start,
       b = edge.end,
       u = 1 - f;
-    const reach = edge.parallel || edge.back ? 6 : 3;
+    const reach = edge.reach || (edge.parallel || edge.back ? 6 : 3);
     const x1 = a.x + reach * Math.sin(a.yaw),
       z1 = a.z + reach * Math.cos(a.yaw);
     const x2 = b.x - reach * Math.sin(b.yaw),
@@ -289,30 +311,38 @@ export class Navigation {
   }
   // Where the traffic goes when its mapped street runs out. A mapped exit comes first, then any street that meets
   // the end, then turning back along the other side. ids are the lanes to look at.
-  onward(v, path, ids) {
+  // far: this driver has already missed those, so it may cross a wider junction, from where it stands.
+  onward(v, path, ids, far = false) {
     const lanes = this.traffic.paths,
       last = path.len - 1.5;
-    const ways = this.index.has(path)
-      ? this.exits(path).filter((e) => e.from > v.s + 6 && e.dest.len - e.to > 40 && !e.dest.autoStand && this.fits(v, e))
+    const exits = this.index.has(path)
+      ? this.exits(path).filter((e) => e.from > v.s + (far ? 2 : 6) && (e.dest.len - e.to > 40 || this.through(e)) && !e.dest.autoStand && !e.dest.blind)
+          .map((e) => ({ ...e })).filter((e) => this.fits(v, e))
       : [];
+    const ways = exits.filter((e) => e.over < 0.3);
     if (ways.length) return ways[Math.floor((v.rank || 0) * 97) % ways.length];
     const { bubble, local } = this.traffic;
     let best = null,
       least = Infinity;
+    const wide = far ? 11 : 0,
+      starts = far ? [4, 14, 28, last - v.s - 2.5] : [4, 14, 28];
     for (const id of ids) {
       const dest = lanes[id];
-      if (!dest?.nearest || dest === path || dest.autoStand || (dest.bikesOnly && v.type !== 'bike')) continue;
+      if (!dest?.nearest || dest === path || dest.autoStand || dest.blind || (dest.bikesOnly && v.type !== 'bike')) continue;
       const known = bubble?.s[id] ?? local?.windows.get(id)?.s;
       // At the end itself, or a little short of it when the end is walled in.
-      for (const short of [4, 14, 28]) {
+      for (const short of starts) {
         const from = last - short;
-        if (from < v.s + 2 || best?.short < short) break;
+        if (from < v.s + 2 || (!far && best?.short < short)) {
+          if (far) continue;
+          break;
+        }
         const start = path.sample(from, {}),
           fx = Math.sin(start.yaw),
           fz = Math.cos(start.yaw);
         const near = dest.nearest(start.x, start.z, known ?? dest.len / 2, known === undefined ? dest.n : 420),
           at = dest.sample(near, {});
-        if (Math.abs(at.y - start.y) > 0.9 || distance(at, start) > 16) continue;
+        if (Math.abs(at.y - start.y) > 0.9 || distance(at, start) > 16 + wide) continue;
         for (const ahead of [1, 5, 9, 14]) {
           const to = near + ahead;
           if (dest.len - to < 30) break;
@@ -322,17 +352,19 @@ export class Navigation {
             len = Math.hypot(dx, dz);
           const heading = Math.cos(end.yaw - start.yaw),
             back = heading < -0.8;
-          if (len < (back ? 2.4 : 4) || len > 17 || Math.abs(end.y - start.y) > 0.9 || (back && v.dims.L > 5)) continue;
+          if (len < (back ? 2.4 : 4) || len > 17 + wide || Math.abs(end.y - start.y) > 0.9 || (back && v.dims.L > 5)) continue;
           if (!back && (heading < -0.4 || dx * fx + dz * fz < 1 || dx * Math.sin(end.yaw) + dz * Math.cos(end.yaw) < 1)) continue;
           const cost = len + (1 - heading) * 6 + (dest.connector ? 6 : 0) + short;
           if (cost >= least) continue;
           const edge = { path, dest, lane: id, from, to, start, end, back, short };
-          if (!this.fits(v, edge)) continue;
-          least = cost;
+          if (!this.fits(v, edge) || cost + edge.over * 24 >= least) continue;
+          least = cost + edge.over * 24;
           best = edge;
         }
       }
     }
+    // Nothing clean: whichever corner of the map touches the kerb least, rather than standing there for good.
+    if (!best && exits.length) return exits.reduce((a, b) => (b.over < a.over ? b : a));
     if (best) {
       // A turn back is several times longer than the gap between the two lanes.
       let length = 0,
@@ -346,13 +378,51 @@ export class Navigation {
     }
     return best;
   }
-  // The body has to clear the kerbs and walls all the way round.
+  // Where two decks meet the map has a piece of road a few metres long. It is a way on when another lane follows it.
+  through(e) {
+    return e.dest.connector && this.exits(e.dest).some((n) => n.from > e.to + 6 && n.dest !== e.path && n.dest.len - n.to > 40);
+  }
+  // The body has to clear walls all the way round, and the wheels have to stay on asphalt of one height. Swing wider
+  // or tighter where the usual arc would cut over the corner of a footpath. edge.over is what is left over it (m).
   fits(v, edge) {
-    const clear = this.traffic.local?.clearAt;
-    if (!clear) return true;
-    const pose = { dims: v.dims };
-    for (let f = 0.125; f <= 1; f += 0.125) if (!clear(this.turn(edge, f, pose))) return false;
-    return true;
+    const { local, kerbOver, surfaceAt } = this.traffic;
+    const clear = local?.clearAt;
+    if (!clear) { edge.over = 0; return true; }
+    // A driver is never quite on the line: a corner with a hand's width to spare beats one that only just fits.
+    const pose = { dims: v.dims },
+      roomy = { dims: { ...v.dims, W: v.dims.W + 0.3 } },
+      hw = v.dims.W * 0.48,
+      hl = v.dims.L * 0.3,
+      usual = edge.back ? 6 : 3,
+      span = distance(edge.start, edge.end);
+    let best = null,
+      least = 0.7;
+    for (const reach of [usual, usual * 1.45, usual * 0.65, usual * 0.3, usual * 2, ...(span > 12 && !edge.back ? [span * 0.45, span * 0.7] : [])]) {   // over a wide junction: straight on first, then round
+      let over = 0;
+      edge.reach = reach;
+      for (let f = 0.125; f <= 1 && over < least; f += 0.125) {
+        this.turn(edge, f, pose);
+        if (!clear(this.turn(edge, f, roomy))) over = clear(pose) ? Math.max(over, 0.25) : Infinity;
+        const c = Math.cos(pose.yaw),
+          s = Math.sin(pose.yaw);
+        for (let k = 0; k < 4 && over < least; k++) {
+          const a = k & 1 ? hw : -hw,
+            b = k & 2 ? hl : -hl,
+            x = pose.x + c * a + s * b,
+            z = pose.z - s * a + c * b;
+          if (kerbOver) over = Math.max(over, kerbOver(x, z, pose.y));
+          if (surfaceAt && Math.abs(surfaceAt(x, z, pose.y) - pose.y) > 0.3) over = Infinity;
+        }
+      }
+      if (over < least) {
+        least = over;
+        best = reach;
+        if (!over) break;
+      }
+    }
+    edge.reach = best;
+    edge.over = least;
+    return best !== null;
   }
   foot(p, m) {
     if (!p.sidewalk || !m.destination || p.streetCrossing || p.sidewalk.verge) return;

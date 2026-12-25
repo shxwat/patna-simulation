@@ -13,7 +13,7 @@ export const streetClear = (cls) => STREET_WIDTHS[cls] / 2 + FOOTPATH[cls] + 0.3
 export const streetWidth = (s) => s.w || STREET_WIDTHS[s.cls];
 export const streetFootpath = (s) => s.crossSection?.kind === 'atal-main' ? 0
   : s.crossSection?.kind === 'atal-service' ? 1.6
-  : FOOTPATH[s.cls] + (STREET_WIDTHS[s.cls] - streetWidth(s)) / 2;
+  : Math.max(0, FOOTPATH[s.cls] + (STREET_WIDTHS[s.cls] - streetWidth(s)) / 2);
 // Whether (x, z) lies on, or within `margin` of, the paved footpath or the carriageway of a street that has one.
 // Elsewhere the ground is bare, and what stands there stands on the terrain.
 export function pavedStreets(W) {
@@ -40,8 +40,12 @@ export const streetWidthKey = (pts) => { const a = pts[0], b = pts.at(-1); retur
 // Both the offline union and the runtime road queries must use the same
 // cross-section. Never replace an explicit way profile with a local estimate.
 export function cityStreetProfile(street, widths, profile) {
-  if (profile || street.br || !widths) return profile;
+  if (street.br || !widths) return profile;
   const { cls, pts, name } = street;
+  // a width read from aerial pictures beats every estimate; a fitted cross-section (Atal Path) stays
+  const read = widths[streetWidthKey(pts)];
+  if (read?.[1] === 'measured:aerial' && !profile?.[3]) return read;
+  if (profile) return profile;
   if (cls <= 2) return widths[streetWidthKey(pts)] || [[12, 9, 7][cls], 'estimated:class'];
   if (cls === 5) return [1.6, 'estimated:path'];
   let length = 0;

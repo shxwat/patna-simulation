@@ -36,7 +36,7 @@ export function medianRuns(world,{main,minGap,maxGap},emit) {
       if(along<-.3 || along>b.len+.3)continue;
       const dx=b.x+b.tx*along-x,dz=b.z+b.tz*along-z;
       const distance=-s.tz*dx+s.tx*dz, gap=distance-s.half-b.half;
-      if(distance>=best || gap>maxGap || gap<minGap || distance<8.6)continue;
+      if(distance>=best || gap>maxGap || gap<minGap || (distance<8.6 && gap<.8))continue;
       best=distance;pair=b;
     }
     if(!pair)return;

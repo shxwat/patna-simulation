@@ -60,7 +60,7 @@ export function decodeLinks(records, terrainAt, bridgeHeight, mainHeight, overMa
     const ramp = r.embankment || (r.lanes <= 1 && !joins.some(([, type]) => type === 'ground'));
     const surfaceWidth = ramp ? 0 : (STREET_WIDTHS[r.streetClass] || 0) / 2;
     const hw = r.embankment && /^Atal Path\b/i.test(r.n || '')
-      ? atalCarriagewayWidth(r.lanes) / 2 : Math.max(laneWidth, surfaceWidth);
+      ? atalCarriagewayWidth(r.lanes) / 2 : r.w ? r.w / 2 : Math.max(laneWidth, surfaceWidth);   // w: measured
     return {...r,p,s,hw,nodes,nodeIds:r.nodes||[],junctionNodes:new Set(r.nodes),joins,mainConnection:joins.some(([,type])=>type==='main'),
       streetSpans:r.streetKey&&r.streetClass!=null&&!r.br?groundSpans(joins):[]};
   });
@@ -120,6 +120,17 @@ export function decodeLinks(records, terrainAt, bridgeHeight, mainHeight, overMa
     l.y=Float64Array.from(l.nodes,n=>n.fixed??n.y??terrainAt(...n.p));
     l.endConnected=[l.nodes[0],l.nodes.at(-1)].map((n,i)=>n.edges.length>1||l.joins.some(([j])=>j===(i?l.p.length-1:0)));
     delete l.nodes;
+    // A way mapped beside the carriageway that runs on its outer lane (the road from the Setu at z -5450) belongs to it
+    // without a node in common: neither may put its parapet on the other one's asphalt.
+    let on=0;
+    if(!l.mainConnection&&!l.foot&&!l.br) for(let i=0;i+1<l.p.length&&on<3;i++){
+      const [ax,az]=l.p[i],[bx,bz]=l.p[i+1],L=Math.hypot(bx-ax,bz-az)||1;
+      for(let t=0;t<L;t+=3) for(const u of [-.8,0,.8]){
+        const y=overMain(ax+(bx-ax)*t/L-(bz-az)/L*u*l.hw,az+(bz-az)*t/L+(bx-ax)/L*u*l.hw);
+        if(y!==null&&Math.abs(y-blend(l.y[i],l.y[i+1],t/L))<.4)on++;
+      }
+    }
+    if(on>=3)l.besideMain=l.mainConnection=true;
   }
   layerLinks(links);
   return links;
@@ -268,6 +279,12 @@ function hull(points) {
   return half(points).concat(half(points.slice().reverse()));
 }
 
+// [x, z, road height] along the wall, and the asphalt up to it
+const CORNERS = [
+  { line: [[3490.8, -5532.8, 0], [3490.8, -5525.5, 0], [3493.9, -5509, 0]], paved: [[3489, -5526, -.01], [3490.8, -5525.5, -.01], [3493.9, -5509, -.01], [3489, -5509, -.01]] },
+  { line: [[3478.5, -5061.9, 6.2], [3479.65, -5062.95, 6.15], [3484.8, -5063.5, 6.15]], paved: [[3480.3, -5068.4, 6.13], [3478.4, -5061.9, 5.9], [3479.65, -5062.95, 6.1], [3484.8, -5063.5, 6.13]] },
+];
+
 // streetSurface: the baked street union is drawn, so ground-level street stretches and the wedge fills at
 // junctions with streets are left to it. streetAt(x, z) tells whether a street passes within reach.
 // The earth banks that fall away from ramps on fill, as walkable triangles: a walker stepping off a ramp or
@@ -348,6 +365,21 @@ export function buildLinks(links, tiles, terrainAt, network, islands, { streetSu
     if (!endsAt.has(id)) endsAt.set(id, []);
     endsAt.get(id).push({ m, dx: dx / L, dz: dz / L });
   }
+  // Where a way ends and the next one carries on, the wall goes on as well. It stops for the last metres only on the side
+  // another way leaves from: a gap at every split of a mapped road looked like a parapet with pieces broken out.
+  const leaving = new Map();
+  for (const m of links) if (!m.foot) m.nodeIds.forEach((id, i) => {
+    if (id == null || !m.p[i]) return;
+    for (const j of [i - 1, i + 1]) if (m.p[j]) {
+      const dx = m.p[j][0] - m.p[i][0], dz = m.p[j][1] - m.p[i][1], L = Math.hypot(dx, dz) || 1;
+      if (!leaving.has(id)) leaving.set(id, []);
+      leaving.get(id).push({ m, dx: dx / L, dz: dz / L });
+    }
+  });
+  const leavesOn = (l, end, ex, ez) => {
+    const out = (leaving.get(l.nodeIds[end]) || []).filter((e) => e.m !== l).map((e) => e.dx * ex + e.dz * ez).filter((d) => d > -.1);
+    return out.some((d) => d > (out.length > 1 ? .2 : .5));   // a single way on this side is the same road round a bend
+  };
   const sideJunctions = (l) => {
     const out = [];
     l.nodeIds.forEach((id, k) => { for (const e of endsAt.get(id) || []) if (e.m !== l && k > 0 && k < l.p.length - 1) out.push({ s: l.s[k], ...e, reach: e.m.hw * 2.5 + 6 }); });
@@ -360,8 +392,9 @@ export function buildLinks(links, tiles, terrainAt, network, islands, { streetSu
     const asphaltHeight = linkAsphaltLift(l);
     // ramps and slip roads carry edge lines and lane dashes like the carriageway they leave
     const marked = l.embankment || l.marked || l.s[last] > 60;
-    // ways that stand on piers; everything else that climbs is built on fill
-    const elevated = !!l.br || (!l.embankment && /elevated|flyover|setu|bridge/i.test(l.n || ''));
+    // ways that stand on piers; everything else that climbs is built on fill (the "elevated road" is, too, where it
+    // comes down to Digha: tools/osm/digha-links.mjs)
+    const elevated = !!l.br || (!l.embankment && !l.fill && /elevated|flyover|setu|bridge/i.test(l.n || ''));
     const laneData = marked ? new THREE.Color(hw / 16, l.ow ? 0 : 1, l.lanes / 8) : asphalt;
     const onStreet = (i, j) => streetSurface && l.streetSpans.some(([a, b]) => i >= a && j <= b);
     for (const i of [0, last]) {
@@ -374,6 +407,12 @@ export function buildLinks(links, tiles, terrainAt, network, islands, { streetSu
     }
     const island = islandLinks.has(l) ? islands.find(candidate => candidate.link === l) : null;
     const sideJoins = sideJunctions(l);
+    // where fill runs on into a deck it needs no opening for a turn, but an end wall
+    const intoDeck = [0, last].map((k) => !!l.fill && l.joins.some(([n, type]) => n === k && type === 'bridge') && endsAt.get(l.nodeIds[k]).length < 2);
+    const onMain = new Set(l.joins.filter(([, type]) => type === 'main').map(([n]) => n));
+    const banked = { '-1': null, 1: null };   // the end of the bank so far on either side
+    // the open end of a bank, where a wall or a deck takes over
+    const closeBank = ([top, foot, g], along) => tiles.get(top[0], top[2], 'conc').quad(top, foot, [top[0], g, top[2]], [top[0], g, top[2]], along, null, face);
     for (let i = 0; i < last; i++) {
       const j = i + 1, length = l.s[j] - l.s[i];
       if (length < 0.08 || onStreet(i, j)) continue;
@@ -410,18 +449,23 @@ export function buildLinks(links, tiles, terrainAt, network, islands, { streetSu
         const at = (u, f, height) => [blend(ax + frames[i][0] * u, bx + frames[j][0] * u, f),
           height, blend(az + frames[i][1] * u, bz + frames[j][1] * u, f)];
         const s = l.s[i] + mid * length;
-        const mouth = !island && !l.embankment && ((l.endConnected[0] && s < 5) || (l.endConnected[1] && l.s[last] - s < 5));
+        const mouth = island || l.embankment ? -1 : l.endConnected[0] && s < 5 && !intoDeck[0] ? 0 : l.endConnected[1] && l.s[last] - s < 5 && !intoDeck[1] ? last : -1;
+        // near a node: the ways that meet there
+        const node = l.nodeIds.findIndex((id, n) => Math.abs(s - l.s[n]) < 5 && leaving.get(id)?.some((e) => e.m !== l));
         for (const side of [-1, 1]) {
           const edge = hw * side;
           let ex = blend(frames[i][0], frames[j][0], mid) * side, ez = blend(frames[i][1], frames[j][1], mid) * side;
           const scale = Math.hypot(ex, ez) || 1; ex /= scale; ez /= scale;
           if (island && (island.x - x) * ex + (island.z - z) * ez > 0) continue;
-          const open = mouth || sideJoins.some(e => Math.abs(s - e.s) < e.reach && e.dx * ex + e.dz * ez > 0.15) || network.surfaceAt(x + ex * hw, z + ez * hw, y, l, 0.65);
+          const open = (mouth >= 0 && (leavesOn(l, mouth, ex, ez) || (onMain.has(mouth) && [f0, f1].some((f) => { const q = at(edge, f, 0); return network.surfaceAt(q[0], q[2], y, l, 0.65); })))) || sideJoins.some(e => Math.abs(s - e.s) < e.reach && e.dx * ex + e.dz * ez > 0.15) ||
+            // the round end of a way that leaves on the other side reaches just as far out as this edge: no reason for a gap
+            (network.surfaceAt(x + ex * hw, z + ez * hw, y, l, 0.65) && (node < 0 || leaving.get(l.nodeIds[node]).some((e) => e.m !== l && e.dx * ex + e.dz * ez > .03) || network.surfaceAt(x + ex * (hw + 1.2), z + ez * (hw + 1.2), y, l, 0.65)));
           const top = open || !raised ? 0 : 0.86;
           const outerTop = top || -.012;
           // The wall is wider than the asphalt. Close the exposed slab at
-          // merge openings too, with a small crossfall below adjoining lanes.
-          if (!top) {
+          // merge openings too, with a small crossfall below adjoining lanes;
+          // where their asphalt covers it, it would only show as a pale strip.
+          if (!top && !network.surfaceAt(x + ex * (hw * 1.06 + .3), z + ez * (hw * 1.06 + .3), y, l, .1)) {
             concrete.quad(at(edge,f0,h0),at(edge,f1,h1),
               at(edge*1.06,f1,h1+outerTop),at(edge*1.06,f0,h0+outerTop),[0,1,0],null,face);
           }
@@ -458,11 +502,16 @@ export function buildLinks(links, tiles, terrainAt, network, islands, { streetSu
             const top0 = at(edge * 1.06, f0, h0 + outerTop), top1 = at(edge * 1.06, f1, h1 + outerTop);
             bank.quad(top0, top1, foot1, foot0, [ex, 1.5, ez]);
             banks.add(top0, top1, foot1); banks.add(top0, foot1, foot0);
+            const along = [bx - ax, 0, bz - az];
+            if (!banked[side] && (i || k || intoDeck[0])) closeBank([top0, foot0, ga - 0.3], along.map((v) => -v));
+            banked[side] = [top1, foot1, gb - 0.3];
+            if (j === last && k === steps - 1 && intoDeck[1]) closeBank(banked[side], along);
             // each cross-section has one normal, shared with the next step, so the bank is lit as a curved surface
             if (bank.count > first) [foot0, foot1, foot1, foot0].forEach((f, k) => { bank.nor[(first + k) * 3] = f[3]; bank.nor[(first + k) * 3 + 1] = f[4]; bank.nor[(first + k) * 3 + 2] = f[5]; });
             if (top) concrete.quad(at(edge * 1.06, f0, h0 + outerTop), at(edge * 1.06, f1, h1 + outerTop),
               at(edge * 1.06, f1, h1 - 0.25), at(edge * 1.06, f0, h0 - 0.25), [ex, 0, ez], null, face);
           } else {
+            if (banked[side]) { closeBank(banked[side], [bx - ax, 0, bz - az]); banked[side] = null; }
             concrete.quad(at(edge * 1.06, f0, h0 + outerTop), at(edge * 1.06, f1, h1 + outerTop),
               at(edge * 1.06, f1, gb - 0.3), at(edge * 1.06, f0, ga - 0.3), [ex, 0, ez], null, face);
           }
@@ -470,6 +519,11 @@ export function buildLinks(links, tiles, terrainAt, network, islands, { streetSu
         if (deck) concrete.quad(at(-hw * 1.06, f0, h0 - SLAB), at(hw * 1.06, f0, h0 - SLAB),
           at(hw * 1.06, f1, h1 - SLAB), at(-hw * 1.06, f1, h1 - SLAB), [0, -1, 0], null, dark);
       }
+    }
+    for (const e of [0, 1]) if (intoDeck[e]) {
+      const k = e ? last : 0, n = e ? last - 1 : 1, [x, z] = l.p[k], g = terrainAt(x, z) - 0.3, h = l.y[k] - 0.02;
+      const away = [x - l.p[n][0], 0, z - l.p[n][1]], C = tiles.get(x, z, 'conc');
+      C.quad(p(k, -hw * 1.06, h), p(k, hw * 1.06, h), p(k, hw * 1.06, g), p(k, -hw * 1.06, g), away, null, face);
     }
     // Piers under an elevated way, spaced by distance so they do not depend on how many nodes OSM has.
     if (elevated) for (let s = 14, k = 0; s < l.s[last] - 5; s += 24) {
@@ -481,6 +535,19 @@ export function buildLinks(links, tiles, terrainAt, network, islands, { streetSu
       const nx = blend(frames[k][0], frames[k + 1][0], u), nz = blend(frames[k][1], frames[k + 1][1], u);
       columns.push(pier(tiles.get(x, z, 'conc'), x, z, Math.atan2(nx, nz), base, top, wall, dark,
         { r: Math.min(0.85, hw * 0.24), cap: Math.max(1.4, hw * 0.82), neck: Math.min(1.05, hw * 0.3), depth: 0.8, height: 1.05, pads: hw * 0.5 }));
+    }
+  }
+  // Two corners that no single way draws: beside the end of the carriageway at the turn back to the city, where the road
+  // from Digha comes in 3 m narrower, and at the head of the fork before the Setu, between the slip road and the loop.
+  for (const { line, paved } of CORNERS) {
+    if (!links.some((l) => l.id === 1290835645)) break;
+    paved.forEach((q, i) => { if (i > 1) tiles.get(q[0], q[1], 'link').quad(...[paved[0], paved[i - 1], q, q].map(([x, z, y]) => [x, y, z]), [0, 1, 0], null, asphalt); });
+    for (let i = 1; i < line.length; i++) {
+      const [ax, az, ay] = line[i - 1], [bx, bz, by] = line[i], L = Math.hypot(bx - ax, bz - az), nx = -(bz - az) / L, nz = (bx - ax) / L;
+      const C = tiles.get(ax, az, 'conc'), P = (x, z, y, o) => [x + nx * o, y, z + nz * o], ga = terrainAt(ax, az) - .4, gb = terrainAt(bx, bz) - .4;
+      for (const o of [-.14, .14]) C.quad(P(ax, az, ga, o), P(bx, bz, gb, o), P(bx, bz, by + .87, o), P(ax, az, ay + .87, o), [nx * o, 0, nz * o], null, wall);
+      C.quad(P(ax, az, ay + .87, -.14), P(bx, bz, by + .87, -.14), P(bx, bz, by + .87, .14), P(ax, az, ay + .87, .14), [0, 1, 0], null, wall);
+      walls.add([ax, 0, az], [bx, 0, bz], Math.min(ay, by) + .87);
     }
   }
   // Fill the wedges between the cross-sections of ways ending on one OSM node.

@@ -4,8 +4,11 @@ import sys, os
 import numpy as np
 from scipy import signal
 from scipy.io import wavfile
-X=12.0   # five more bars of the city; every time below is written as if they were not there
-SR=48000; END=80.4+X; N=int(SR*END); rng=np.random.default_rng(11)
+# Bars were added to the first cut of 80.4 s. Every time below is written as if they were not there; now_() moves it:
+#   five bars of city, two bars of dusk before the garage, one of rain before the chase, one breath before the roof
+INS=[(19.15,12.0),(38.35,4.8),(45.55,2.4),(58.65,2.4)]
+def now_(t): return t+sum(d for a,d in INS if t>=a)
+SR=48000; TAIL=6.6; END=80.4+sum(d for _,d in INS)+TAIL; N=int(SR*END); rng=np.random.default_rng(11)
 B=.6; BAR=2.4
 ROOT=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','..')
 bus={k:np.zeros((2,N+SR*8)) for k in('drum','bass','pad','lead','fx','amb')}
@@ -22,7 +25,7 @@ def fade(x,a=.005,r=.02):
     return x
 EXTRA=False
 def put(b,x,at,g=1,pan=0,hall=0,room=0):
-    if not EXTRA and at>=19.15: at+=X
+    if not EXTRA: at=now_(at)
     i=int(at*SR); 
     if i<0: x=x[...,-i:]; i=0
     if x.ndim==1: x=np.stack([x*np.cos((pan+1)*np.pi/4),x*np.sin((pan+1)*np.pi/4)])*1.19
@@ -163,10 +166,10 @@ flute([(1.0,1.5,74),(2.5,.45,75),(2.95,1.5,74),(4.8,.9,77),(5.7,.6,75),(6.3,.6,7
 pad(0,4.8,[D-12,D-5,D],.16,500,2.5); pad(4.8,3.6,[D-14,D-2,D+2,D+5],.24,900,.8,open_=.5); pad(8.4,3.6,[D-12,D-5,D,D+3,D+7],.30,1100,.5,open_=.9)
 impact(4.8,.35); impact(8.4,.5); [put('drum',taiko(1),a,.55,hall=.4) for a in(4.8,8.4,10.2,10.8,11.4)]; [put('drum',taiko(.8,60),a,.45,hall=.3) for a in(11.55,11.7,11.85)]; riser(10.2,1.8,.8)
 # --- the city 12-20.4: dhol groove
-def dhol(at,bars,lvl=1,kind=0):
+def dhol(at,bars,lvl=1,kind=0,upto=16):
     for b in range(bars):
         T=at+b*BAR
-        for q in range(16):
+        for q in range(upto):
             s=T+q*.15+(.012 if q%2 else 0)
             if kind==0: k={0,3,6,8,11,14}; h={1,2,4,5,7,9,10,12,13,15}; acc={4,12}
             elif kind==1: k={0,3,8,10,11}; h={2,4,6,7,12,14,15}; acc={4,12}
@@ -174,7 +177,8 @@ def dhol(at,bars,lvl=1,kind=0):
             if q in k: put('drum',dagga(1),s,(.62 if q in(0,8) else .46)*lvl,pan=-.12,room=.22)
             if q in h: put('drum',tilli(1,rng.uniform(415,445)),s,(.42 if q in acc else .2+.07*rng.random())*lvl,pan=.22,room=.3)
             if q%2==0: put('drum',shaker(1),s,.25*lvl,pan=.4)
-        for q in(1,3): put('drum',clap(1),T+q*B,.30*lvl,room=.5)
+        for q in(1,3): 
+            if q*4<upto: put('drum',clap(1),T+q*B,.30*lvl,room=.5)
 def riff(at,bars,g=.5,form=0,m=0):
     # D  D  Eb D | F  Eb D C
     pat=[(0,0),(.3,0),(.45,12),(.75,1),(.9,0),(1.2,3),(1.5,1),(1.65,0),(1.95,-2),(2.1,0)] if not form else [(0,0),(.15,0),(.45,0),(.6,1),(.9,3),(1.2,5),(1.5,3),(1.8,1),(2.1,-2)]
@@ -184,23 +188,50 @@ impact(12,.7); dhol(12,3,.9); riff(12,3,.7)
 for b in range(3): 
     for o,n in((0,0),(.9,0),(1.2,3),(1.8,1)): low(12+b*BAR+o,.55,D-12+n,.55)
     put('drum',manjira(1),12+b*BAR,.3,pan=.5,hall=.3)
-# the five bars: the groove opens, the shehnai answers itself, the city honks
+# the added bars of city, in film time: the groove opens and the shehnai answers itself until the sun is on the ghat steps
 EXTRA=True
-for b in range(5):
-    T=19.2+b*BAR; m=[0,3,1,0,-2][b]; dhol(T,1,.95,b%2); riff(T,1,.68,b%2,m); put('drum',manjira(1),T,.3,pan=.5,hall=.3)
-    for o,n in((0,0),(.9,0),(1.2,3),(1.8,1)): low(T+o,.55,D-12+dia(m,n),.6)
+for b in range(4):
+    T=19.2+b*BAR; m=[0,3,1,0][b]; n=16 if b<3 else 8; dhol(T,1,.95,b%2,n)   # the drums leave with the cut to the ghat
+    if b<3: riff(T,1,.68,b%2,m)
+    put('drum',manjira(1),T,.3,pan=.5,hall=.3)
+    for o,k in((0,0),(.9,0),(1.2,3),(1.8,1)): 
+        if b<3 or o<1.2: low(T+o,.55,D-12+dia(m,k),.6)
     pad(T,2.3,[D-12+m,D-5,D,D+3],.16+.02*b,1200,.1,.5)
-    for q in(0,2): put('drum',taiko(.9,50),T+q*B,.32+.04*b,hall=.25)
-reed([(19.2+a,d,m) for a,d,m in((.3,.3,74),(.6,.3,75),(.9,.9,77),(2.4,.45,79),(2.85,.15,77),(3.0,.6,75),(3.6,.9,74),(5.1,.3,77),(5.4,.3,79),(5.7,1.2,81),(7.2,.3,79),(7.5,.3,77),(7.8,.6,75),(8.4,.9,77),(9.6,.3,75),(9.9,.3,74),(10.2,.6,72),(10.8,.9,74))],.21)
-for a,n,g,p in((20.3,'horn_bike.wav',.2,-.4),(23.0,'horn_auto.wav',.2,.5),(26.6,'horn_auto_2.wav',.2,-.5),(29.6,'horn_bike.wav',.18,.3)): put('fx',rec(n),a,g,pan=p,room=.3)
-engine('fortuner-diesel.wav',21.6,1.2,1.0,1.35,.30,.2,-.2); engine('single.wav',27.6,1.2,1.15,1.4,.2,.3,-.2)
-for a in(21.6,24.0,26.4,28.8): whoosh(a,.45,.35,-.6,.6)
+    for q in(0,2): 
+        if b<3 or q<2: put('drum',taiko(.9,50),T+q*B,.32+.04*b,hall=.25)
+reed([(19.2+a,d,m) for a,d,m in((.3,.3,74),(.6,.3,75),(.9,.9,77),(2.4,.45,79),(2.85,.15,77),(3.0,.6,75),(3.6,.9,74),(5.1,.3,77),(5.4,.3,79),(5.7,1.2,81),(7.2,.3,79),(7.5,.3,77),(7.8,.55,75))],.21)
+q=t_(1.7); put('fx',sum(np.sin(2*np.pi*f*q) for f in(311,370,466))*np.clip(q/.05,0,1)*np.clip((1.7-q)/.4,0,1),12.05,.085,pan=-.3,hall=.8)   # the engine's horn, then its wheels over the joints
+rum=t_(2.5); put('fx',lp(noise(2.5),240)*np.interp(rum,[0,1.9,2.4,2.5],[.25,1,.9,0]),12.0,.75,pan=-.25,room=.3)
+for k in np.arange(12.5,14.3,.36): [put('fx',bp(noise(.05),300,1600)*np.exp(-t_(.05)*80),k+o,.30+.12*(k-12.5),pan=-.4,room=.4) for o in(0,.09)]
+for a,n,g,p in((16.9,'horn_auto.wav',.16,-.4),(19.0,'horn_bike.wav',.2,-.4),(22.0,'horn_auto_2.wav',.2,.5),(23.2,'horn_auto.wav',.2,-.5),(25.5,'horn_bike.wav',.16,.3)): put('fx',rec(n),a,g,pan=p,room=.3)
+engine('single.wav',18.9,1.4,1.1,1.4,.22,.5,-.2); engine('fortuner-diesel.wav',20.4,1.2,1.0,1.3,.24,0,0); pas(24.75,'mechanical-diesel.wav',.55,-1,1.5,1.05); engine('petrol.wav',25.2,1.25,1.1,1.35,.24,-.2,.2); engine('fortuner-diesel.wav',26.5,1.1,.9,1.7,.36,0,0,lambda u:.3+.7*u)
+for a in(14.4,21.6,24.0,26.4): whoosh(a,.45,.35,-.6,.6)
+for k,a in enumerate(np.arange(24.3,26.2,.3)): whoosh(a,.2,.24,*((-.9,-.5) if k%2 else (.5,.9)))   # the bridge's steel going by, member after member
+# the ghat: water, one flute, a low string; then the empty road
+q=t_(4.4); put('amb',np.stack([bp(noise(4.4),300,1400)*(.35+.65*np.sin(2*np.pi*.42*q+k)**4) for k in(0,.7)])*np.clip(q/.3,0,1)*np.clip((4.4-q)/1.8,0,1),27.6,.12)
+flute([(27.8,.7,77),(28.5,.35,75),(28.85,1.3,74)],.19); pad(27.6,2.6,[D-12,D-5,D+2,D+5],.20,800,.3,.8)
+for i,a in enumerate((27.6,28.2,28.8,29.4)): put('lead',pluck([D,D-5,D,D-12][i],2.8,.35,.9),a,.17,pan=(-.3,.3,.1,0)[i],hall=.5)
+low(30.0,2.6,D-24,.55,2); put('drum',taiko(1,40,1.6),30.0,.6,hall=.5); put('drum',taiko(1,40,1.6),31.2,.7,hall=.5); wind(30.0,2.4,.14); siren(30.3,2.1,.028,([0,1],[.1,1]),.1); pad(30.0,2.3,[D-12,D-11],.16,420,1.4,.2,1)
+# dusk: the lens comes down into Boring Road; the city hums, a wreck rattles towards the garage
+impact(50.4,.45); pad(50.4,4.6,[D-14,D-7,D-2,D+2,D+5],.27,1000,.9,.7,.6); choir(51.6,3.0,[D-2,D+5],.07)
+for i,a in enumerate(np.arange(50.7,55.0,.6)): put('lead',pluck([D-2,D+5,D-2,D-14][i%4],2.8,.35,.8),a,.15,pan=(-.4,.3,.1,0)[i%4],hall=.55)
+flute([(51.0,.9,77),(51.9,.45,79),(52.35,1.2,77),(53.6,.4,75),(54.0,1.1,74)],.17)
+for a,n,g,p in((51.7,'horn_auto.wav',.05,-.6),(52.9,'horn_auto_2.wav',.06,.5),(53.9,'horn_bike.wav',.08,-.3)): put('fx',rec(n),a,g,pan=p,hall=.7)
+whoosh(53.4,2.6,.5,-.3,.3); engine('mechanical-diesel.wav',52.8,2.45,.85,1.0,.30,0,.2,lambda u:.05+.95*u**2)
+for k in(52.8,54.0,54.6): put('drum',lp(dagga(1,50,30),200),k,.6)
+for k in np.arange(54.0,55.1,.23): put('fx',bp(noise(.05),700,3000)*np.exp(-t_(.05)*70),k,.05+.16*(k-54),pan=.2,room=.5)
+# rain on the Chauraha: thunder, wet tyres, a pulse that will not settle
+th=t_(3.4); put('fx',np.stack([lp(noise(3.4),190,3)*4 for _ in range(2)])*np.exp(-th*1.2)*(.7+.3*np.sin(2*np.pi*3.1*th)**2)*np.clip(th/.03,0,1),62.4,.62,hall=.5)
+rain(62.4,4.85,.17); pad(62.4,2.4,[D-12,D-11,D-5],.20,520,.5,.2,.8)
+for k in range(8): low(62.4+k*.3,.24,D-24+(1 if k in(3,7) else 0),.42+.03*k,3); put('drum',tilli(1,410),62.55+k*.3,.10+.02*k,pan=(-.4,.4)[k%2],room=.6)
+for a,s in((63.3,1),(64.4,1)): pas(a,'petrol.wav',.30,-s,1.3,1.1)
+# the patrol: the black car goes by, the beacons come on
+pas(66.05,'fortuner-diesel.wav',.8,-1,1.3,1.8); put('fx',bp(noise(.04),900,4200)*np.exp(-t_(.04)*90),66.1,.8,room=.3); siren(66.15,1.15,.13,([0,.15,1],[.2,1,1]),.2,True); engine('mechanical-diesel.wav',66.4,.85,1.2,2.0,.36,.2,-.1)
+# the breath: wind, one string, nothing else
+wind(78.0,2.6,.20); put('lead',pluck(D-12,3.4,.3,.9),78.55,.30,hall=.7); flute([(79.2,1.0,74)],.10)
 EXTRA=False
-dhol(19.2,0); reed([(16.8,.3,74),(17.1,.3,75),(17.4,.6,77),(18.0,.3,75),(18.3,.3,74),(18.6,.6,72),(19.2,.3,74),(19.5,.9,74)],.20)
+reed([(16.8,.3,74),(17.1,.3,75),(17.4,.6,77),(18.0,.3,75),(18.3,.3,74),(18.6,.6,72)],.20)
 for q in range(8): put('drum',tilli(1),19.2+q*.15,.2+.05*q,pan=.2,room=.4); put('drum',taiko(.8,58),19.2+q*.15,.12+.05*q)
-put('fx',rec('horn_auto.wav'),12.55,.22,pan=-.5,room=.3); put('fx',rec('horn_auto_2.wav'),13.75,.25,pan=.4,room=.3); put('fx',rec('horn_bike.wav'),17.2,.2,pan=.5,room=.3)
-engine('single.wav',13.2,1.25,1.2,1.45,.22,.2,-.1); engine('petrol.wav',16.8,1.25,1.1,1.35,.24,-.2,.2)
-q=t_(1.25); put('fx',sum(np.sin(2*np.pi*f*q) for f in(370,466,554))*np.clip(q/.05,0,1)*np.clip((1.25-q)/.3,0,1),18.0,.07,pan=.3,hall=.8)  # train horn
 # --- 20.4-21.6: everything stops
 whoosh(20.4,.7,.6); revhit(21.6,1.2,1.2); siren(20.5,1.3,.05,([0,1],[.2,1]))
 for k in(20.4,21.0): put('drum',taiko(1,40,1.4),k,.8,hall=.5)
@@ -239,7 +270,7 @@ for i,n in enumerate((62,65,69,74,77,81,86,89,93,98)): put('lead',pluck(n,1.2,.9
 riser(41.7,1.5,.8); q=t_(1.0); put('fx',bp(noise(1.0),500,4200)*(.35+.65*(signal.sawtooth(2*np.pi*20*q)*.5+.5)),43.2,.22,room=.6)
 impact(43.2,.8); braam(43.2,D-12,2.2,.7); put('fx',rec('fortuner-diesel-start.wav'),43.25,.5,room=.3); engine('fortuner-diesel.wav',44.1,1.6,1.0,2.0,.46,0,.4,lambda u:.5+.5*u)
 dhol(43.2,1,.6,1)
-for i in range(9): a=45.7+i*.15; put('drum',taiko(1,52+i*2,.8),a,.45+.035*i,hall=.2); stab(a,D+[0,0,1,3,5,7,8,10,12][i],.2,.5+.03*i,2600); q=t_(.05); put('fx',np.sin(2*np.pi*2300*q)*np.exp(-q*90),a,.2,room=.4)
+for i in range(9): a=45.7+i*.15; put('drum',taiko(1,52+i*2,.8),a,.45+.035*i,hall=.2); stab(a,D+[0,0,1,3,5,7,8,10,12][i],.2,.5+.03*i,2600);
 braam(45.6,D-14,2.3,.6); [put('drum',tilli(1),47.1+i*.075,.18+.03*i,room=.3) for i in range(12)]; riser(46.6,1.4,.8)
 # --- CHASE 48-58.8
 rain(48,10.8,.20); impact(48,.95); siren(48,7.8,.10,([0,.2,.5,1],[.6,1,.7,1]),-.2,False); siren(48.6,6.4,.05,None,.5,True)
@@ -280,6 +311,12 @@ for k in(73.2,73.35,73.5,73.65): put('drum',dagga(1),k,.5,room=.3); put('drum',t
 put('drum',taiko(1.2,42,2.2),74.4,.95,hall=.5); impact(74.4,.5)
 for i,a in enumerate((74.7,75.3,75.9,76.5,77.1)): put('lead',pluck([D+12,D+7,D,D-12,D][i],3.2,.4,.9),a,.17,pan=(-.3,.3,0,0,0)[i],hall=.6)
 flute([(75.0,.7,74),(75.7,.35,75),(76.05,2.2,74)],.16)
+# --- after the name: two beats of a heart on black, a starter motor, the lamps, a siren behind, cut (film time)
+EXTRA=True
+for a in(102.5,103.75): put('drum',taiko(1.1,40,1.6),a,.8,hall=.5); put('fx',lp(noise(.3),500)*np.exp(-t_(.3)*18),a,.5)
+put('fx',rec('fortuner-diesel-start.wav'),104.0,.75,room=.3); low(104.9,2.9,D-26,.6,2,slide=12)
+impact(105.45,.95); siren(106.0,1.85,.13,([0,.3,1],[.3,.8,1]),.1,True); engine('fortuner-diesel.wav',105.5,2.3,.9,2.9,.6,0,.3,lambda u:.45+.55*u); riser(105.9,1.9,.9)
+EXTRA=False
 # ===================================================================== mix
 def verb(x,d,tone,pre=.02,seed=0):
     r=np.random.default_rng(seed); n=int(d*SR); t=np.arange(n)/SR; out=[]
@@ -295,7 +332,7 @@ mix=music+bus['fx']*.8+bus['amb']+hall*(.6+.4*duck)+room
 # the breath before the kafila and the silence on the roof are real cuts, not fades
 g=np.ones(mix.shape[1]); 
 def gate(a,b,v):
-    i,j=int((a+X)*SR),int((b+X)*SR); r=int(.012*SR); g[i:j]*=v; 
+    i,j=int(now_(a)*SR),int(now_(b)*SR); r=int(.012*SR); g[i:j]*=v; 
 gate(66.95,67.19,.25)
 g=signal.filtfilt(*signal.butter(1,60,fs=SR),g); mix=mix*g
 mix=np.stack([hp(c,26) for c in mix])[:,:N]
@@ -305,7 +342,7 @@ def tilt(c):
     return sub*.36+body*.95+mid*2.05+top*2.3+air*.7
 mix=np.stack([tilt(c) for c in mix])
 pts=[(0,.42),(4.7,.42),(4.8,.62),(11.9,.7),(12,.92),(20.3,.95),(20.4,.7),(21.5,.8),(21.6,1.12),(38.3,1.12),(38.4,.82),(43.1,.8),(43.2,1.0),(47.9,1.02),(48,1.12),(53.5,1.12),(53.7,.85),(56.2,.7),(56.27,1.3),(58.6,.8),(58.8,.36),(62.4,.42),(66.9,.8),(67.2,1.2),(71.9,1.15),(72,1.25),(74,1.0),(80.4,.8)]
-pts=[(a+(X if a>19.15 else 0),v) for a,v in pts]
+pts=sorted([(now_(a),v) for a,v in pts]+[(27.55,.95),(27.7,.62),(31.1,.6),(50.5,.95),(50.9,.66),(55.1,.74),(61.0,1.2),(62.35,1.25),(62.5,.72),(64.8,.86),(77.95,.7),(78.15,.26),(80.3,.24)])
 mix=mix*np.interp(np.arange(N)/SR,*zip(*pts))
 mix/=np.percentile(np.abs(mix),99.7); 
 mix=sat(mix*.72,1.2)
@@ -313,5 +350,5 @@ mix=sat(mix*.72,1.2)
 p=signal.fftconvolve((mix**2).mean(0),np.ones(int(.4*SR))/(.4*SR),'same'); r=np.sqrt(np.maximum(p,1e-9)); mix*=np.clip((.24/np.maximum(r,1e-4)),.5,1.35)**.18
 from scipy.ndimage import maximum_filter1d, uniform_filter1d
 pk=maximum_filter1d(np.abs(mix*1.02).max(0),int(.006*SR)); lim=np.minimum(1,.93/np.maximum(pk,1e-6)); lim=uniform_filter1d(maximum_filter1d(-lim,int(.004*SR))*-1,int(.004*SR)); mix=np.clip(mix*1.02*lim,-.95,.95)
-mix[:,-int(1.6*SR):]*=np.linspace(1,0,int(1.6*SR))**1.5
+mix[:,int(107.98*SR):]*=np.exp(-np.arange(N-int(107.98*SR))/SR*26)   # the last cut is a cut
 wavfile.write(sys.argv[1],SR,(mix.T*32767).astype(np.int16)); print('peak',np.abs(mix).max(),'rms',np.sqrt((mix**2).mean()))

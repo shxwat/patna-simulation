@@ -118,7 +118,7 @@ export function biscomaunTower(scene, world, game) {
   };
 
   // ---------- play ----------
-  let prompt = '', label = null, jumpLabel = null, hinted = false, wasNear = false, stuckOnRoof = 0, trip = null, armed = false, clock = 0, landings = 0, gazeIn = 0.5, fingers = false;
+  let prompt = '', label = null, jumpLabel = null, hinted = false, wasNear = false, stuckOnRoof = 0, trip = null, armed = false, clock = 0, landings = 0, gazeIn = 0.5, fingers = false, glideTime = 0;
   const veil = document.createElement('div');
   veil.style.cssText = 'position:fixed;inset:0;background:#05070b;opacity:0;pointer-events:none;z-index:14;transition:opacity .32s';
   document.body.append(veil);
@@ -137,16 +137,18 @@ export function biscomaunTower(scene, world, game) {
   const airCalls = {
     sound: (event, strength) => game.sound(event, null, strength),
     wind: () => windVoice(game.audio),
-    bump(speed) { game.sound('crash', walker, 0.3); game.hurt(Math.max(0, speed - 5) * 2.4); },
+    bump(speed) { game.sound('crash', walker, 0.3); game.hurt(Math.max(0, speed - 6) * 1.6); },
     landed(r) {
       landings++;
       game.sound('land', walker, r.soft ? 0.7 : 1.2);
+      if (r.hop) return;
       if (r.canopy) game.sound('flap', walker, 0.9);
       const strong = game.hurt(r.hurt);
-      if (r.canopy) {
+      if (r.canopy && !strong) {
         game.cheer(walker);
-        if (!strong) game.toast(r.water ? 'Paani me landing! Kinare chaliye' : r.vehicle ? 'Gaadi ki chhat par!' : r.soft ? 'Ekdum makkhan landing!' : 'Zor se lage · Utarte waqt flare kijiye', 3);
+        game.toast(r.water ? 'Paani me landing! Kinare chaliye' : r.vehicle ? 'Gaadi ki chhat par!' : r.soft ? 'Ekdum makkhan landing!' : 'Zor se lage · Utarte waqt flare kijiye', 3);
       } else if (!strong && r.hurt > 0) game.toast('Sambhal ke!', 2);
+      return strong;
     },
   };
 
@@ -206,10 +208,13 @@ export function biscomaunTower(scene, world, game) {
     }
     if (!on.free) return null;
     if (dive.phase) {
-      const canOpen = dive.phase === 'fall' && dive.wearing;
+      const canOpen = dive.phase === 'fall' && dive.wearing, gliding = dive.phase === 'canopy' && dive.inflated > 0.9;
       jumpLabel = canOpen ? 'Open' : dive.phase === 'canopy' ? 'Flare' : null;
+      glideTime = gliding ? glideTime + dt : 0;
       if (canOpen) prompt = on.touch ? 'Open · Parachute kholo' : 'Space · Parachute kholo';
-      else if (dive.phase === 'canopy' && dive.air.altitude < 26 && dive.inflated > 0.9) prompt = on.touch ? 'Flare · Zameen ke paas' : 'S / Space · Flare, zameen ke paas';
+      // Asked for when it works: brakes pulled any higher are spent before the ground is there.
+      else if (gliding && dive.air.altitude < Math.max(7.5, -dive.velocity.y * 1.6)) prompt = on.touch ? 'Flare · Ab dabao!' : 'S / Space · Ab flare karo!';
+      else if (gliding && glideTime < 6) prompt = on.touch ? 'Stick · Modo, aage tez, peeche dheere' : 'A / D · Modo   W · Tez neeche   S · Dheere';
       return { used: true };
     }
     if (on.wasted) return null;
@@ -260,13 +265,16 @@ export function biscomaunTower(scene, world, game) {
     control,
     /** True while the fall or the canopy moves the player this tick. */
     drive(dt, input) {
-      if (dive.shouldTake()) { dive.begin(airCalls); }
-      if (!dive.phase) return false;
+      const edge = walker.y > deck - 0.5 ? dive.edgeAhead() : null;
+      if (edge) dive.leap(airCalls, edge.x, edge.z);
+      else if (dive.shouldTake()) dive.begin(airCalls);
+      if (!dive.phase) { dive.runOut(dt, input); return false; }
       dive.update(dt, input);
       if (dive.phase && (gazeIn -= dt) < 0) { gazeIn = 0.9; game.gaze(walker, world.terrainAt(walker.x, walker.z)); }
       return true;
     },
     after(dt) {
+      dive.settleBody(dt);
       dive.fitPack();
       guard?.(dt, walker);
     },
@@ -281,10 +289,11 @@ export function biscomaunTower(scene, world, game) {
       if (up !== roofShade) { roofShade = up; for (const o of casters) o.castShadow = up; }
       packs[1].visible = packs[2].visible = p.y > deck - 6 && d < 90;
       spare.visible = packs[1].visible && !dive.wearing;
-      dive.setPackVisible(onFoot && camS.mode !== 5);
-      chip.show(!!dive.phase);
-      if (dive.phase) chip.set(dive.air.altitude, dive.air.speed);
+      dive.setPackVisible(onFoot);   // on his back it goes out of sight with him
+      chip.show(!!dive.phase && dive.phase !== 'swim' && dive.phase !== 'out');
+      if (dive.phase) chip.set(dive.air.height, dive.air.speed);
       lightPlayer(dt, !onFoot || dive.phase ? 0 : underLamp() || onPorch() ? 0.5 : 0);
+      dive.tidy(dt);
       if (!onFoot) return;
       dive.frame(camera, camS, dt, shake);
     },
@@ -572,7 +581,7 @@ function buildRoof(root, M, solid, { RISE, ring, centre, lu, lv, world, ground }
       const [d, side] = near(x, z);
       if (Math.abs(side) < 0.78 && d > -1.42 && d < 1.35) {
         if (Math.abs(side) < 0.56 || d > -0.2) {
-          if (d < 0.16) return y0 > deck + 0.35 ? deck + PARAPET + 0.1 : d > -0.2 ? deck : null;
+          if (d < 0.31) return y0 > deck + 0.35 ? deck + PARAPET + 0.1 : d > -0.2 ? deck : null;
           return d < 0.65 ? deck + 0.6 : deck + 0.3;
         }
       }

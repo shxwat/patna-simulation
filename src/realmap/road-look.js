@@ -647,7 +647,7 @@ export function streetLook({ low = false, base = {}, coverage } = {}) {
     rxRoadCoverage: { value: coverage.texture }, rxRoadOrigin: { value: coverage.origin },
     rxRoadExtent: { value: coverage.extent }, rxRoadTile: { value: coverage.size },
   } : {};
-  inject(mat, 'street9' + (low ? 'L' : '') + (coverage ? 'Fallback' : ''), {
+  inject(mat, 'street10' + (low ? 'L' : '') + (coverage ? 'Fallback' : ''), {
     last: 'gl_FragColor.a = normalize(rxWN).y > .7 ? 1.85 + wPud : 1.0;',
     uniforms: { rxAD: { value: asp.map }, rxAN: { value: asp.nor }, rxAR: { value: asp.rough }, rxCD: { value: conc.map }, rxCN: { value: conc.nor }, rxMD: { value: macro.map }, ...WU, ...maskUniforms },
     decl: `${BITUMEN}
@@ -702,9 +702,12 @@ export function streetLook({ low = false, base = {}, coverage } = {}) {
         // Compacted shoulders collect pale stone chips and bands of silt.
         // Blend against the same scan as the asphalt to hide straight tile edges.
         if (isShoulder > .5) {
+          // The silt lies in tongues, and here and there the tar shows right up to the kerb: no ruled strip.
+          float bare = 1. - smoothstep(.36,.56,rxN(P*.47+21.)*.55+rxN(P*2.3)*.3+rxN(P*7.1)*.15+grit*.1);
+          col = mix(col, roadCol*mix(vec3(1.),dust*4.2,.35), bare*detail*.9);
           float fleck = smoothstep(.06,.34,grit) * (1.-smoothstep(.008,.052,pixel));
           float deposits = smoothstep(.27,.71,rxN(P*.82)+.16*grit);
-          col = mix(col, dust*(.57+.54*deposits), detail*.55);
+          col = mix(col, dust*(.57+.54*deposits), detail*.55*(1.-bare));
           col += vec3(.061,.052,.039)*fleck*deposits;
           finish = .06*deposits;
         } else if (isFoot > .5 && rxWN.y > .7) {
@@ -739,7 +742,11 @@ export function streetLook({ low = false, base = {}, coverage } = {}) {
           float stripe = rxBand(alongKerb + grit * .075, 2., 1., max(.08,pixel*1.8));
           vec3 kerb = mix(vec3(.035),vec3(.62,.43,.095),stripe);
           float chipped = smoothstep(.11,.43,grit+macros-.1);
-          col = mix(col,kerb * (.7 + macros + grit * .23),detail * (.84-.48*chipped));
+          // Painted before a festival and left since: whole lengths have flaked back to grey concrete, and dust
+          // thrown up by the wheels has dulled the rest.
+          float flaked = smoothstep(.44,.66,rxN(vec2(alongKerb*.16,7.))*.55 + rxN(P*2.9+3.)*.25 + rxN(P*13.)*.2*(1.-smoothstep(.01,.05,pixel)) + grit*.12);
+          col = mix(col,kerb * (.7 + macros + grit * .23),detail * (.84-.48*chipped) * (1.-.82*flaked));
+          col = mix(col,dust*1.15,detail*(.16+.3*rxN(P*vec2(1.7,6.)+19.)));
         } else if (isFoot + isDirt + isShoulder < .5) {
           if (isPaint < .5) {
             // Worn local asphalt, settled grit and the cooler tar beneath patches.
@@ -804,6 +811,12 @@ export function streetLook({ low = false, base = {}, coverage } = {}) {
           // Expose aggregate through flaking paint only at close range.
           float chips = isPaint * (1. - smoothstep(.008,.045,pixel)) * smoothstep(.18,.46,grit);
           col = mix(col, roadCol, chips * .86);
+          // The wheels have rubbed the lines thin in places and carried dust over the rest.
+          if (isPaint > .5) {
+            float rub = rxN(P*.31+61.)*.5 + rxN(P*1.9+5.)*.3 + rxN(P*8.3)*.2 + grit*.16;
+            col = mix(col, roadCol, detail*(.10 + .72*smoothstep(.45,.66,rub)));
+            col = mix(col, dust*1.3, detail*.16);
+          }
         }
         // Paan spat along the footpath and gutter: dark dried centres with a thin red halo. Not on a kerb side, where
         // one drew a red block from top to bottom.

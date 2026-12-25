@@ -28,6 +28,5 @@ export function suspension(v, rate, dt) {
     drag = 2 * omega * d.damp;
   v.rollRate = ((v.rollRate || 0) + dt * k * (target - (v.roll || 0))) / (1 + drag * dt + k * dt * dt);
   v.roll = (v.roll || 0) + v.rollRate * dt;
-  v.dive = (v.dive || 0) + (-v.accel * d.pitch - (v.dive || 0)) * (1 - Math.exp(-omega * dt));
-  v.pitch += v.dive;
+  v.dive = (v.dive || 0) + (-v.accel * d.pitch - (v.dive || 0)) * (1 - Math.exp(-omega * dt));   // of the body on its springs: the road's own slope stays in v.pitch
 }

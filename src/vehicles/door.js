@@ -48,7 +48,7 @@ export class VehicleDoor {
     if (open ? this.state !== 'opening' && this.angle < this.openAngle : this.state !== 'closing' && this.angle > 0) {
       this.state = open ? 'opening' : 'closing';
       this.speed = 0;
-    }
+    } else if (!open && this.angle === 0) this.state = 'closed';   // stopped before it moved: already shut, or whoever holds it waits for ever
     return true;
   }
 

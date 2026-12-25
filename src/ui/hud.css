@@ -55,7 +55,7 @@
 #hud kbd + kbd { margin-left: 4px }
 #hud kbd.next { margin-left: 12px }
 
-#wanted { margin-top: 10px; text-align: right; text-shadow: var(--shade) }
+#wanted { margin-top: 10px; text-align: right; text-wrap: balance; text-shadow: var(--shade) }
 #wantedStars { display: flex; gap: 3px; justify-content: flex-end; font-size: 31px; line-height: 1 }
 #wantedStars span { color: rgba(8, 13, 18, .5); -webkit-text-stroke: 1px rgba(255, 255, 255, .5); text-shadow: none }
 #wantedStars .lit { color: #fff; -webkit-text-stroke: 0; text-shadow: 0 0 12px #ff4a3ae0, 0 2px 4px #000a }
@@ -86,6 +86,23 @@ body #wpDist small { font: 600 14px/1.2 var(--body); color: #fff }
 #airChip { position: absolute; right: 34px; bottom: 34px; gap: 30px; color: #fff; text-align: right; text-shadow: var(--shade); font: 600 64px/.8 var(--disp); font-variant-numeric: tabular-nums; pointer-events: none }
 #airChip small { font: 600 15px/1.2 var(--body) }
 #airChip em { display: block; margin-top: 2px; font: 600 15px/1.2 var(--body) }
+/* the hint stands above the figures wherever the two would meet, and on a phone the ground buttons leave the sky */
+@media (max-width: 1500px) { body:not(.touch):has(#airChip[style*="flex"]) #prompt { bottom: 128px } }
+body.touch:has(#airChip[style*="flex"]) #touch :is([data-tap="KeyF"], [data-hold="hand"], [data-hold="brake"]) { visibility: hidden }
+body.touch:has(#airChip[style*="flex"]) #prompt { max-width: 156px; text-align: right; text-wrap: balance }
+/* a narrow window: the dial and the map take the whole lower edge, so hints and figures stand over them */
+@media (max-width: 760px) {
+  body:not(.touch) #tip { display: none }
+  body:not(.touch) :is(#prompt, #wpDist) { bottom: 282px !important }
+  body:not(.touch) #wpDist { left: 30px }
+  body:not(.touch):has(#wpDist:not(.hidden)) #prompt { bottom: 346px !important }
+  body:not(.touch) #zoneBox { bottom: 400px }
+  body:not(.touch) #airChip { right: 20px; gap: 12px; font-size: 44px }
+  body:not(.touch) #wanted:not([data-state="Busted"]) { max-width: 210px }
+  body:not(.touch) #toast { max-width: calc(100vw - 340px) }
+}
+/* nobody opens a door while unconscious */
+body:has(.vital[data-kind="health"] span:not(:empty)) #prompt { visibility: hidden }
 
 /* the panels that open over the game */
 #help, .envPanel { position: fixed; left: 30px; right: auto; top: 24px; border: 0; border-radius: 6px; background: var(--sheet); color: #e4ebf0; box-shadow: 0 10px 30px rgba(0, 0, 0, .35) }
@@ -105,9 +122,13 @@ body:has(.envPanel:not(.hidden)) #help { display: none }
 body:has(#help:not(.hidden)) #toast { left: 576px; max-width: calc(100vw - 850px) }
 body:has(.envPanel:not(.hidden)) #toast { left: 430px }
 /* under the banner of an arrest */
-body:not(.touch):has(#wanted[data-state="Busted"]) #toast { left: 50%; top: calc(6% + 10vh + 120px); max-width: 440px; transform: translateX(-50%) }
+body:not(.touch):has(#wanted[data-state="Busted"]) #toast { left: 50%; top: calc(6% + 10vh + 160px); max-width: 440px; transform: translateX(-50%) }
 @media (max-width: 1100px), (max-height: 640px) {
   #help, .envPanel { left: 262px; max-height: calc(100vh - 48px) }
+  #help { width: 500px; padding-inline: 16px 10px }
+  #help .keys { grid-template-columns: 256px 1fr; font-size: 13px }
+  body:has(#help:not(.hidden)) #zoneBox { visibility: hidden }
+  body:has(.envPanel:not(.hidden)) #tip { visibility: hidden }
   body:not(.touch):has(:is(#help, .envPanel):not(.hidden)) #toast { left: 30px; max-width: 214px }
 }
 
@@ -128,7 +149,7 @@ body.touch:not(:has(#touch.driving)) :is(#hpBar button, .vital[data-kind="health
 body.touch:not(:has(#touch.driving)) #hpBar button { width: 124px }
 body.touch #speedo { right: auto; left: 50%; bottom: calc(8px + var(--safe-bottom)); width: 104px; height: 104px; margin-left: -52px }
 body.touch #spd { top: 31px; font-size: 44px; line-height: 38px }
-body.touch #speedo small { top: 66px; font-size: 9px }
+body.touch #speedo small { top: 65px; font-size: 11px }
 body.touch #gear { bottom: 7px; width: 20px; margin-left: -10px; padding-top: 2px; border-radius: 4px; font: 600 17px/15px var(--disp) }
 body.touch #lamps { top: 17px; gap: 2px }
 body.touch #lamps svg { width: 11px; height: 11px }
@@ -137,18 +158,18 @@ body.touch #zoneBox { max-width: none; white-space: nowrap; left: calc(18px + va
 body.touch #zone { font-size: 23px }
 body.touch #clock { position: absolute; right: calc(14px + var(--safe-right)); top: calc(12px + var(--safe-top)); font-size: 21px; gap: 8px }
 /* the word beside the clock is a coloured dot here; the button still says it aloud */
-body.touch #envBtn { width: 26px; height: 26px; margin: -5px -2px 0 0; padding: 0; border-radius: 50%; font-size: 0 }
+body.touch #envBtn { width: 44px; height: 44px; margin: -14px -11px -9px -9px; padding: 0; border-radius: 50%; background: radial-gradient(circle, var(--plate) 13px, transparent 13.5px); font-size: 0 }
 body.touch #envBtn::before { display: block; width: 8px; height: 8px; margin: auto }
-body.touch #toast { left: 50%; top: auto; bottom: calc(117px + var(--safe-bottom)); transform: translateX(-50%); width: max-content; max-width: min(400px, calc(var(--game-width) - 300px)); padding: 8px 12px 6px; font-size: 12px }
+/* messages stand at the left, under the place name and the route: in the middle they would lie over the player or the car */
+body.touch #toast { left: calc(18px + var(--safe-left)); top: calc(clamp(48px, calc(var(--game-width) * .17), 92px) + 94px + var(--safe-top)); width: max-content; max-width: min(250px, calc(var(--game-width) * .34)); padding: 7px 12px 5px 10px; font-size: 13px; line-height: 1.3; text-wrap: balance }
 body.touch #prompt { top: calc(97px + var(--safe-top)); bottom: auto; left: auto; right: calc(12px + var(--safe-right)); transform: none; max-width: calc(var(--game-width) * .6); white-space: pre-wrap; padding: 6px 10px; font-size: 11px }
 body.touch #wanted:not([data-state="Busted"]) { position: absolute; margin: 0; right: calc(14px + var(--safe-right)); top: calc(132px + var(--safe-top)); max-width: 232px }
 body.touch #prompt kbd { min-width: 20px; padding: 4px 5px 1px; font-size: 14px }
-body.touch #wanted { text-wrap: balance }
 body.touch #wantedStars { font-size: 20px; gap: 1px }
 body.touch #wantedState { font-size: 13px; margin-top: 3px }
 body.touch :is(#wantedReason, #checkWarning, #wantedDetail:not(:empty)) { font-size: 12px; margin-top: 1px }
 body.touch #wantedProgress { width: 104px }
-body.touch #wpDist { left: calc(18px + var(--safe-left)); top: calc(clamp(48px, calc(var(--game-width) * .17), 92px) + 56px + var(--safe-top)); bottom: auto; font-size: 21px }
+body.touch #wpDist { left: calc(18px + var(--safe-left)); top: calc(clamp(48px, calc(var(--game-width) * .17), 92px) + 52px + var(--safe-top)); bottom: auto; font-size: 21px }
 body.touch #wpDist small { font-size: 12px }
 body.touch #airChip { right: 50%; bottom: calc(14px + var(--safe-bottom)); transform: translateX(50%); gap: 18px; font-size: 38px }
 body.touch #airChip :is(small, em) { font-size: 12px }
@@ -156,6 +177,8 @@ body.touch #airChip :is(small, em) { font-size: 12px }
 @media (max-height:380px),(pointer:coarse) and (max-width:380px) and (orientation:portrait){
   body.touch #wanted:not([data-state="Busted"]){right:calc(240px + var(--safe-right));top:calc(43px + var(--safe-top))}
   body.touch:has(#storyBadge) #wanted:not([data-state="Busted"]){top:calc(88px + var(--safe-top))}
+  /* and a message keeps off the wheel */
+  body.touch #toast{padding-block:5px 3px;font-size:12px;line-height:1.25}
 }
 /* the open panel has the right half; the wheel and the map stay in use */
 body.touch #help { display: none }

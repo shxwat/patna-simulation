@@ -17,15 +17,16 @@ try {
       const blocked=g.mode==='foot' && !g.jack;
       let steps=0;
       while(gap()>2.5 && steps++<240) tick(1,'KeyW');
-      const near=gap(), parked=Math.hypot(v.x-x,v.z-z);
+      const near=gap(), bumper=v.dims.L/2+.6, parked=Math.hypot(v.x-x,v.z-z);
       __press('KeyF'); tick(4);
       const animated=!!g.jack;
-      tick(270); tick(90,'KeyW');
-      return {initial,blocked,steps,near,parked,animated,mode:g.mode,own:g.car===v,travel:Math.hypot(v.x-x,v.z-z)};
+      for(let i=0;i<600 && (g.jack || g.mode!=='car');i++) tick(1);
+      tick(90,'KeyW');
+      return {initial,blocked,steps,near,bumper,parked,animated,mode:g.mode,own:g.car===v,travel:Math.hypot(v.x-x,v.z-z)};
     });
     console.log(id,result,errors);
     assert.deepEqual(errors,[]);
-    assert(result.initial>5 && result.blocked && result.near<=2.5 && result.parked<.1 && result.animated && result.mode==='car' && result.own && result.travel>1);
+    assert(result.initial>5 && result.blocked && result.near<=result.bumper && result.parked<.1 && result.animated && result.mode==='car' && result.own && result.travel>1);
     await page.close();
   }
 } finally {await browser.close()}

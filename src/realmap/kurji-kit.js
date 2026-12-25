@@ -93,6 +93,10 @@ export function landmarkMaterials(atlas = null) {
   return shared;
 }
 
+// For round things: the look of `solid` reads its plaster along the axes and lights a drum as if it had four flat sides.
+let round = null;
+export const roundMaterial = () => round ||= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .84, envMapIntensity: .45 });
+
 function meshes(kit, M, name) {
   const group = new THREE.Group();
   for (const key of ['solid', 'print', 'glass']) {
@@ -197,12 +201,16 @@ export function takeGround(W, F, a, d, hw, hl, pad = .5) {
   const spots = W.kurjiGround ||= [], r = Math.min(4, Math.max(1.2, Math.min(hw, hl) + pad)), step = r * 1.2;
   const n = Math.max(1, Math.ceil(hw * 2 / step)), m = Math.max(1, Math.ceil(hl * 2 / step));
   for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) spots.push([...F.at(a - hw + (i + .5) * 2 * hw / n, d - hl + (j + .5) * 2 * hl / m), r]);
+  const bit = (W.osm?.land?.cell || 8) / 4;
+  for (let u = -hw - pad; u <= hw + pad; u += bit * .7) for (let v = -hl - pad; v <= hl + pad; v += bit * .7) holdFrontage(W, ...F.at(a + u, d + v));
+}
+
+// One spot of the roadside that the generic walls, stalls and parked bikes leave alone. Unlike takeGround it stays paved
+// and keeps its electric poles.
+export function holdFrontage(W, x, z) {
   const { frontage, land } = W.osm || {};
   if (!frontage) return;
   if (!W.kurjiFrontage) { W.kurjiFrontage = true; W.osm.frontage = frontage.slice(); }
-  const bits = W.osm.frontage, width = land.w * 4, height = land.h * 4, size = land.cell / 4;
-  for (let u = -hw - pad; u <= hw + pad; u += size * .7) for (let v = -hl - pad; v <= hl + pad; v += size * .7) {
-    const [x, z] = F.at(a + u, d + v), i = Math.floor((land.x1 - x) / size), j = Math.floor((z - land.z0) / size);
-    if (i >= 0 && j >= 0 && i < height && j < width) { const k = i * width + j; bits[k >>> 3] |= 1 << (k & 7); }
-  }
+  const width = land.w * 4, size = land.cell / 4, i = Math.floor((land.x1 - x) / size), j = Math.floor((z - land.z0) / size);
+  if (i >= 0 && j >= 0 && i < land.h * 4 && j < width) { const k = i * width + j; W.osm.frontage[k >>> 3] |= 1 << (k & 7); }
 }

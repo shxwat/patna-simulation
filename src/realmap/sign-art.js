@@ -4,19 +4,19 @@
 import * as THREE from 'three';
 
 const HI = '"Kohinoor Devanagari","Noto Sans Devanagari","Nirmala UI",sans-serif', EN = '"Arial Narrow",Arial,sans-serif';
-const W = 2048, H = 2560, ROW = 88;
+const W = 2048, H = 2912, ROW = 88;
 
-// [Hindi, English, line below, trade, board, letters, second line]
+// [Hindi, English, line below, trade, board, letters, second line, shelf where it is not the usual one of the trade]
 const BOARDS = [
   ['गुप्ता किराना भंडार', 'GUPTA KIRANA BHANDAR', 'चावल • दाल • तेल • मसाला', 'kirana', '#b3161b', '#fff', '#ffe14a'],
   ['माँ वैष्णवी मेडिकल हॉल', 'MAA VAISHNAVI MEDICAL HALL', 'अंग्रेजी दवा की दुकान', 'medical', '#fff', '#0b7a3a', '#c4161c'],
   ['सोनू मोबाइल रिपेयरिंग', 'SONU MOBILE REPAIRING', 'रिचार्ज • कवर • बैटरी', 'mobile', '#0a2f86', '#fff', '#ffd400'],
   ['बजरंग हार्डवेयर', 'BAJRANG HARDWARE', 'पाइप • पेंट • सीमेंट • छड़', 'hardware', '#ffd21f', '#a3121a', '#123'],
   ['चंपारण मीट हाउस', 'CHAMPARAN MEAT HOUSE', 'हांडी मटन • अहुना', 'food', '#7a0f12', '#ffd23c', '#fff'],
-  ['मुन्ना चाय दुकान', 'MUNNA CHAI DUKAN', 'कुल्हड़ चाय • बिस्कुट • मट्ठी', 'food', '#1d6b35', '#fff', '#ffe14a'],
-  ['ज्ञान गंगा क्लासेज', 'GYAN GANGA CLASSES', 'BPSC • SSC • RAILWAY • दारोगा', 'books', '#0d3f9c', '#ffe14a', '#fff'],
+  ['मुन्ना चाय दुकान', 'MUNNA CHAI DUKAN', 'कुल्हड़ चाय • बिस्कुट • मट्ठी', 'food', '#1d6b35', '#fff', '#ffe14a', 'chai'],
+  ['ज्ञान गंगा क्लासेज', 'GYAN GANGA CLASSES', 'BPSC • SSC • RAILWAY • दारोगा', 'books', '#0d3f9c', '#ffe14a', '#fff', 'tuition'],
   ['रौशन साइकिल स्टोर', 'RAUSHAN CYCLE STORE', 'पंचर • मरम्मत • नया साइकिल', 'tyre', '#0f5f86', '#fff', '#ffd23c'],
-  ['पटना लिट्टी सेंटर', 'PATNA LITTI CENTRE', 'लिट्टी चोखा • देसी घी', 'food', '#f08a12', '#5a0d0d', '#fff'],
+  ['पटना लिट्टी सेंटर', 'PATNA LITTI CENTRE', 'लिट्टी चोखा • देसी घी', 'food', '#f08a12', '#5a0d0d', '#fff', 'litti'],
   ['श्री साईं ज्वेलर्स', 'SHREE SAI JEWELLERS', 'सोना • चाँदी • गिरवी', 'plain', '#5c0b18', '#ffd873', '#fff'],
   ['न्यू फैशन टेलर्स', 'NEW FASHION TAILORS', 'सूट • शेरवानी • ब्लाउज', 'cloth', '#4a1d78', '#fff', '#ffc93c'],
   ['साहनी मछली भंडार', 'SAHNI MACHHLI BHANDAR', 'रेहू • कतला • झींगा', 'food', '#0d6d8f', '#fff', '#ffe14a'],
@@ -24,7 +24,7 @@ const BOARDS = [
   ['मगध गैस चूल्हा रिपेयर', 'MAGADH GAS CHULHA REPAIR', 'कुकर • चूल्हा • मिक्सर', 'utensil', '#d9251c', '#fff', '#ffe14a'],
   ['अंजलि ब्यूटी पार्लर', 'ANJALI BEAUTY PARLOUR', 'केवल महिलाओं के लिए', 'plain', '#c2186b', '#fff', '#ffe3f0'],
   ['विश्वकर्मा फर्नीचर', 'VISHWAKARMA FURNITURE', 'पलंग • सोफा • अलमारी', 'furniture', '#6a3a12', '#ffe0a0', '#fff'],
-  ['बिहारी जी सत्तू वाले', 'BIHARI JI SATTU WALE', 'चना सत्तू • शरबत', 'kirana', '#2c7a2c', '#fff5b0', '#fff'],
+  ['बिहारी जी सत्तू वाले', 'BIHARI JI SATTU WALE', 'चना सत्तू • शरबत', 'kirana', '#2c7a2c', '#fff5b0', '#fff', 'sattu'],
   ['राजा इलेक्ट्रिक', 'RAJA ELECTRIC', 'पंखा • मोटर वाइंडिंग • LED', 'hardware', '#0b3d91', '#fff', '#ffd400'],
   ['छठी मइया पूजा भंडार', 'CHHATHI MAIYA PUJA BHANDAR', 'सूप • दउरा • पूजन सामग्री', 'puja', '#e65a00', '#fff', '#ffef9a'],
   ['सिंह टायर वर्क्स', 'SINGH TYRE WORKS', 'हवा • पंचर • बैलेंसिंग', 'tyre', '#1a1a1a', '#ffd400', '#fff'],
@@ -36,7 +36,7 @@ const BOARDS = [
   ['नालंदा डेयरी', 'NALANDA DAIRY', 'दूध • दही • पनीर • लस्सी', 'food', '#e8f4ff', '#0b4f9c', '#c4161c'],
   ['प्रिंस जेंट्स सैलून', 'PRINCE GENTS SALOON', 'हेयर कट • दाढ़ी • फेशियल', 'plain', '#111', '#ff5a4a', '#fff'],
   ['श्याम रेडीमेड', 'SHYAM READYMADE', 'जींस • शर्ट • लहंगा', 'cloth', '#d11a5b', '#fff', '#ffe14a'],
-  ['पाटलिपुत्र स्वीट्स', 'PATLIPUTRA SWEETS', 'तिलकुट • खाजा • अनरसा', 'food', '#fbe7a6', '#8a0f14', '#8a0f14'],
+  ['पाटलिपुत्र स्वीट्स', 'PATLIPUTRA SWEETS', 'तिलकुट • खाजा • अनरसा', 'food', '#fbe7a6', '#8a0f14', '#8a0f14', 'khaja'],
   ['विजय ऑटो पार्ट्स', 'VIJAY AUTO PARTS', 'बाइक सर्विस • मोबिल', 'tyre', '#cc1f1f', '#fff', '#ffe14a'],
   ['जय बाबा सब्जी भंडार', 'JAI BABA SABJI BHANDAR', 'आलू • प्याज • हरी सब्जी', 'veg', '#2e8b3a', '#fff', '#ffe14a'],
   ['कौशल्या वस्त्रालय', 'KAUSHALYA VASTRALAYA', 'साड़ी • सूट • धोती-गमछा', 'cloth', '#7c0a3b', '#ffe6a8', '#fff'],
@@ -44,36 +44,56 @@ const BOARDS = [
   ['लक्ष्मी अनाज भंडार', 'LAXMI ANAJ BHANDAR', 'थोक एवं खुदरा विक्रेता', 'kirana', '#ffcc1a', '#7a1010', '#111'],
   ['ए टू जेड मोबाइल', 'A TO Z MOBILE', 'नया पुराना मोबाइल', 'mobile', '#111b3d', '#5fe0ff', '#fff'],
   ['सोनभद्र होटल', 'SONBHADRA HOTEL', 'शुद्ध शाकाहारी भोजन • ठहरने की व्यवस्था', 'food', '#8f1414', '#fff', '#ffe14a'],
-  ['संजीवनी जाँच घर', 'SANJIVANI JAANCH GHAR', 'खून • शुगर • थायराइड', 'medical', '#0a7f6b', '#fff', '#ffe14a'],
-  ['टुनटुन कबाड़ी', 'TUNTUN KABADI', 'लोहा • प्लास्टिक • रद्दी', 'hardware', '#59636b', '#fff', '#ffd23c'],
-  ['रंगोली डिजिटल फ्लेक्स', 'RANGOLI DIGITAL FLEX', 'बैनर • पोस्टर • शादी कार्ड', 'books', '#6a1b9a', '#fff', '#ffeb3b'],
-  ['पंडित जी समोसा वाले', 'PANDIT JI SAMOSA WALE', 'समोसा • जलेबी • कचौड़ी', 'food', '#ef6c00', '#fff', '#fff3b0'],
+  ['संजीवनी जाँच घर', 'SANJIVANI JAANCH GHAR', 'खून • शुगर • थायराइड', 'medical', '#0a7f6b', '#fff', '#ffe14a', ''],
+  ['टुनटुन कबाड़ी', 'TUNTUN KABADI', 'लोहा • प्लास्टिक • रद्दी', 'hardware', '#59636b', '#fff', '#ffd23c', ''],
+  ['रंगोली डिजिटल फ्लेक्स', 'RANGOLI DIGITAL FLEX', 'बैनर • पोस्टर • शादी कार्ड', 'books', '#6a1b9a', '#fff', '#ffeb3b', ''],
+  ['पंडित जी समोसा वाले', 'PANDIT JI SAMOSA WALE', 'समोसा • जलेबी • कचौड़ी', 'food', '#ef6c00', '#fff', '#fff3b0', 'chai'],
   ['भारती प्लाईवुड', 'BHARATI PLYWOOD', 'दरवाजा • प्लाई • सनमाइका', 'furniture', '#3e2723', '#ffcc80', '#fff'],
-  ['आर॰ के॰ चश्मा घर', 'R. K. CHASHMA GHAR', 'आँख जाँच कंप्यूटर द्वारा', 'medical', '#f5f5f5', '#1a237e', '#c4161c'],
+  ['आर॰ के॰ चश्मा घर', 'R. K. CHASHMA GHAR', 'आँख जाँच कंप्यूटर द्वारा', 'medical', '#f5f5f5', '#1a237e', '#c4161c', ''],
   ['खुशी गिफ्ट कॉर्नर', 'KHUSHI GIFT CORNER', 'खिलौना • कॉस्मेटिक', 'plastic', '#e91e63', '#fff', '#fff59d'],
   ['यादव दूध केंद्र', 'YADAV DOODH KENDRA', 'शुद्ध गाय-भैंस का दूध', 'food', '#1b5e20', '#fff', '#fff59d'],
   ['पटना प्लास्टिक', 'PATNA PLASTIC', 'बाल्टी • कुर्सी • टब', 'plastic', '#00838f', '#fff', '#ffeb3b'],
-  ['ओम साईं ट्रैवल्स', 'OM SAI TRAVELS', 'राँची • गया • सिलीगुड़ी बस टिकट', 'travel', '#ff6f00', '#fff', '#1a1a1a'],
+  ['ओम साईं ट्रैवल्स', 'OM SAI TRAVELS', 'राँची • गया • सिलीगुड़ी बस टिकट', 'travel', '#ff6f00', '#fff', '#1a1a1a', ''],
   ['अमन बिरयानी कॉर्नर', 'AMAN BIRYANI CORNER', 'चिकन • मटन • अंडा रोल', 'food', '#c62828', '#ffeb3b', '#fff'],
   ['सीता राम फूल माला', 'SITA RAM PHOOL MALA', 'शादी • पूजा • गाड़ी सजावट', 'puja', '#ad1457', '#fff', '#ffeb3b'],
-  ['मातृ शू हाउस', 'MATRI SHOE HOUSE', 'जूता • चप्पल • बेल्ट', 'cloth', '#212121', '#fff', '#ff5252'],
+  ['मातृ शू हाउस', 'MATRI SHOE HOUSE', 'जूता • चप्पल • बेल्ट', 'cloth', '#212121', '#fff', '#ff5252', ''],
   ['बब्लू अंडा रोल', 'BABLU ANDA ROLL', 'चाउमीन • रोल • मोमो', 'food', '#ffd600', '#b71c1c', '#111'],
-  ['सफलता कोचिंग सेंटर', 'SAFALTA COACHING CENTRE', 'वर्ग 6 से 12 • विज्ञान', 'books', '#fff', '#0d47a1', '#d50000'],
+  ['सफलता कोचिंग सेंटर', 'SAFALTA COACHING CENTRE', 'वर्ग 6 से 12 • विज्ञान', 'books', '#fff', '#0d47a1', '#d50000', 'tuition'],
   ['गौरव बैटरी इन्वर्टर', 'GAURAV BATTERY INVERTER', 'सोलर • इन्वर्टर • स्टेबलाइज़र', 'hardware', '#b71c1c', '#fff', '#ffeb3b'],
-  ['दरभंगा टी स्टॉल', 'DARBHANGA TEA STALL', 'चाय • मक्खन टोस्ट', 'food', '#4e342e', '#ffe0b2', '#fff'],
+  ['दरभंगा टी स्टॉल', 'DARBHANGA TEA STALL', 'चाय • मक्खन टोस्ट', 'food', '#4e342e', '#ffe0b2', '#fff', 'chai'],
   ['किसान बीज भंडार', 'KISAN BEEJ BHANDAR', 'खाद • बीज • कीटनाशक', 'kirana', '#33691e', '#fff', '#ffee58'],
   ['प्रकाश घड़ी घर', 'PRAKASH GHARI GHAR', 'घड़ी मरम्मत • सेल', 'plain', '#263238', '#ffd54f', '#fff'],
-  ['बालाजी स्टील', 'BALAJEE STEEL', 'ग्रिल • गेट • शटर', 'hardware', '#0d47a1', '#ffeb3b', '#fff'],
-  ['महाबीर लाउंड्री', 'MAHABIR LAUNDRY', 'ड्राई क्लीन • आयरन', 'cloth', '#006064', '#fff', '#b2ebf2'],
+  ['बालाजी स्टील', 'BALAJEE STEEL', 'ग्रिल • गेट • शटर', 'hardware', '#0d47a1', '#ffeb3b', '#fff', ''],
+  ['महाबीर लाउंड्री', 'MAHABIR LAUNDRY', 'ड्राई क्लीन • आयरन', 'cloth', '#006064', '#fff', '#b2ebf2', ''],
   ['सुरभि बुटीक', 'SURBHI BOUTIQUE', 'डिजाइनर सूट • लहंगा', 'cloth', '#880e4f', '#f8bbd0', '#fff'],
   ['चाणक्य लाइब्रेरी', 'CHANAKYA LIBRARY', 'AC • WIFI • 24 घंटे खुला', 'books', '#1b1b2f', '#ffd700', '#fff'],
   ['रवि फल भंडार', 'RAVI PHAL BHANDAR', 'सेब • केला • लीची • जूस', 'veg', '#d84315', '#fff', '#fff59d'],
-  ['डिजिटल सेवा केंद्र', 'DIGITAL SEWA KENDRA', 'आधार • पैन • पासपोर्ट फॉर्म', 'books', '#0277bd', '#fff', '#ffeb3b'],
-  ['शंकर आइसक्रीम', 'SHANKAR ICE CREAM', 'कुल्फी • लस्सी • कोल्ड ड्रिंक', 'paan', '#d81b60', '#fff', '#fff59d'],
+  ['डिजिटल सेवा केंद्र', 'DIGITAL SEWA KENDRA', 'आधार • पैन • पासपोर्ट फॉर्म', 'books', '#0277bd', '#fff', '#ffeb3b', ''],
+  ['शंकर आइसक्रीम', 'SHANKAR ICE CREAM', 'कुल्फी • लस्सी • कोल्ड ड्रिंक', 'paan', '#d81b60', '#fff', '#fff59d', 'sattu'],
   ['न्यू बिहार बैंड', 'NEW BIHAR BAND', 'शादी • तिलक • डीजे • लाइट', 'plain', '#b71c1c', '#ffd700', '#fff'],
   ['नवीन सैनिटरी', 'NAVIN SANITARY', 'नल • टाइल्स • टंकी', 'plastic', '#01579b', '#fff', '#ffeb3b'],
+  ['आरोग्य मेडिकल स्टोर', 'AROGYA MEDICAL STORE', 'दवा • सर्जिकल • बेबी फूड', 'medical', '#0b7a3a', '#fff', '#ffe14a'],
+  ['जीवन रेखा फार्मा', 'JEEVAN REKHA PHARMA', 'सभी दवाओं पर छूट', 'medical', '#eef7f0', '#c4161c', '#0b7a3a'],
+  ['शिवशक्ति दवाखाना', 'SHIVSHAKTI DAWAKHANA', 'अंग्रेजी एवं आयुर्वेदिक दवा', 'medical', '#145ca8', '#fff', '#ffe14a'],
+  ['बिट्टू मोबाइल केयर', 'BITTU MOBILE CARE', 'डिस्प्ले • चार्जर • ईयरफोन', 'mobile', '#c62828', '#fff', '#ffe14a'],
+  ['स्मार्ट मोबाइल प्वाइंट', 'SMART MOBILE POINT', 'किस्त पर मोबाइल उपलब्ध', 'mobile', '#ffd21f', '#111b3d', '#b3161b'],
+  ['मुसाफिर लॉज', 'MUSAFIR LODGE', 'सिंगल • डबल • डॉरमेट्री', 'travel', '#0d3f6b', '#ffe14a', '#fff', 'travel'],
+  ['न्यू अतिथि गेस्ट हाउस', 'NEW ATITHI GUEST HOUSE', 'AC • नॉन AC कमरे', 'travel', '#7a1030', '#fff', '#ffd873', 'travel'],
+  ['संगम यात्री निवास', 'SANGAM YATRI NIWAS', '24 घंटे चेक इन • गरम पानी', 'travel', '#f4efe0', '#8a0f14', '#0b3d91', 'travel'],
+  ['विश्राम रेस्ट हाउस', 'VISHRAM REST HOUSE', 'परिवार के लिए उत्तम', 'travel', '#1b5e20', '#fff', '#ffeb3b', 'travel'],
+  ['कोसी लॉज', 'KOSI LODGE', 'कमरा • बेड • लॉकर', 'travel', '#ffb300', '#4a148c', '#111', 'travel'],
+  ['सागवान फर्नीचर हाउस', 'SAGWAN FURNITURE HOUSE', 'पलंग • ड्रेसिंग • दीवान', 'furniture', '#8d5524', '#fff', '#ffe14a'],
+  ['विद्यार्थी पुस्तक केंद्र', 'VIDYARTHI PUSTAK KENDRA', 'नई पुरानी किताबें', 'books', '#a3121a', '#fff', '#ffe14a'],
+  ['संकल्प क्लासेज', 'SANKALP CLASSES', 'BANK • SSC • TET', 'books', '#004d40', '#ffeb3b', '#fff', 'tuition'],
+  ['चुनरी साड़ी सेंटर', 'CHUNARI SAREE CENTRE', 'साड़ी • लहंगा • दुपट्टा', 'cloth', '#e65100', '#fff', '#ffe082'],
+  ['बक्सर लिट्टी चोखा', 'BUXAR LITTI CHOKHA', 'घी लिट्टी • बैंगन चोखा', 'food', '#5d2a0c', '#ffd23c', '#fff', 'litti'],
+  ['नालंदा खाजा घर', 'NALANDA KHAJA GHAR', 'सिलाव का खाजा • तिलकुट', 'food', '#b3161b', '#ffe14a', '#fff', 'khaja'],
 ];
 export const BOARD_TRADES = BOARDS.map((b) => b[3]);
+// What stands on the shelves behind an open front with this board, as the wall atlas paints them: jars and packets
+// serve many trades, the other shelves only their own. '' is a shop the atlas has no shelves for: it hangs over a shutter.
+const TRADE_SHELF = { medical: 'medical', mobile: 'mobile', books: 'books', furniture: 'furniture', cloth: 'cloth', plain: '', travel: '' };
+export const BOARD_SHELF = BOARDS.map((b) => b[7] ?? TRADE_SHELF[b[3]] ?? 'jars');
 
 const HOARDINGS = [
   { t: 'ज्ञान गंगा क्लासेज', s: '71वीं BPSC • नया बैच शुरू', l: ['अनुभवी शिक्षक • टेस्ट सीरीज', 'नामांकन जारी है'], bg: ['#062a78', '#0f57c9'], fg: '#ffe14a', bar: '#ffd400', faces: 4 },
@@ -109,7 +129,7 @@ const POSTERS = [['हॉस्टल', 'केवल छात्र', '#ffe14a
 const rect = (x, y, w, h) => { const e = 1.5; return [(x + e) / W, 1 - (y + h - e) / H, (x + w - e) / W, 1 - (y + e) / H]; };   // u0, v bottom, u1, v top
 const grid = (n, y, cols, w, h) => Array.from({ length: n }, (_, i) => rect((i % cols) * w, y + Math.floor(i / cols) * h, w, h));
 export const SIGN = {
-  board: grid(64, 0, 4, 512, ROW), hoarding: grid(8, 1408, 4, 512, 256), wallAd: grid(8, 1920, 4, 512, 160),
+  board: [...grid(64, 0, 4, 512, ROW), ...grid(16, 2560, 4, 512, ROW)], hoarding: grid(8, 1408, 4, 512, 256), wallAd: grid(8, 1920, 4, 512, 160),
   poster: grid(16, 2240, 16, 128, 160), flex: grid(8, 2400, 8, 256, 160),
 };
 // The barricade sheet and the drain covers take the place of two flex sheets that never hang on a house.
@@ -217,8 +237,10 @@ function paintAll(C) {
   FLEX.forEach(([a, b, c, g0, g1, fg], i) => {
     const x = i * 256, y = 2400, g = C.createLinearGradient(x, y, x + 256, y + 160);
     if (i === 6) {   // barricade sheet
-      C.fillStyle = '#e8eaec'; C.fillRect(x, y, 256, 160); C.fillStyle = '#14539c'; C.fillRect(x, y, 256, 34); C.fillRect(x, y + 112, 256, 48);
-      text(C, a, x + 128, y + 72, 36, 236, HI, '#b3161b'); text(C, b, x + 128, y + 100, 17, 220, EN, '#14539c'); text(C, c, x + 128, y + 136, 24, 220, HI, '#fff');
+      // the metro works' sheets are plain turquoise with a dark green band and a yellow and black foot (pictures of 2021 to 2026)
+      C.fillStyle = '#2f9c9b'; C.fillRect(x, y, 256, 160); C.fillStyle = '#0f4a3a'; C.fillRect(x, y, 256, 30);
+      text(C, a, x + 128, y + 70, 36, 236, HI, '#b3161b'); text(C, b, x + 128, y + 98, 17, 220, EN, '#0f3a2e'); text(C, c, x + 128, y + 124, 22, 220, HI, '#f4f5f1');
+      C.fillStyle = '#e9b81f'; C.fillRect(x, y + 142, 256, 18); C.fillStyle = '#1b1b1a'; for (let k = 0; k < 256; k += 32) { C.beginPath(); C.moveTo(x + k, y + 160); C.lineTo(x + k + 16, y + 160); C.lineTo(x + k + 32, y + 142); C.lineTo(x + k + 16, y + 142); C.fill(); }
       for (let k = 0; k < 256; k += 16) { C.fillStyle = 'rgba(0,0,0,.1)'; C.fillRect(x + k, y, 3, 160); }
       age(C, x, y, 256, 160, 1.6); return;
     }
@@ -238,6 +260,7 @@ function paintAll(C) {
     text(C, a, x + 128, y + 44, 46, 240, HI, fg); text(C, b, x + 128, y + 88, 25, 236, HI, fg); text(C, c, x + 128, y + 134, 21, 236, HI, fg);
     age(C, x, y, 256, 160, .8);
   });
+  for (let i = 0; i < 16; i++) paintBoard(C, 64 + i, (i % 4) * 512, 2560 + Math.floor(i / 4) * ROW, 512, ROW, .5 + (i * 7 % 5) * .28);
 }
 
 // One material for every near tile. White vertices are backlit after dark; a tint below white is paint or paper.

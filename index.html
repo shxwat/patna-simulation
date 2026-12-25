@@ -102,7 +102,7 @@
 })();
 </script>
 <script nomodule>document.addEventListener('DOMContentLoaded', function () { window.__gpFatal && window.__gpFatal(null, 'old'); });</script>
-<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","./src/ui/menu.js":"./src/ui/menu.js?v=glass-1","./src/ui/career.js":"./src/ui/career.js?v=glass-1","./src/ui/loading.js":"./src/ui/loading.js?v=glass-1"}}</script>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","./src/ui/menu.js":"./src/ui/menu.js?v=glass-2","./src/ui/career.js":"./src/ui/career.js?v=glass-2","./src/ui/loading.js":"./src/ui/loading.js?v=glass-2"}}</script>
 <style>
 @font-face{font-family:Teko;src:url("./assets/fonts/teko.woff2") format("woff2");font-weight:300 700;font-display:swap}
 @font-face{font-family:Hind;src:url("./assets/fonts/hind-medium.woff2") format("woff2");font-weight:400 500;font-display:swap}
@@ -162,6 +162,7 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-actio
 #pause .head span{font:500 20px var(--disp);letter-spacing:.06em;color:var(--mute)}
 #pause .head b{font-weight:300}
 #pause .cols{display:grid;grid-template-columns:220px 1fr;gap:34px}
+#pause .legal{color:var(--mute);font:500 13px/1.4 var(--body);padding:8px 4px;text-underline-offset:3px}
 #pause nav{display:flex;flex-direction:column;gap:8px;align-self:start}
 #pause button{font:600 15px/1.2 var(--body);padding:14px 16px 12px;text-align:left;background:rgba(255,255,255,.08);color:var(--ink);border:1px solid rgba(255,255,255,.12);border-radius:12px;cursor:pointer;transition:background-color .15s}
 #pause button:hover{background:rgba(255,255,255,.2)}
@@ -183,7 +184,8 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-actio
 #pause .row input:focus-visible{outline:2px solid #fff;outline-offset:3px}
 #pause .row:has(input:disabled){opacity:.45}
 #pause .keys{margin-top:4px;grid-template-columns:1fr 1fr}
-@media (max-width:640px){#pause .cols{grid-template-columns:1fr;gap:18px}#pause nav{flex-direction:row;flex-wrap:wrap}#pause nav button{flex:1 1 40%}#pause .sheet{padding:18px}}
+#pause .keys b+b{margin-left:7px}
+@media (max-width:640px) and (pointer:fine),(max-width:640px) and (orientation:landscape){#pause .cols{grid-template-columns:1fr;gap:18px}#pause nav{flex-direction:row;flex-wrap:wrap}#pause nav button{flex:1 1 40%}#pause .sheet{padding:18px}}
 
 #touch{position:fixed;inset:0;z-index:8;pointer-events:none;touch-action:none;font:700 12px var(--body)}
 #touch>*{pointer-events:auto;touch-action:none}
@@ -199,7 +201,7 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-actio
 #touch :is(.pedals button,[data-tap="KeyF"]){padding-top:3px!important}
 #touch .big{width:clamp(54px,calc(var(--game-width) * 0.17),80px);aspect-ratio:1;font-size:12px}
 #touch .mid{width:clamp(48px,calc(var(--game-width) * 0.14),65px);aspect-ratio:1;font-size:12px}
-#touch .small{width:48px;height:48px;font-size:10px;margin-bottom:66px;margin-right:-44px}
+#touch .small{width:48px;height:48px;font-size:11px;margin-bottom:66px;margin-right:-44px}
 #touch .signals{position:absolute;right:calc(12px + var(--safe-right));bottom:calc(150px + var(--safe-bottom));display:flex;gap:5px}
 #touch [hidden]{display:none!important}
 #touch .wheel{position:absolute;bottom:calc(12px + var(--safe-bottom));left:calc(16px + var(--safe-left));width:clamp(106px,min(calc(var(--game-height)*.37),calc(var(--game-width)*.26)),180px);aspect-ratio:1;border:none;background:none;display:grid;place-items:center;opacity:.88}
@@ -211,7 +213,7 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-actio
 #touch.driving .small{margin:0;width:54px;height:54px;font-size:11px}
 #touch.driving .mid{width:clamp(62px,calc(var(--game-height)*.21),88px);font-size:12px}
 #touch.driving .signals{bottom:calc(109px + var(--safe-bottom))}
-#touch .signals button{width:42px;height:42px;font-size:17px}
+#touch .signals button{width:44px;height:44px;font-size:17px}
 #touch .taps{position:absolute;right:calc(12px + var(--safe-right));top:calc(43px + var(--safe-top));display:flex;gap:4px}
 #touch .taps button{height:44px;padding:0 clamp(6px,calc(var(--game-width) * 0.024),12px);border-radius:22px;font-size:12px}
 #touch .taps button:not([data-tap="KeyF"]){width:44px;padding:0}
@@ -239,6 +241,10 @@ body.touch .envPanel{width:min(372px,calc(var(--game-width) - 20px - var(--safe-
 .envKey{color:var(--mute)}.envVal{color:#fff;font-variant-numeric:tabular-nums}
 .envSrc{font:600 11px var(--body);color:var(--mute)}
 .envSrc[data-s="measured"]{color:#7ee787}.envSrc[data-s="forecast"]{color:#a5d6ff}.envSrc[data-s="simulated"]{color:#ffa198}.envSrc[data-s="custom"]{color:#d2a8ff}
+/* the controls of the mode that is on come first, the readings after them */
+.envPanel:not(.hidden){display:flex;flex-direction:column}.envPanel>*{flex:none}
+.envRows,.envNote,.envBox.dim{order:2}.envBox.dim{order:3}.envBox:not(.dim){margin:0 0 10px;padding:0 0 10px;border-top:0;border-bottom:1px solid rgba(255,255,255,.14)}
+.envPanel:has([data-mode=custom].on) :is(.envSrc,.envNote){display:none}
 .envNote{margin:6px 0 4px;font-size:11.5px;color:var(--mute)}
 .envBox{margin-top:10px;padding-top:8px;border-top:1px solid rgba(255,255,255,.14)}.envBox.dim{opacity:.55}
 .envSub{font:500 18px/1 var(--disp);color:#fff;margin-bottom:6px}
@@ -250,7 +256,8 @@ body.touch .envPanel{width:min(372px,calc(var(--game-width) - 20px - var(--safe-
 #wanted[data-alert="off"] #checkWarning{margin-top:0}
 #wantedProgress[hidden]{display:none}
 #wanted[data-state="Busted"]{position:fixed;inset:6% 0 auto;pointer-events:none;text-align:center;background:linear-gradient(90deg,transparent,#120b0bc9 38% 62%,transparent);border:0;padding:6px}
-#wanted[data-state="Busted"] #wantedState{font:700 clamp(40px,10vh,110px)/.9 var(--disp);letter-spacing:.02em;color:#ff6858;text-shadow:0 3px 10px #160404}
+#wanted[data-state="Busted"] #wantedState{font:700 clamp(40px,calc(var(--game-height) * .1),110px)/.9 var(--disp);letter-spacing:.02em;color:#ff6858;text-shadow:0 3px 10px #160404}
+#wanted[data-state="Busted"] #wantedStars{justify-content:center;margin-top:4px}
 #wanted[data-state="Busted"] #wantedState:before{content:'BIHAR POLICE';display:block;color:#ffedde;font:700 12px/2 var(--body);letter-spacing:.28em}
 @media (prefers-reduced-motion:no-preference){
   #wanted[data-state="Busted"]{animation:arrestReveal .45s .18s backwards}
@@ -268,14 +275,23 @@ body:has(#wanted[data-state="Busted"]) :is(#storyBadge,#mapWrap,#zoneBox,#speedo
 #loading .slow{margin-top:14px;font:500 12.5px/1.5 var(--body);letter-spacing:normal;text-transform:none;color:#8a96a6}
 #loading .slow button{margin:0 0 0 8px;padding:4px 10px;font:700 11px var(--body)}
 #rotate{display:none}
-@media (max-height:560px){
+@media (max-height:560px),(pointer:coarse) and (max-width:600px) and (orientation:portrait){
   #pause .sheet{padding:16px 20px}
   #pause .head{margin-bottom:10px}
   #pause h2{font-size:28px}
   #pause button{padding:9px 12px}
   #pause .row{padding:5px 0}
 }
-@media (max-height:560px) and (min-width:641px){#pause .cols{grid-template-columns:170px 1fr;gap:20px}}
+@media (max-height:560px) and (min-width:641px),(pointer:coarse) and (max-width:600px) and (orientation:portrait){#pause .cols{grid-template-columns:170px 1fr;gap:20px}}
+/* fingers need 44 px; a whole settings row is its own switch */
+body.touch #pause button{min-height:44px}
+body.touch #pause .row{min-height:44px;padding-block:2px}
+body.touch #pause .row input[type=range]{height:44px;margin:0}
+body.touch #pause .keys div{display:flex;align-items:baseline}
+body.touch #pause .keys b{flex:none}
+body.touch .envX{width:44px;height:44px;margin:-9px -10px -9px 0}
+body.touch :is(.envModes,.envLapse) button{min-height:44px}
+body.touch .envSlider input{height:40px;margin:0}
 @media (pointer:coarse){#start .keys{display:none}}
 
 #cinematic{position:fixed;inset:0;z-index:21;isolation:isolate;color:#fff;overflow:hidden}
@@ -314,13 +330,16 @@ body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:spawnRevea
 #modes button:after{content:"";position:absolute;right:24px;top:50%;width:9px;height:9px;border:solid currentColor;border-width:2px 2px 0 0;transform:translateY(-50%) rotate(45deg);opacity:.75}
 #modes button:hover,#modes:not(:has(button:hover)) button:focus{background:rgba(255,255,255,.94);color:#0c151c;border-color:#fff}
 #modes button:focus-visible{outline:2px solid #fff;outline-offset:3px}
-@media(max-height:430px){#modes button{padding-block:9px 6px}}
-#watchFilm,#closeFilm{display:inline-flex;align-items:center;gap:10px;position:absolute;right:calc(var(--safe-right) + 4%);top:calc(var(--safe-top) + 4%);padding:13px 18px 11px;border:1px solid var(--rim);border-radius:12px;background:var(--glass);box-shadow:var(--lit);backdrop-filter:var(--frost);-webkit-backdrop-filter:var(--frost);color:#fff;cursor:pointer;font:600 15px/1.2 var(--body)}
+@media(max-height:430px){#modes button{padding-block:9px 6px;min-height:46px;align-content:center}}
+#watchFilm,#closeFilm{min-height:44px;display:inline-flex;align-items:center;gap:10px;position:absolute;right:calc(var(--safe-right) + 4%);top:calc(var(--safe-top) + 4%);padding:13px 18px 11px;border:1px solid var(--rim);border-radius:12px;background:var(--glass);box-shadow:var(--lit);backdrop-filter:var(--frost);-webkit-backdrop-filter:var(--frost);color:#fff;cursor:pointer;font:600 15px/1.2 var(--body)}
 #watchFilm small{font:500 13px var(--body);opacity:.8}
 #watchFilm svg{margin-top:-3px}
 #watchFilm:hover,#closeFilm:hover{background:rgba(255,255,255,.94);color:#0c151c}
 #watchFilm:focus-visible,#closeFilm:focus-visible{outline:2px solid #fff;outline-offset:3px}
 #start:has(#modes[hidden]) #watchFilm{display:none}
+#legal{position:absolute;left:calc(var(--safe-left) + 6%);right:calc(var(--safe-right) + 4%);bottom:calc(var(--safe-bottom) + 14px);max-width:760px;margin:0;font:500 13px/1.45 var(--body);color:rgba(255,255,255,.72);text-shadow:0 1px 6px #000a}
+#legal a{color:#fff;text-underline-offset:3px}
+#start:has(#modes[hidden]) #legal{display:none}
 #filmPlayer{position:fixed;inset:0;margin:0;width:100%;height:100%;max-width:none;max-height:none;border:0;padding:0;background:#000;color:white}
 #filmPlayer::backdrop{background:#000}
 #filmPlayer video{display:block;width:100%;height:100%;object-fit:contain}
@@ -402,6 +421,7 @@ body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:spawnRevea
     <div id="places" role="group" aria-labelledby="locationLabel" hidden></div>
 
   </div>
+  <p id="legal">A work of fiction. Not affiliated with or endorsed by any vehicle maker, police force, government body or business. <a href="./legal.html" target="_blank" rel="noopener">Legal notice and credits</a></p>
 </div>
 
 <div id="hud" class="hidden">
@@ -420,10 +440,10 @@ body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:spawnRevea
     <div><b>W</b>/<b>S</b> gas · brake</div><div><b>A</b>/<b>D</b> steer</div>
     <div><b>␣</b> handbrake / jump</div><div><b>F</b> exit · enter · hijack</div>
     <div><b>⇧</b> sprint · <b>Alt</b> jog · <b>Ctrl</b> crouch</div><div><b>C</b> camera · <b>V</b> first person</div>
-    <div><b>T</b> day · sunset · night</div><div><b>Y</b> weather</div><div><b>G</b> environment</div><div><b>P</b> ambient occlusion</div><div><b>O</b> source-data overlay</div><div><b>I</b> building source</div><div><b>R</b> recover vehicle</div><div><b>K</b> repair · first aid · restart</div>
+    <div><b>T</b> day · sunset · night</div><div><b>Y</b> weather</div><div><b>G</b> environment</div><div><b>R</b> recover vehicle</div><div><b>K</b> repair · first aid · restart</div>
     <div><b>H</b> horn</div><div><b>Q</b>/<b>E</b> indicate</div><div><b>X</b> hazards</div><div><b>N</b> sound</div><div><b>M</b> map</div>
     <div><b>E</b> / click punch</div><div><b>1–6</b> / <b>Z</b> gestures</div><div><b>Esc</b> cancel approach</div>
-    <div><b>Tab</b> controls</div><div><b>F3</b> inspect movement</div>
+    <div><b>Tab</b> controls</div>
   </div>
 </div>
 <noscript><div style="position:fixed;inset:0;z-index:70;display:grid;place-items:center;background:#05070b;color:#cfd6df;font:15px system-ui;padding:24px;text-align:center">Patna Simulation needs JavaScript and WebGL 2 to run.</div></noscript>

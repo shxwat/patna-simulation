@@ -143,8 +143,10 @@ export function createEnvCore(opts = {}) {
   let lastWall = 0, mode = 'live', displayMs = Date.now(), elapsed = 0, nextStrike = 4, strikeT = -1, strikePower = 0, warm = false;
   const sim = { wet: 0, puddle: 0 }; // simulated surface water (state)
 
+  let ahead = 0;   // ms the live clock runs ahead of the real one: time spent on fast travel
   const setMode = (m) => {
     if (m === mode) return;
+    ahead = 0;
     if (m === 'custom') seedCustom();
     if (m === 'timelapse') { lapse.simMs = lapse.startMs = displayMs; }
     mode = m; ENV.mode = m;
@@ -277,7 +279,7 @@ export function createEnvCore(opts = {}) {
     // 1. the instant
     let targetMs;
     if (cinema) targetMs = istToMs(2026, 10, 12, 0, 0) + cinema.hour * 3600000;
-    else if (mode === 'live') targetMs = Date.now();
+    else if (mode === 'live') targetMs = Date.now() + ahead;
     else if (mode === 'custom') targetMs = customTargetMs();
     else {
       if (!lapse.paused) lapse.simMs += Math.min(dtReal, .25) * lapse.rate * 1000; // rate = sim seconds per real second
@@ -432,6 +434,13 @@ export function createEnvCore(opts = {}) {
     setRate(r) { lapse.rate = Math.min(3600, Math.max(60, r)); },
     lapseFrom(ms) { displayMs = ms; mode = 'custom'; setMode('timelapse'); lapse.startMs = lapse.simMs = ms; },
     get displayMs() { return displayMs; },
+    // Time that passes in one go. The sun does not sweep there: nobody is looking.
+    advance(ms) {
+      if (mode === 'live') ahead += ms;
+      else if (mode === 'custom') custom.hour = (custom.hour + ms / 3600000) % 24;
+      else lapse.simMs += ms;
+      displayMs = mode === 'live' ? Date.now() + ahead : mode === 'custom' ? customTargetMs() : lapse.simMs;
+    },
     dispose() { live.dispose(); },
   };
 }

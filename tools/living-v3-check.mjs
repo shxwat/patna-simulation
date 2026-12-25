@@ -49,7 +49,7 @@ assert.equal(trips.stats.backgroundArrivals,1);
 const car={type:'sedan',dims:{L:4},speed:8,accel:-4,pitch:0};
 assert.ok(Math.abs(limitAcceleration(car,-11,1))<Math.abs(limitAcceleration(car,-11,0)));
 suspension(car,.5,1/60);
-assert.ok(car.roll<0 && car.pitch>0);
+assert.ok(car.roll<0 && car.dive>0);
 const events=new Incidents();
 for(const outcome of ['regional clearance','treated','secured']) {
  const e=events.publish('crash',{x:0,y:0,z:0},0,7,'impact');

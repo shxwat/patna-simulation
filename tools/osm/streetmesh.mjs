@@ -90,7 +90,7 @@ for (const w of ways) {
   // Match the two same-direction traffic ribbons. Maidan Marg widths
   // without lane tags are estimates. Leave single-lane links unpainted.
   w.splitLanes = unified && mapped?.[2] && !w.crossSection && w.cls<=2 &&
-    ((mapped[1]==='osm:lanes' && w.w===7.6) ||
+    ((mapped[1]==='osm:lanes' && w.w===7.6) || mapped[1]==='measured:aerial' ||
      (/Gandhi Maidan Marg/i.test(w.name) && w.w>=6.5));
 }
 function groundSpans(joins) {
@@ -138,6 +138,9 @@ const raw = [[], [], []];
 const byWidth = new Map();
 for (const w of ways) { const k = LAYER_OF[w.cls] + '|' + w.w; if (!byWidth.has(k)) byWidth.set(k, []); byWidth.get(k).push(toPath(w.pts)); }
 for (const [k, paths] of byWidth) { const [layer, width] = k.split('|').map(Number); raw[layer].push(...offset(paths, width / 2, EndType.etOpenRound)); }
+// Where the two carriageways of Ashok Rajpath meet the canal bridges at Digha Thana they leave a strip under a metre wide
+// between them. As footpath it was a loose island with a kerb end in the middle of the road: it is paved, the divider stands on it.
+if (unified) raw[0].push(...offset([[[3039.2, -5902], [3039.3, -5929], [3038.9, -5967], [3039.2, -5985.5]], [[3043.3, -6018], [3044.6, -6033], [3047.2, -6059]]].map(toPath), 1.6, EndType.etOpenButt));
 const grade = raw.map((paths) => union(paths));
 const whole = union([...grade[0], ...grade[1], ...grade[2]]);
 // footpaths: the main roads buffered by their footpath, less every carriageway and the at-grade junction links

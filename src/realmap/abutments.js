@@ -59,3 +59,110 @@ export function buildAbutments(cws, { noRiverSlope = true } = {}) {
   const mat = concreteLook();
   return { meshes: T.meshes({ conc: mat }, { shadow: { conc: true } }), walls };
 }
+
+// ---------------------------------------------------------------- ramps that meet at a sharp angle
+// links.js walls every ramp by itself. Where two leave one node at a sharp angle their walls end square on each other's
+// asphalt and the wedge between them stays open to the street below. meets: [{ x, z, r, gap, index, links }]
+const levels = (a, x, z, reach, y, own) => {
+  const out = [], q = {}, seen = new Map();
+  for (const seg of a.links.candidates(x, z) || []) {
+    if (seg.l === own || seg.l.foot || !a.links.sample(seg, x, z, q) || q.d > q.hw + reach) continue;
+    if (y !== undefined && Math.abs(q.y - y) > 1.3) continue;
+    const old = seen.get(seg.l); if (!old || q.d < old.d) seen.set(seg.l, { d: q.d, y: q.y, on: q.d <= q.hw + .35, deep: q.d <= q.hw - .05, l: seg.l });
+  }
+  out.push(...seen.values());
+  for (let ci = 0; ci < 2; ci++) {
+    const m = a.index.query(x, z, 24, ci, {}); if (!m || m.u < CW_IN - reach || m.u > PARAPET + reach) continue;
+    const e = m.c.elevation(m.i, m.along); if (y !== undefined && Math.abs(e - y) > 1.3) continue;
+    out.push({ d: 0, y: e, on: m.u >= CW_IN && m.u <= PARAPET, main: true });
+  }
+  return out;
+};
+// No wall, and no bank, on a side that faces another road at this level across less than `gap`, or the wedge itself.
+const inWedge = (a, x, z) => {
+  if (!a.wedge) return false;
+  let sign = 0;
+  for (let i = 0; i < a.wedge.length; i++) {
+    const [ax, az] = a.wedge[i], [bx, bz] = a.wedge[(i + 1) % a.wedge.length], s = Math.sign((bx - ax) * (z - az) - (bz - az) * (x - ax));
+    if (s && sign && s !== sign) return false;
+    sign ||= s;
+  }
+  return true;
+};
+export function openWalls(network, meets) {
+  const { surfaceAt, check } = network, q = {}, best = {};
+  network.surfaceAt = (x, z, y, own, margin = 0) => {
+    if (surfaceAt(x, z, y, own, margin)) return true;
+    const a = meets.find((m) => Math.hypot(x - m.x, z - m.z) < m.r); if (!a) return false;
+    best.d = 1e9;
+    for (const seg of a.links.candidates(x, z) || []) if (seg.l === own && a.links.sample(seg, x, z, q) && q.d < best.d) Object.assign(best, q);
+    if (best.d > 1e8 || best.d < .1) return false;
+    const ex = (x - best.px) / best.d, ez = (z - best.pz) / best.d;
+    if (inWedge(a, x + ex * .4, z + ez * .4)) return true;
+    for (let r = .6; r <= a.gap; r += 1.1) if (levels(a, x + ex * r, z + ez * r, 0, y, own).some((s) => s.on)) return true;
+    return false;
+  };
+  // links.js asks about the ground beside a road before it lays a bank there
+  network.check = (x, z, r, bottom, top, own, allow) => {
+    if (own && meets.some((a) => a.walled?.includes(own.id))) {
+      best.d = 1e9;
+      for (const seg of meets[0].links.candidates(x, z) || []) if (seg.l === own && meets[0].links.sample(seg, x, z, q) && q.d < best.d) best.d = q.d;
+      if (best.d > own.hw) return false;
+    }
+    return check(x, z, r, bottom, top, own, allow);
+  };
+}
+// One sheet of asphalt over the overlap and the wedge, without lines, and the kerbed island in it.
+export function junctionAprons(meets, tiles, tAt) {
+  const plain = new THREE.Color(.62, 6, .125), up = [0, 1, 0], white = new THREE.Color(0xc9c5ba), black = new THREE.Color(0x222222), grass = new THREE.Color(0x3f5a1c), wall = new THREE.Color(0xb3afa5);
+  for (const a of meets) {
+    const n = Math.ceil(a.r), at = new Map();
+    const corner = (i, j) => {
+      const k = i * 1000 + j; if (at.has(k)) return at.get(k);
+      const x = a.x + i, z = a.z + j, inside = inWedge(a, x, z), all = levels(a, x, z, inside ? 14 : a.gap), top = Math.max(...all.map((s) => s.y));
+      const list = all.filter((s) => top - s.y < 1.3), on = list.filter((s) => s.on);
+      const y = on.length ? Math.max(...on.map((s) => s.y)) : list.length > 1 ? list.reduce((v, s) => v + s.y / (s.d + .1), 0) / list.reduce((v, s) => v + 1 / (s.d + .1), 0) : null;
+      const c = { x, z, y, on: on.length, l: on[0]?.l, deep: !!on[0]?.main || !!on[0]?.deep }; at.set(k, c); return c;
+    };
+    for (let i = -n; i < n; i++) for (let j = -n; j < n; j++) {
+      if (Math.hypot(i + .5, j + .5) > a.r) continue;
+      const q = [corner(i, j), corner(i + 1, j), corner(i + 1, j + 1), corner(i, j + 1)];
+      if (q.some((c) => c.y === null) || !q.some((c) => c.on !== 1 || !c.deep || c.l !== q[0].l)) continue;
+      const y = q.map((c) => c.y); if (Math.max(...y) - Math.min(...y) > .5) continue;
+      tiles.get(q[0].x, q[0].z, 'apron').quad(...q.map((c) => [c.x, c.y + .03, c.z]), up, q.map((c) => [0, c.z]), plain);
+    }
+    if (!a.island) continue;
+    // Outside the bend the walls of two ways end a step apart: close the corner, wall and parapet.
+    // Each wall starts again 5 m from the node, so the closing piece runs from there to there, by way of the point where
+    // the two edges meet, or straight where they are nearly parallel and only the width changes.
+    const node = a.wedge[2], edges = [], away = 5.6;
+    for (const l of new Set((a.links.candidates(...node) || []).map((seg) => seg.l))) for (const e of [0, l.p.length - 1]) {
+      if (l.foot || Math.hypot(l.p[e][0] - node[0], l.p[e][1] - node[1]) > .5) continue;
+      const step = e ? -1 : 1; let k = e, left = away;
+      const length = () => Math.hypot(l.p[k + step][0] - l.p[k][0], l.p[k + step][1] - l.p[k][1]);
+      while (left > length() && l.p[k + 2 * step]) { left -= length(); k += step; }
+      const d = length(), t = Math.min(1, left / d), [x0, z0] = l.p[k], tx = (l.p[k + step][0] - x0) / d, tz = (l.p[k + step][1] - z0) / d;
+      for (const side of [-1, 1]) edges.push({ l, tx, tz, x: x0 + tx * t * d - tz * side * l.hw * 1.03, z: z0 + tz * t * d + tx * side * l.hw * 1.03, y: l.y[k] + (l.y[k + step] - l.y[k]) * t });
+    }
+    for (const b of edges.filter((e) => e.l.id === a.walled[0])) {
+      const c = edges.filter((e) => e.l !== b.l && !inWedge(a, e.x, e.z)).sort((p, q) => Math.hypot(p.x - b.x, p.z - b.z) - Math.hypot(q.x - b.x, q.z - b.z))[0];
+      if (!c) continue;
+      const cross = b.tx * c.tz - b.tz * c.tx, t = Math.abs(cross) > .25 ? ((c.x - b.x) * c.tz - (c.z - b.z) * c.tx) / cross : 1, line = [b];
+      if (t < 0 && t > -12) line.push({ x: b.x + b.tx * t, z: b.z + b.tz * t, y: (b.y + c.y) / 2 });
+      line.push(c);
+      for (let i = 1; i < line.length; i++) {
+        const f = line[i - 1], h = line[i], L = Math.hypot(h.x - f.x, h.z - f.z) || 1, nx = -(h.z - f.z) / L, nz = (h.x - f.x) / L, C = tiles.get(f.x, f.z, 'conc'), g = tAt((f.x + h.x) / 2, (f.z + h.z) / 2) - .4;
+        const P = (q, y, o) => [q.x + nx * o, y, q.z + nz * o];
+        for (const o of [-.14, .14]) C.quad(P(f, g, o), P(h, g, o), P(h, h.y + .87, o), P(f, f.y + .87, o), [nx * o, 0, nz * o], null, wall);
+        C.quad(P(f, f.y + .87, -.14), P(h, h.y + .87, -.14), P(h, h.y + .87, .14), P(f, f.y + .87, .14), up, null, wall);
+      }
+    }
+    const [x, z, r] = a.island, S = tiles.get(x, z, 'setu'), y = corner(Math.round(x - a.x), Math.round(z - a.z)).y;
+    for (let k = 0; k < 20; k++) {
+      const t0 = k / 20 * Math.PI * 2, t1 = (k + 1) / 20 * Math.PI * 2, p = (t, m, h) => [x + Math.cos(t) * m, y + h, z + Math.sin(t) * m], c = k % 2 ? white : black;
+      S.quad(p(t0, r, -.2), p(t1, r, -.2), p(t1, r, .19), p(t0, r, .19), [Math.cos(t0), 0, Math.sin(t0)], null, c);
+      S.quad(p(t0, r, .19), p(t1, r, .19), p(t1, r - .2, .19), p(t0, r - .2, .19), up, null, c);
+      S.quad([x, y + .24, z], p(t0, r - .2, .16), p(t1, r - .2, .16), p(t1, r - .2, .16), up, null, grass);
+    }
+  }
+}

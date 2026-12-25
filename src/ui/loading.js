@@ -4,7 +4,7 @@
 export function createLoadingBar() {
   const tip = document.getElementById('loadTip');
   const touch = matchMedia('(pointer: coarse)').matches;
-  if (touch && tip) tip.textContent = 'Drag on the right to look around. Tap Cam to change your view.';
+  if (touch && tip) tip.textContent = 'Drag on the right to look around. Tap the camera button to change your view.';
   if (!touch && tip)
     fetch(new URL('../../assets/ui/loading/slides.json', import.meta.url))
       .then((response) => (response.ok ? response.json() : null))

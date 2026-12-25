@@ -28,7 +28,7 @@ import { rng } from '../../core/geo.js';
 import { waveMaterial } from '../../env/city-life.js';
 import { loadCorridorData, loadOSM, Carriageway, RoadIndex, Land, WATER_Y, EMB, GROUND, CW_IN, CW_OUT, PARAPET, LANES, ring, linkStreetKey } from '../../realmap/data.js';
 import { Tiles, Streamer } from '../../realmap/batch.js';
-import { buildRoad, mainRoadOpenings, buildRoadPiers, buildLamps, buildParapets, buildMedianShrubs, roadStudPoints, buildIslandDressing } from '../../realmap/road.js';
+import { buildRoad, mainRoadOpenings, buildRoadPiers, buildLamps, buildParapets, buildMedianShrubs, roadStudPoints, buildIslandDressing, gangaPathPaint, viaductDivider } from '../../realmap/road.js';
 import { buildAtalMedian } from '../../realmap/atal-median.js';
 import * as RX from '../../realmap/road-look.js';   // [rx-road]
 import { buildRealBridges } from '../../realmap/bridges-real.js';   // real-roads
@@ -118,6 +118,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   const roadMat = RX.asphaltLook({ mode: 'gp', wet, low: quality.low });
   const concMat = RX.concreteLook();
   const medianMat = RX.medianLook();
+  gangaPathPaint([roadMat], concMat);   // black and white kerbs, white edge lines
   // [/rx-road]
   const slopeMat = soilMaterial({ grass: 1.6, damp: 0.3, key: 'roadSlope' });   // [rx-ground] embankment earth: PBR splat soil + dry grass
   const facade = TX.facadeTextures();
@@ -367,6 +368,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   const openings = mainRoadOpenings(cws, linkIndex);
   const linkMat = RX.asphaltLook({ mode: 'plain', wet, low: quality.low });
   const markedMat = RX.asphaltLook({ mode: 'deck', wet, low: quality.low });
+  gangaPathPaint([markedMat]);   // the ramps of this road
   const { tiles: roadTiles, lamps: plannedLamps } = buildRoad(cws, null, 500, { ...riverOpt, openings, parapets: false });
   const roadMaterials = { road: roadMat, conc: concMat, median: medianMat, slope: slopeMat, junction: linkMat };
   for (const mesh of roadTiles.meshes(roadMaterials, { shadow: { conc: true } })) { add(mesh); stream.add(mesh, 2600); }
@@ -377,7 +379,11 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   const L = buildLamps(lamps, headMat);
   L.meshes.forEach(add); W.lampPos.push(...L.lampPos);
   const golambars = buildIslandDressing(islands, headMat, rng(7351));   // flowering kerb ring and high masts
-  for (const m of golambars.meshes) { add(m); stream.add(m, 1800); }
+  // by their own middle: an instanced mesh's geometry sits at the world origin
+  for (const m of golambars.meshes) {
+    const own = m.isInstancedMesh ? m : m.geometry; if (!own.boundingSphere) own.computeBoundingSphere();
+    add(m); stream.items.push({ mesh: m, range: 1800, c: own.boundingSphere.center, r: own.boundingSphere.radius });
+  }
   W.lampPos.push(...golambars.lampPos);
   { // warm light pools on the carriageways under each lamp head (additive decals, night only)
     const g = new THREE.PlaneGeometry(14, 40); g.rotateX(-Math.PI / 2);
@@ -398,11 +404,18 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     waveMaterial(m);
   }
   stats.lamps = lamps.length;
+  let medianPalms = [];
 
   const mainPiers = buildRoadPiers(cws, network, (x, z) => terrain.at(x, z));
   for (const m of mainPiers.meshes({ conc: concMat }, { shadow: { conc: true } })) { add(m); stream.add(m, 2600); }
   { // the Ganga Path's parapets, open where ramps, links and decks join at grade; median planting
-    const pt = buildParapets(cws, openings, riverOpt.gap, 500);
+    // Concrete blocks also below JP Setu, and under the boards that bridges-real.js stands on the parapet.
+    const ring = index.query(3497, -4329, 80, 1, {}), ringS = ring ? wb.s[ring.i] - 130 : -1e9;
+    const blocks = (c, i) => {
+      const fromEast = (c.len - c.s[i] - 1800) % 3600;
+      return Math.hypot(c.x[i] - 3588, c.z[i] + 4452) < 75 || Math.abs(c.s[i] - ringS) < 10 || Math.abs(fromEast) < 10 || fromEast > 3590;
+    };
+    const pt = buildParapets(cws, openings, riverOpt.gap, { blocks });
     for (const m of pt.meshes({ conc: concMat }, { shadow: { conc: true } })) { add(m); stream.add(m, 2600); }
     { // [rx-road] junction mouths (oil and rubber on the asphalt) and road studs in ~600 m chunks, streamed
       const J = roadMat.userData.junctions; let n = 0;
@@ -421,7 +434,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
       for (const pts of chunks.values()) for (const m of RX.buildStuds(pts, onNight)) { add(m); stream.items.push({ mesh: m, range: 320, c: m.boundingSphere.center, r: m.boundingSphere.radius }); nStud += m.count / 2; }
       stats.studs = nStud;
     }
-    const sh = buildMedianShrubs(cws, R, quality, openings); stats.shrubs = sh.count;
+    const sh = buildMedianShrubs(cws, R, quality, openings); stats.shrubs = sh.count; W.medianRail = sh.rail; medianPalms = sh.palms;
     for (const m of sh.meshes) { const b = m.isInstancedMesh ? m.boundingSphere : m.geometry.boundingSphere; add(m); stream.items.push({ mesh: m, range: quality.low ? 600 : 1100, c: b.center, r: b.radius }); }   // median planting, streamed
   }
   stats.decks = RB.decks.length;
@@ -480,6 +493,10 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     const gap = r.c.gap[r.i], lo = gap > MEDIAN_MAX ? CW_IN - 0.5 : -gap - 0.3;
     return r.u >= lo && r.u <= CW_OUT;
   };
+  const onAsphalt = (x, z) => {
+    const r = index.query(x, z, 30, -1, q);
+    return !!r && !pastEnd(r) && r.u >= CW_IN && r.u <= CW_OUT;
+  };
   // Sidewalk tests already sampled this exact point. Reuse only within the
   // query, since district surfaces can change on the next streaming tick.
   const heightAt = (x, z, y, foot, ground = W.groundAt(x, z)) => {
@@ -494,13 +511,16 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     // more per step than the tie-break below allows, and was left on the ground under the ramp
     if (link && link.d < link.hw && link.y > base && Math.abs(y - link.y) < 0.6) return link.y;
     if (link && link.d < link.hw + 0.4 && Math.abs(y - link.y) <= Math.abs(y - base) + 0.08) {
+      // On the asphalt of the carriageway stay on it. The hidden end of a ramp a few centimetres below drew a car
+      // down with it until it was 30 cm deep, and the car then jumped back up.
+      if (link.y < base && y > base - .05 && base - link.y < .35 && onAsphalt(x, z)) return base;
       // where a slip road's ribbon still lies under the carriageway it merges into, the carriageway is the
       // surface that is seen: riding the buried ribbon sank the car up to 1.2 m into the Ganga Path
       if (link.y < base - 0.3 && base - link.y < 2.2 && onMain(x, z)) return base;
       return link.y;
     }
     // a slip lane or toll lane drawn across the raised median kerb: the asphalt is what is seen, not the kerb
-    if (link && link.d < link.hw - 0.3 && base - link.y > 0.05 && base - link.y < 0.3) return link.y;
+    if (link && link.d < link.hw - 0.3 && base - link.y > 0.05 && base - link.y < 0.3 && !(y > base - .05 && onAsphalt(x, z))) return link.y;
     return base;
   };
   W.heightAt = (x, z, y, ground) => heightAt(x, z, y, false, ground);
@@ -644,12 +664,16 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     if (!s) return null;
     const c = s.c, i = s.i, gap = c.gap[i];
     const hi = (foot ? PARAPET - 0.05 : CW_OUT - 0.15) - r;
-    const lo = gap > MEDIAN_MAX ? CW_IN - (foot ? 0.1 : -0.25) + r : foot ? -gap : (gap > -CW_IN + 0.25 ? CW_IN + 0.25 + r : -1e9);
+    // the concrete wall down the middle of the viaduct, open at its turnings
+    const { bare, face } = viaductDivider(c), { median } = openings.get(c), turning = median[i] || median[Math.max(0, i - 1)];
+    const wall = face[i] && !turning;
+    const lo = gap > MEDIAN_MAX ? CW_IN - (foot ? 0.1 : -0.25) + r : wall ? face[i] + (foot ? 0 : 0.15) + r : foot ? -gap
+      : (gap > -CW_IN + 0.25 && !bare[i] ? CW_IN + 0.25 + r : -1e9);
     let du = 0, kerb;
     if (s.u > hi) du = hi - s.u; else if (s.u < lo) {
       du = lo - s.u;
       // The median is a raised kerb, not a wall: a fast car trips on it and rides over.
-      if (!foot && gap <= MEDIAN_MAX) kerb = c.elevation(i, s.along) + 0.22;
+      if (!foot && !wall && gap <= MEDIAN_MAX) kerb = c.elevation(i, s.along) + 0.22;
     }
     if (du < 0 && foot && river.gateAt(x, z)) du = 0;   // [real-river] walk through a ghat's parapet gap
     let px = c.nx[i] * du, pz = c.nz[i] * du;
@@ -969,6 +993,17 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     trees.mount([...W.dwarTrees, ...bank.trees, ...W.medianTrees ?? []]);
     citySideBits.mountShrubs(bank.bushes);
   }
+  { // the Ganga Path's median palms, drawn like every other tree: near mesh, far card. None below a bridge.
+    const groups = new Map(), o = new THREE.Object3D();
+    for (const [x, y, z, size, yaw, tint] of medianPalms) {
+      if (W.overheadAt(x, z) != null || linkIndex.intersects(x, z, 2, y + .5, y + 7)) continue;
+      o.position.set(x, y, z); o.rotation.set(0, yaw, 0); o.scale.set(size * 1.12, size, size * 1.12); o.updateMatrix();
+      const k = Math.floor(x / 900) + ':' + Math.floor(z / 900); if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push([4, ...o.matrix.elements, tint * 1.04, tint * 1.1, tint * .84]);
+    }
+    for (const rows of groups.values()) trees?.mount(rows);
+    stats.medianPalms = [...groups.values()].reduce((n, rows) => n + rows.length, 0);
+  }
   for (const [mx, , mz] of golambars.masts) W.addOBB(mx, mz, 0.8, 0.8, 0);   // the high-mast plinth
 
   // ---------- zones: real ghats and neighbourhoods ----------
@@ -1177,7 +1212,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     RB.update(t, dt);
   };
   W.treeFocus = (x, z) => trees?.focus(x, z);   // [rx-ground] nearest trees as real trunk + leaf-cluster canopy
-  W.updateScenery = (camera, dt = 1 / 60) => { lastCam = camera; stream.update(camera.position); W.cityUpdate?.(camera); updateBarrierDetail(camera.position); gd.update(camera, gdT += dt); };   // [rx-ground] gd
+  W.updateScenery = (camera, dt = 1 / 60, actor) => { lastCam = camera; W.medianRail.press(index, actor); stream.update(camera.position); W.cityUpdate?.(camera); updateBarrierDetail(camera.position); gd.update(camera, gdT += dt); };   // [rx-ground] gd
   stream.update(new THREE.Vector3(eb.x[0], 0, eb.z[0]), true);
   await groundSet().ready;   // [rx-ground] ground PBR arrays decoded before the first frame
   stats.buildMs = Math.round(performance.now() - t0);
@@ -1196,11 +1231,17 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     const sim = W.update, walk = W.walkAt, bounds = W.bounds;
     const deck = W.deckAt;
     W.deckAt = (x,z,y) => district.deckAt(x,z,y) ?? deck(x,z,y);
-    W.bounds = (x,z,r,foot,prevX,y=0) => district.contact(x,z,r,foot,y) ?? bounds(x,z,r,foot,prevX,y);
+    W.bounds = (x,z,r,foot,prevX,y=0) => {
+      const push = district.contact(x,z,r,foot,y);
+      if (push) return push;
+      // up on a deck of the station its own parapets hold; the ring it runs into must not push back across the joint
+      const deck = district.deckAt(x,z,y);
+      return deck !== null && Math.abs(deck-y) < .7 && deck - terrain.at(x,z) > 1.2 ? null : bounds(x,z,r,foot,prevX,y);
+    };
     W.update = (time,dt=1/60,deferRiver=false) => { sim(time,dt,deferRiver); district.simulate(dt,time); };
     W.walkAt = (x,z,y,ground) => district.walkSurface(x,z,y) ?? walk(x,z,y,ground);
     const update = W.updateScenery;
-    W.updateScenery = (camera, dt, actor) => { update(camera, dt); district.update(camera, dt, actor); };
+    W.updateScenery = (camera, dt, actor) => { update(camera, dt, actor); district.update(camera, dt, actor); };
   }
   return W;
 }

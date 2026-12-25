@@ -19,6 +19,10 @@ try {
       d.prepare();
       if (scenario === 'post' || scenario === 'bike') {
         const jeep = __game.world.parked.find((v) => v.checkpointJeep);
+        // The posts' jeeps stand on the promenade, where no vehicle gets to. Put this one on the road for the crash.
+        const spot = path.sample(path.wrap(s + 40), {});
+        Object.assign(jeep, { x: spot.x, y: spot.y, z: spot.z, yaw: spot.yaw + Math.PI });
+        jeep.model.showTraffic(jeep, 0);
         const yaw = jeep.yaw + Math.PI,
           dx = Math.sin(yaw),
           dz = Math.cos(yaw);

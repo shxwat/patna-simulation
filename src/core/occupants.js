@@ -180,7 +180,7 @@ export const bikeRider = (variant) => BIKE_RIDERS[variant] || { who: 1, helmet: 
 let helmetGeo, helmetTrim;
 function buildHelmet() {
   // Extend the shell behind the ears, opening the front above the brow.
-  const shell = new THREE.SphereGeometry(1, 32, 16);
+  const shell = new THREE.SphereGeometry(1, 32, 16, 0, Math.PI * 2, 0, 3);
   const points = shell.attributes.position,
     rim = [];
   for (let i = 0; i < points.count; i++) {

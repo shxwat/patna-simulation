@@ -18,6 +18,7 @@ import { ensureSceneryRows } from '../../realmap/promenade.js';
 import { pointIn, centroid } from '../../realmap/houses.js';
 import { forecourtAt, FC_AXIS, FC_FRONT, AUTO_BAY_U, templeAutoBays } from './forecourt.js';
 import { person } from '../../people/person.js';
+import { circleOBB, vehicleBox } from '../../core/collision.js';
 
 const MEN = [0, 1, 3, 5, 6], WOMEN = [2, 4];
 
@@ -108,10 +109,12 @@ export function stationProps(scene, W, R = rng(9119), { drawParked = true } = {}
     const taxiNames = ['Swift', 'Ertiga', 'Alto', 'Innova'].filter((n) => A.veh[n]);
     const suvNames = ['Scorpio', 'Bolero', 'Innova', 'ScorpioS11'].filter((n) => A.veh[n]);
     const bikeNames = ['Motorbike_02'].filter((n) => A.veh[n]);
+    // between the slabs (3 cm) and the street tiles that reach in under some bays (5 cm); a row is drawn 2 cm higher still
+    const PAVED = .018;
     const addParked = (variant, x, z, yaw, col) => {
       const vd = A.veh[variant]; if (!vd) return;
       const type = Object.keys(VARIANTS).find((k) => VARIANTS[k].includes(variant)) || 'hatch';
-      parked.push({ variant, type, parked: true, x, y: 0, z, yaw, speed: 0, dims: { W: vd.W, H: vd.H, L: vd.L }, col, rl: true });
+      parked.push({ variant, type, parked: true, x, y: PAVED, z, yaw, speed: 0, dims: { W: vd.W, H: vd.H, L: vd.L }, col, rl: true });
     };
     const push = (variant, s, u, yaw, col) => addParked(variant, ...forecourtAt(s, u), yaw, col);
     // prepaid auto stand: dense green-and-yellow autos & e-rickshaws nose-in
@@ -119,7 +122,7 @@ export function stationProps(scene, W, R = rng(9119), { drawParked = true } = {}
     // two-wheeler parking strip west of the auto stand
     for (let s = -71; s < -63; s += 1.45) if (bikeNames.length && R() < 0.85) push(bikeNames[0], s + rr(-0.08, 0.08), AUTO_BAY_U, stationYaw + Math.PI + rr(-0.08, 0.08), [0xb4241e, 0x1b2434, 0xd8dce0, 0x202226][(R() * 4) | 0]);
     // taxis & white SUVs: white/silver fleet with occasional dark SUV
-    for (let s = 20.5; s < 74; s += 2.9) if (taxiNames.length && R() < 0.82) {
+    for (let s = 20.5; s < 74; s += 2.9) if (Math.abs(s - 66.9) > 1 /* a house step */ && taxiNames.length && R() < 0.82) {
       const useSuv = suvNames.length && R() < 0.42;
       const v = useSuv ? suvNames[(R() * suvNames.length) | 0] : taxiNames[(R() * taxiNames.length) | 0];
       push(v, s, 22.2, stationYaw + Math.PI + rr(-0.04, 0.04), R() < 0.84 ? 0xf5f5f2 : 0x24262a);
@@ -129,13 +132,13 @@ export function stationProps(scene, W, R = rng(9119), { drawParked = true } = {}
       push(suvNames[(R() * suvNames.length) | 0], s, 35, stationYaw + Math.PI + rr(-0.03, 0.03), R() < 0.88 ? 0xf6f6f3 : 0x1c1e22);
     }
     // drop-off lane: autos and taxis queued by the kerb
-    for (let s = -74; s < 74; s += rr(6.5, 13)) if (R() < 0.55 && autoNames.length && Math.abs(s - 20) > 8 && Math.abs(s + 35.5) > 8) push(autoNames[0], s, 6.4, Math.atan2(AXIS[0], AXIS[1]) + rr(-0.05, 0.05));
+    for (let s = -74; s < 74; s += rr(6.5, 13)) if (R() < 0.55 && autoNames.length && Math.abs(s - 20) > 8 && Math.abs(s + 35.5) > 13) push(autoNames[0], s, 6.4, Math.atan2(AXIS[0], AXIS[1]) + rr(-0.05, 0.05));
     // Mahavir Mandir roadside autos & bikes
     const templeAuto = parked.find(v => autoNames.includes(v.variant))?.variant;
     if (templeAuto) templeAutoBays.forEach(([x, z], i) => {
       addParked(templeAuto, x, z, Math.PI / 2 + (i % 2 ? -.06 : .05));
     });
-    if (bikeNames.length) for (const [x, z] of [[90, -21], [92, -21], [94, -21], [134, -20], [136, -20]]) {
+    if (bikeNames.length) for (const [x, z] of [[90.4, -21], [92.5, -21], [94.6, -21], [134, -20], [136, -20]]) {
       addParked(bikeNames[0], x, z, Math.PI / 2 + rr(-0.08, 0.08), 0x1d2430);
     }
     // Waiting cabs and autos load along the divider, leaving the two
@@ -156,7 +159,7 @@ export function stationProps(scene, W, R = rng(9119), { drawParked = true } = {}
   const stalls = [];
   for (const [s, u] of [[-57, 43], [-45, 43], [-40, 43], [-16, 43], [13, 45], [17, 45], [41, 45], [46, 45], [67, 45], [71, 45]]) {
     const [x, z] = forecourtAt(s + rr(-.24, .24), u);
-    stalls.push({ x, z, y: 0, th: Math.atan2(-FRONT[1], FRONT[0]), face: Math.atan2(-FRONT[0], -FRONT[1]), label: LABELS[stalls.length % LABELS.length] });
+    stalls.push({ x, z, y: .025, th: Math.atan2(-FRONT[1], FRONT[0]), face: Math.atan2(-FRONT[0], -FRONT[1]), label: LABELS[stalls.length % LABELS.length] });
   }
   for (const st of stalls) W.addOBB(st.x, st.z, 0.82, 1.22, st.th);
   installThelas(scene, W, stalls.map((st) => ({ x: st.x, z: st.z, y: st.y, yaw: st.th })));
@@ -367,7 +370,7 @@ export function stationCrowdLayout(W, quality, ctx, stalls = [], R = rng(9119)) 
     const things = (layout.luggage ||= new Luggage(crowd.pool.scene, R));
     const put = (p, kind, ahead, side, yaw = p.look + rr(-0.5, 0.5)) => {
       const x = p.x + Math.sin(p.look) * ahead + Math.cos(p.look) * side, z = p.z + Math.cos(p.look) * ahead - Math.sin(p.look) * side;
-      return W.pedestrianRoadAt?.(x, z, p.y) ? null : things.add(kind, x, standAt(x, z, p.y), z, yaw, p);
+      return W.pedestrianRoadAt?.(x, z, p.y) || W.parked.some((v) => Math.abs(v.x - x) < 4 && Math.abs(v.z - z) < 4 && circleOBB(x, z, .3, vehicleBox(v))) ? null : things.add(kind, x, standAt(x, z, p.y), z, yaw, p);
     };
     const some = () => { const k = R(); return k < 0.42 ? 'trolley' : k < 0.76 ? 'airbag' : 'sack'; };
     const wheel = (p) => { p.look ??= p.yaw; p.case = put(p, 'trolley', -0.6, 0.24, p.yaw); if (p.case) p.case.wheeled = true; };

@@ -49,6 +49,7 @@ function leatherTex(base, line, channels) {
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(4, 4);
   return t;
 }
+const SPEEDO = 240;   // km/h at the end of the dial: the fastest cars reach it on Marine Drive
 function clusterTex() {
   return canvas(512, 192, (g, w, h) => {
     g.fillStyle = '#050607'; g.fillRect(0, 0, w, h);
@@ -65,7 +66,7 @@ function clusterTex() {
       g.fillStyle = '#8b98a2'; g.font = '500 10px Helvetica, Arial'; g.fillText(label, cx, 140);
     };
     dial(100, 'x1000r/min', 6, 1);
-    dial(412, 'km/h', 200, 20);
+    dial(412, 'km/h', SPEEDO, 20);
     // multi-information display in the middle
     g.fillStyle = '#0d1418'; g.fillRect(196, 34, 120, 124);
     g.strokeStyle = '#26323a'; g.lineWidth = 2; g.strokeRect(196, 34, 120, 124);
@@ -73,8 +74,8 @@ function clusterTex() {
     g.fillStyle = '#9fb2bf'; g.fillText('km/h', 256, 143);
   });
 }
-// needles and paint only: fuel and temperature on the left, a 140 km/h speedometer on the right
-const CLASSIC = /^(M800|Omni|Eeco|Nano|Ambassador|AmbyTaxi)$/, CLASSIC_TOP = 140;
+// needles and paint only: fuel and temperature on the left, a 180 km/h speedometer on the right
+const CLASSIC = /^(M800|Omni|Eeco|Nano|Ambassador|AmbyTaxi)$/, CLASSIC_TOP = 180;
 let classicFace = null;
 function classicCluster() {
   if (classicFace) return classicFace;
@@ -89,7 +90,7 @@ function classicCluster() {
         g.font = `600 ${size}px Helvetica, Arial`; if (text) g.fillText(text, cx + ca * 53, 96 + sa * 53);
       }
     };
-    dial(412, 15, (i) => i % 2 ? '' : String(i * 10), 17);
+    dial(412, 19, (i) => i % 2 ? '' : String(i * 10), 15);
     dial(100, 9, (i) => ({ 0: 'E', 4: '½', 8: 'F' })[i] || '', 20);
     g.font = '500 13px Helvetica, Arial'; g.fillText('km/h', 412, 146); g.fillText('FUEL', 100, 146);
     // tell-tales and the mechanical odometer between the dials
@@ -582,7 +583,7 @@ export class CarInterior {
       sc.position.set(0,style==='ev'||style==='suv'?1.176:1.078,.608);sc.rotation.x=.14;sc.name='int_screen';
       this.group.add(sc);
     }
-    this.top = style === 'classic' ? CLASSIC_TOP : 200;
+    this.top = style === 'classic' ? CLASSIC_TOP : SPEEDO;
     this.fuel = style === 'classic' ? .62 : null;
     this.setSpeed = style === 'classic' ? () => {} : digitalSpeed(cl);
     this.setSpeed(0);
@@ -792,7 +793,7 @@ class ScorpioInterior {
     this.rpm += (rpm - this.rpm) * .2;
     this.setSpeed(kmh);
     this.needles[0].rotation.z = -Math.PI * .75 + this.rpm / 6 * sweep;
-    this.needles[1].rotation.z = -Math.PI * .75 + Math.min(1, kmh / 200) * sweep;
+    this.needles[1].rotation.z = -Math.PI * .75 + Math.min(1, kmh / SPEEDO) * sweep;
     if (this.watched && now - this.drawn > 400) { this.drawn = now; this.picture(); }
     this.watched = false;
     const n = Math.round(THREE.MathUtils.clamp(+night || 0, 0, 1) * 20) / 20;
@@ -1069,7 +1070,7 @@ class TharInterior {
   update(speed, night) {
     const kmh = Math.abs(speed) * 3.6, sweep = Math.PI * 1.5;
     this.needles[0].rotation.z = -Math.PI * .75 + (kmh < 1 ? .8 : Math.min(4.2, .9 + (kmh % 34) / 34 * 1.9 + kmh / 140)) / 6 * sweep;
-    this.needles[1].rotation.z = -Math.PI * .75 + Math.min(1, kmh / 200) * sweep;
+    this.needles[1].rotation.z = -Math.PI * .75 + Math.min(1, kmh / SPEEDO) * sweep;
     const n = Math.round(THREE.MathUtils.clamp(+night || 0, 0, 1) * 20) / 20;
     if (n !== this.night) materials().cluster.emissiveIntensity = THREE.MathUtils.lerp(.55, .3, this.night = n);
   }

@@ -116,6 +116,10 @@ export function createCameraRig({
     const followY = inTransfer ? THREE.MathUtils.lerp(walker.y, interaction.pv.y, inside) : tgt.y;
     // follow height is low-passed so stairs / kerbs don't shake the view
     if (camS.py === undefined || !camS.init) camS.py = followY;
+    // Sitting down and getting out change the boom, the aim and what may stand in the way at once: ease into the new view.
+    const fresh = !camS.init;
+    if (camS.was !== mode || camS.held !== !!interaction) { camS.was = mode; camS.held = !!interaction; camS.turn = fresh ? 0 : 1; }
+    camS.turn = Math.max(0, (camS.turn || 0) - dt * 1.1);
     camS.py += (followY - camS.py) * Math.min(1, dt * (mode === 'car' ? 9 : 4.5));
     const px = inTransfer ? THREE.MathUtils.lerp(walker.x, interaction.pv.x, inside) : tgt.x;
     const pz = inTransfer ? THREE.MathUtils.lerp(walker.z, interaction.pv.z, inside) : tgt.z;
@@ -293,7 +297,7 @@ export function createCameraRig({
       }
       camS.followX = px;
       camS.followZ = pz;
-      camS.pos.lerp(v3, 1 - Math.exp(-dt * (mode === 'car' ? 14 : 10)));
+      camS.pos.lerp(v3, 1 - Math.exp(-dt * (mode === 'car' ? 14 : 10) * (1 - camS.turn * 0.8)));
       camera.position.copy(camS.pos);
       // keep the lens out of passing bodies; the push is eased so a car brushing past does not jolt the view
       let pushX = 0,
@@ -320,17 +324,16 @@ export function createCameraRig({
       camS.pushZ = (camS.pushZ || 0) + (pushZ - (camS.pushZ || 0)) * ease;
       camera.position.x += camS.pushX;
       camera.position.z += camS.pushZ;
-      const lead = mode === 'car' && !interaction && !arrestView ? 4 : 0.48 - falling * 0.86;
-      look.set(
-        px + fx * lead,
-        py +
-          (police.detained && mode === 'foot'
-            ? 0.89 - 0.41 * falling
-            : mode === 'car' && !interaction
-              ? 1.1 + car.dims.H * 0.3
-              : 1.4),
-        pz + fz * lead
-      );
+      const aim = mode === 'car' && !interaction && !arrestView ? 4 : 0.48 - falling * 0.86;
+      const lead = (camS.lead = fresh ? aim : THREE.MathUtils.damp(camS.lead ?? aim, aim, 5, dt));
+      const eyes =
+        police.detained && mode === 'foot'
+          ? 0.89 - 0.41 * falling
+          : mode === 'car' && !interaction
+            ? 1.1 + car.dims.H * 0.3
+            : 1.4;
+      camS.eyes = fresh ? eyes : THREE.MathUtils.damp(camS.eyes ?? eyes, eyes, 5, dt);
+      look.set(px + fx * lead, py + camS.eyes, pz + fz * lead);
       if (Q.get('interactCam') === '1' && !reducedMotion && interaction?.pv && camS.idle > 1.5) {
         const v = interaction.pv;
         cameraHit.set(v.x, v.y + 1.05, v.z);

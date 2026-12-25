@@ -6,7 +6,6 @@ import { fmtIST, istParts, istToMs } from './astro.js';
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const compass = (rad) => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(((rad / (Math.PI / 4)) % 8 + 8) % 8) % 8];
-const DEG = 180 / Math.PI;
 
 // the provenance badge text, shared by the HUD and the panel
 export function badge(core) {
@@ -57,7 +56,7 @@ export function createEnvPanel(core, hud) {
     cells[k] = { v, tag, s };
   }
   root.append(table);
-  root.append(el('div', 'envNote', 'measured = Open-Meteo reading · forecast = Open-Meteo hourly model · simulated = derived by the game from those inputs (or the Patna climate model when no data)'));
+  root.append(el('div', 'envNote', 'Weather from Open-Meteo. Values marked simulated are worked out by the game.'));
 
   // custom sliders
   const customBox = el('div', 'envBox');
@@ -120,8 +119,8 @@ export function createEnvPanel(core, hud) {
       provTag.className = 'envTag ' + b.cls; provTag.textContent = b.text; provText.textContent = b.detail;
       const s = ENV.sun, mo = ENV.moon, p = ENV.time.ist;
       set('time', `${ENV.time.label} · ${p.day}/${p.month}/${p.year}`); tag('time', ENV.mode === 'live' ? 'real clock' : ENV.mode);
-      set('sun', `${(s.altitude * DEG).toFixed(1)}° up, az ${(s.azimuth * DEG).toFixed(0)}° · rise ${s.sunrise ? fmtIST(s.sunrise) : '–'} · set ${s.sunset ? fmtIST(s.sunset) : '–'}`); tag('sun', 'astronomy');
-      set('moon', `${mo.name} ${pct(mo.illumination)} · ${(mo.altitude * DEG).toFixed(0)}° ${mo.altitude > 0 ? 'up' : 'below horizon'}`); tag('moon', 'astronomy');
+      set('sun', `Rise ${s.sunrise ? fmtIST(s.sunrise) : '–'} · Set ${s.sunset ? fmtIST(s.sunset) : '–'}`); tag('sun', 'astronomy');
+      set('moon', `${mo.name} ${pct(mo.illumination)}`); tag('moon', 'astronomy');
       set('cond', `${ENV.condition}${ENV.storm > .2 ? ' · lightning' : ''}`);
       set('temp', `${ENV.temp.toFixed(1)} °C`); set('hum', pct(ENV.humidity)); set('cloud', pct(ENV.cloud));
       set('rain', `${ENV.rainMm.toFixed(1)} mm/h (${pct(ENV.rain)})`);

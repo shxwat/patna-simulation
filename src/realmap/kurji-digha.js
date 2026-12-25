@@ -9,6 +9,9 @@ import { kurjiCampus } from './kurji-campus.js';
 import { kurjiSights } from './kurji-sights.js';
 import { dighaAtal } from './digha-atal.js';
 import { dighaHaat } from './digha-haat.js';
+import { dighaRoad } from './digha-road.js';
+import { kurjiChowk } from './kurji-chowk.js';
+import { setuGolambar } from './setu-golambar.js';
 
 export function kurjiDigha(scene, W, terrain, { low = false } = {}) {
   if (!W.underpass?.list.length) return {};   // the short map folds this road away
@@ -22,6 +25,9 @@ export function kurjiDigha(scene, W, terrain, { low = false } = {}) {
   part('sights', () => kurjiSights(scene, W, terrain, landmarkMaterials().solid));
   part('haat', () => dighaHaat(scene, W, terrain, { low }));
   part('atal', () => dighaAtal(scene, W, terrain, landmarkMaterials().solid, { low }));
+  part('road', () => dighaRoad(scene, W, terrain, landmarkMaterials().solid, { low }));   // flood wall and shops, Gate 88 to 96
+  part('chowk', () => kurjiChowk(scene, W, terrain, landmarkMaterials().solid, { low }));
+  part('golambar', () => setuGolambar(scene, W, terrain, landmarkMaterials().solid, { low }));
   // last: it also clears the ground the others have taken
   part('gates', () => kurjiGates(scene, W, terrain, landmarkMaterials().solid));
   return stats;

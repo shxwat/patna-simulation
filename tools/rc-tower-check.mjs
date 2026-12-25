@@ -98,23 +98,35 @@ try {
       hold(); at(rack.u, rack.v);
       if (!dive.wearing) { await window.press('KeyF'); tick(2); }
       check(dive.wearing, 'pack is there for jump ' + (run + 1));
-      await jump(); tick(25);
+      await jump(); tick(1);
+      check(Math.abs(+document.querySelector('#airChip b').textContent - (T.deck - T.ground)) < 6, 'the height shown is above the street: ' + document.querySelector('#airChip b').textContent);
+      tick(24);
       await window.press('Space'); tick(1);
       check(dive.phase === 'canopy', 'Space opens the canopy');
       await steps(75);
       check(dive.inflated === 1 && dive.velocity.y > -7 && dive.velocity.y < -3, 'canopy carries: ' + dive.velocity.y);
-      const yaw = w.yaw; tick(run === 3 ? 120 : 40, ['KeyD']);
+      const yaw = w.yaw; if (run === 3) tick(180, ['KeyA']); else tick(40, ['KeyD']);
       turned = Math.atan2(Math.sin(w.yaw - yaw), Math.cos(w.yaw - yaw));
       check(Math.abs(turned) > 0.35, 'steers: ' + turned);
       const speed = Math.hypot(dive.velocity.x, dive.velocity.z); check(speed > 5 && speed < 15, 'glides forward: ' + speed);
       while (dive.phase && dive.air.altitude > 3.6) tick(1);
-      for (let i = 0; i < 400 && dive.phase; i++) tick(1, ['KeyS']);
+      for (let i = 0; i < 900 && dive.phase; i++) tick(1, ['KeyS']);
+      check(!dive.wearing, 'the pack is off his back');
       check(!dive.phase && w.ground, 'lands'); if (g.hp >= 99) soft++; landings.push([g.hp, w.x, w.y, w.z].map((n) => +n.toFixed(1)).join(' '));
       if (run === 3) {   // down on the neighbour's roof: a way to the street is offered
         check(w.y > T.ground + 6, 'lands on a roof: ' + w.y);
         tick(40); check(/neeche/.test(T.prompt), 'stairs from the roof: ' + T.prompt);
         await window.press('KeyF'); await steps(90);
         check(Math.abs(w.y - W.terrainAt(w.x, w.z)) < 1.2, 'stairs lead to the street: ' + w.y);
+      }
+      if (run === 0) {   // S still held from the flare is no wish to walk backwards; a new key counts at once
+        const yaw = w.yaw, x = w.x, z = w.z; tick(20, ['KeyS']);
+        check((w.x - x) * Math.sin(yaw) + (w.z - z) * Math.cos(yaw) > 0.3, 'the glide runs out in steps: ' + Math.hypot(w.x - x, w.z - z));
+        tick(20); const px = w.x, pz = w.z; tick(40, ['KeyW']); check(Math.hypot(w.x - px, w.z - pz) > 0.5, 'walks at once: ' + Math.hypot(w.x - px, w.z - pz));
+        await steps(110);
+        const cloth = g.scene.getObjectByName('Parachute canopy'), p = cloth.geometry.attributes.position; cloth.updateWorldMatrix(true, false);
+        let high = 0; for (let i = 1; i < p.array.length; i += 3) high = Math.max(high, p.array[i] + cloth.matrixWorld.elements[13] - w.y);
+        check(high < 1.2, 'the canopy lies down: ' + high);
       }
       await steps(620);
       check(!dive.canopyVisible, 'the dropped canopy is gone');
@@ -127,10 +139,22 @@ try {
       await jump(); tick(10); window.__press('Space'); tick(1); await steps(40); T.abort(); at(rack.u, rack.v); await steps(600);
     };
     await cycle(); await cycle();
-    const nodes = count(), held = memory();
-    for (let i = 0; i < 4; i++) await cycle();
-    const end = memory();
-    check(Math.abs(count() - nodes) < 12 && end[0] - held[0] < 8 && end[1] - held[1] < 4 && end[2] - held[2] < 2, `nothing piles up: ${nodes} ${count()} ${held} ${end}`);
+    // the streets flown over before are still loading: begin to count when they have settled
+    for (let i = 0, before = -1; i < 8 && before !== count(); i++) { before = count(); await steps(240); await new Promise((r) => setTimeout(r, 400)); }
+    // A leak grows in every round; a street that arrives late does so once.
+    const growth = []; let still = false;
+    for (let round = 0; round < 3 && !still; round++) {
+      const nodes = count(), held = memory();
+      for (let i = 0; i < 4; i++) await cycle();
+      const end = memory(), more = [count() - nodes, ...end.map((n, i) => n - held[i])];
+      still = Math.abs(more[0]) < 12 && more[1] < 8 && more[2] < 4 && more[3] < 2; growth.push(more.join(' '));
+    }
+    check(still, 'nothing piles up: ' + growth.join(' | '));
+
+    // brakes held all the way down are slow, not dangerous
+    hold(); at(rack.u, rack.v); await window.press('KeyF'); tick(2); await jump(); tick(20); window.__press('Space'); tick(80);
+    while (dive.phase) tick(1, ['KeyS']);
+    check(g.hp >= 85, 'S held from the top forgives: ' + g.hp);
 
     // 7. no flare hurts a little; opening too late hurts a lot
     hold(); at(rack.u, rack.v); await window.press('KeyF'); tick(2); await jump(); tick(20); window.__press('Space'); tick(1);
@@ -152,6 +176,36 @@ try {
       for (let i = 0; i < 1500 && dive.phase; i++) { tick(1); if (w.y > T.ground + 4) deepest = Math.min(deepest, (w.x - ox) * nx + (w.z - oz) * nz); }
       check(!dive.phase && deepest > -0.1, 'the front wall holds a glider: ' + deepest); tick(420); hold(); }
 
+    // No pose follows another from one tick to the next: opening early and late, and jumping off instead of walking off.
+    const marks = ['LeftHand', 'RightHand', 'LeftFoot', 'RightFoot', 'Head'], spot = w.group.position.clone();
+    const limbs = () => { w.group.updateMatrixWorld(true); return marks.map((n) => { w.av.bones[n].getWorldPosition(spot); return [spot.x - w.x, spot.y - w.y, spot.z - w.z]; }); };
+    const step = (keys) => { const was = limbs(); tick(1, keys); return Math.max(...limbs().map((p, i) => Math.hypot(p[0] - was[i][0], p[1] - was[i][1], p[2] - was[i][2]))); };
+    const pack = async () => { hold(); at(rack.u, rack.v); if (!dive.wearing) { await window.press('KeyF'); tick(2); } };
+    for (const wait of [1, 15, 60]) {
+      await pack(); await jump(); tick(wait); window.__press('Space');
+      let far = 0; for (let i = 0; i < 40; i++) far = Math.max(far, step([]));
+      check(dive.phase === 'canopy' && far < 0.15, `the opening pulls him up smoothly: ${wait} ${far}`); T.abort();
+    }
+    { await pack(); const [x, z] = foot(-1.1, 0); put(x, z, T.deck + 1); g.camS.yaw = w.yaw = outward(); g.camS.uYaw = 0; tick(20);
+      window.__press('Space'); let far = 0; for (let i = 0; i < 60; i++) far = Math.max(far, step(['KeyW']));
+      check(dive.phase === 'fall' && far < 0.15, 'a jump runs over into the fall: ' + far); T.abort(); }
+
+    // First person: seen from outside he wears the pack, and stays in sight until the lens is back at his eyes.
+    { await pack(); g.camS.mode = 5; await jump(); tick(20); window.__press('Space'); tick(80);
+      let worn = null; g.scene.traverse((o) => { if (o.name === 'Parachute pack' && o.isGroup && o.parent?.isBone) worn = o; });
+      check(worn?.visible && w.group.visible, 'the pack is on his back in the first-person flight');
+      while (dive.phase) tick(1, dive.air.altitude < 4.5 ? ['KeyS'] : []);
+      let lost = 0; for (let i = 0; i < 70; i++) { tick(1); w.av.bones.Head.getWorldPosition(spot); if (!w.group.visible && spot.distanceTo(g.camera.position) > 1) lost++; }
+      check(!lost && !w.group.visible, 'he does not vanish before the lens has reached him: ' + lost); g.camS.mode = 0; tick(420); hold(); }
+
+    // A fatal fall onto a car: he lies on the roof, comes round there and only then jumps down.
+    { const car = [...g.parked, ...W.parked].find((v) => v.dims?.L > 3 && v.dims.H < 2.1), top = car.y + car.dims.H;
+      tick(260); hold(); dive.wear(false); Object.assign(w, { x: car.x, z: car.z, y: top + 38, vx: 0, vz: 0, vy: -20, ground: false });
+      for (let i = 0; i < 300 && g.hp > 0; i++) tick(1);
+      let low = 9; for (let i = 0; i < 170; i++) { tick(1); low = Math.min(low, w.y - top); if (i === 60) { w.group.updateMatrixWorld(true); w.av.bones.Head.getWorldPosition(spot); } }
+      check(g.hp === 0 && low > -0.05 && spot.y < top + 0.5, `knocked out he stays on the roof: ${g.hp} ${low} ${spot.y - top}`);
+      tick(200); check(g.hp > 0 && !dive.phase && w.ground && w.y < top - 0.8, 'then he gets down: ' + (w.y - top)); }
+
     // 8. taken out of the air by something else (arrest, story): back on a surface, able to walk
     at(rack.u, rack.v); if (!dive.wearing) { await window.press('KeyF'); tick(2); } await jump(); tick(20); window.__press('Space'); tick(40);
     T.abort(); tick(5);
@@ -171,7 +225,7 @@ try {
     { let best = 0; for (const yaw of [0, 1.57, 3.14, 4.71]) { const x = w.x, z = w.z; for (let i = 0; i < 60; i++) { g.camS.yaw = yaw; g.camS.uYaw = 0; tick(1, ['KeyW']); } best = Math.max(best, Math.hypot(w.x - x, w.z - z)); }
       check(best > 0.8, 'he is not stuck there: ' + best); }
 
-    return { passed: passed.length, turned, bump, soft };
+    return { passed: passed.length, turned, bump, soft, growth };
   });
   console.log(result);
   assert.deepEqual(errors, []);

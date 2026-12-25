@@ -4,6 +4,28 @@
 import { LANES } from './data.js';
 
 const STEP = 0.5;
+const CORNER = 3.5;   // m: tightest bend a lane asks for, about what a car makes on full lock
+
+// Map streets turn in one point. No car can: on such a lane it swung wide, over the kerb across the road. Put an arc
+// into each sharp corner, as long as the straights beside it have room for.
+function roundCorners(p) {
+  const out = [p[0]];
+  for (let i = 1; i < p.length - 1; i++) {
+    const a = p[i - 1], v = p[i], b = p[i + 1];
+    const la = Math.hypot(v[0] - a[0], v[1] - a[1]), lb = Math.hypot(b[0] - v[0], b[1] - v[1]);
+    const ax = (a[0] - v[0]) / la, az = (a[1] - v[1]) / la, bx = (b[0] - v[0]) / lb, bz = (b[1] - v[1]) / lb;
+    const turn = Math.abs(Math.atan2(ax * bz - az * bx, -ax * bx - az * bz));
+    if (turn < 0.3) { out.push(v); continue; }
+    const t = Math.min(CORNER * Math.tan(Math.min(turn, 2.6) / 2), la * 0.48, lb * 0.48), w = Math.cos(turn / 2), n = Math.ceil(turn / 0.25);
+    const yu = v[2] + (a[2] - v[2]) * t / la, yv = v[2] + (b[2] - v[2]) * t / lb;
+    for (let k = 0; k <= n; k++) {
+      const f = k / n, u = 1 - f, wa = u * u, wv = 2 * u * f * w, wb = f * f, sum = wa + wv + wb;
+      out.push([v[0] + (wa * ax + wb * bx) * t / sum, v[1] + (wa * az + wb * bz) * t / sum, yu + (yv - yu) * f]);
+    }
+  }
+  out.push(p.at(-1));
+  return out;
+}
 
 export function buildLanePaths(cws) {
   return cws.flatMap((c, direction) => LANES.map((offset, lane) => {
@@ -26,6 +48,7 @@ export class OpenLane {
       for (let i = 0; i < n; i++) { let sx = 0, sz = 0, sy = 0, c = 0; for (let k = -K; k <= K; k++) { const j = i + k; if (j < 0 || j >= n) continue; sx += p[j][0]; sz += p[j][1]; sy += p[j][2]; c++; } out[i] = [sx / c, sz / c, sy / c]; }
       out[0] = p[0]; out[n - 1] = p[n - 1]; p = out;
     }
+    if (p.length > 2) p = roundCorners(p);
     const cum = [0];
     for (let i = 1; i < p.length; i++) cum.push(cum[i - 1] + Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]));
     const n = this.n = Math.max(2, Math.floor(cum[cum.length - 1] / STEP));
@@ -123,6 +146,50 @@ export function fitLane(lane, heightAt, surfaceAt, stride = 8) {
     if (last && run[0] <= last[1] + 1) last[1] = Math.max(last[1], run[1]); else runs.push(run);
     return runs;
   }, []);
+}
+
+// A flyover that arrives after the lanes were laid stands on the street they were mapped along, and the traffic drove
+// through the foot of its ramp. From every point where the deck is in a car's way, follow its surface both ways to the
+// street below or to the end of the lane, and take the lane along. Where that cannot be done the lane ends short of it.
+// Returns the raised runs [from, to] (samples).
+export function raiseLane(lane, heightAt, surfaceAt) {
+  const { n, x, z, y, pitch } = lane, raised = [], run = new Float32Array(n);
+  let blocked = 0;
+  for (let k = 0; k < n; k += 4) {
+    let level = heightAt(x[k], z[k], y[k] + 1.5);
+    if (level - y[k] < .12 || level - y[k] > 2.6) { blocked = 0; continue; }
+    let ends = 0;
+    const end = [k, k], top = level;
+    for (const side of [0, 1]) {
+      level = top;
+      for (let i = k; ; i += side ? 1 : -1) {
+        if (i < 0 || i >= n) { ends++; break; }
+        const h = surfaceAt(x[i], z[i], level);
+        if (Math.abs(h - level) > (h - y[i] < .06 ? .3 : .8)) break;   // over the side. Two decks meeting may differ by less
+        run[i] = level = h; end[side] = i;
+        if (h - y[i] < .06) { ends++; break; }
+      }
+    }
+    if (ends < 2) {   // the deck turns away from this lane
+      if (top - y[k] < .2 || ++blocked < 4) continue;
+      const left = k - 20;
+      lane.n = left > 160 ? left : 2;
+      lane.len = (lane.n - 1) * STEP;
+      break;
+    }
+    blocked = 0;
+    for (let i = end[0]; i <= end[1]; i++) {
+      let sum = 0, count = 0;
+      for (let j = Math.max(end[0], i - 3); j <= Math.min(end[1], i + 3); j++) { sum += run[j]; count++; }
+      y[i] = sum / count;
+    }
+    raised.push(end);
+  }
+  for (const [a, b] of raised) for (let i = Math.max(0, a - 2); i <= Math.min(n - 1, b + 2); i++) {
+    const p = Math.max(0, i - 2), q = Math.min(n - 1, i + 2);
+    pitch[i] = -Math.atan2(y[q] - y[p], (q - p) * STEP);
+  }
+  return raised;
 }
 
 // The stretches of a lane outside the buried runs, long enough to carry traffic.

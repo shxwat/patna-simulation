@@ -8,7 +8,7 @@ const dims={W:2,H:2,L:4};
 const vehicle=(id,s,speed=5)=>({id,s,z:s,y:0,x:0,lane:0,active:true,yaw:0,speed,des:12,dims,type:'sedan',gap:100});
 const walker=(key,z)=>({citizen:key,zone:'sidewalk',mode:'stand',x:3,y:0,z,hp:3,path:[],sidewalk:{}});
 function fixture() {
-  const traffic={vehicles:[],paths:[road],rel:(_,s)=>s,near(){return this.vehicles;},
+  const traffic={vehicles:[],paths:[road],rel:(_,s)=>s,near(){return this.vehicles;},showUnit(){},
     shouldYield:(v,u)=>v.s>u.s, inView:()=>false,
     roomAt:(p,obs)=>![...obs,...traffic.vehicles].some(v=>Math.abs(v.z-p.z)<4 && Math.abs(v.x-p.x)<2)};
   const crowd={people:[],nearby(){return this.people;},hearHorn(){this.heard=true;}};

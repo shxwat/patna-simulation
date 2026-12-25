@@ -380,7 +380,7 @@ function station(ctx) {
     for (const y of [1.85, 2.2, 2.55]) box(iron, 0.056, 0.025, 2.57, side * 4.22, y, 0.75);
   }
   sign(ctx, interior, 'दीघा थाना  •  पटना', 3.6, 0.6, 0, 2.42, -4.7);
-  sign(ctx, interior, 'BIHAR POLICE', 2.25, 0.31, 0, 1.91, -4.69, '#8f3025');
+  sign(ctx, interior, 'CITY POLICE', 2.25, 0.31, 0, 1.91, -4.69, '#8f3025');
   box(wood, 2.45, 0.09, 1.08, 0, 0.79, 0);
   box(0x704733, 2.34, 0.73, 0.08, 0, 0.37, 0.43);
   for (const x of [-1.12, 1.12]) box(wood, 0.09, 0.76, 1, x, 0.38, 0);

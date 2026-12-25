@@ -2,12 +2,13 @@ import * as THREE from 'three';
 import { signTexture } from '../core/tex.js';
 import { nearGate } from './maidan-gates.js';
 import { streetWidth, streetFootpath } from './network.js';
-import { LANES } from './data.js';
+import { LANES, PARAPET } from './data.js';
+import { pavingLift } from './market.js';
 
 // A game rule shared by signs, AI approaches and the player's speed warning.
 export const CHECK_SPEED = 30;
 export function buildCheckpoints(scene, world, sites, city=[]) {
-  const map = signTexture(['बिहार पुलिस', 'CHECK POST', CHECK_SPEED + ' km/h'], {
+  const map = signTexture(['नगर पुलिस', 'CHECK POST', CHECK_SPEED + ' km/h'], {
     h: 384, bg: '#102f58', fg: '#fff4cd', hwy: true,
     font: i => i === 2 ? 'bold 99px Arial' : 'bold 64px "Kohinoor Devanagari", Arial',
   });
@@ -33,11 +34,12 @@ export function buildCheckpoints(scene, world, sites, city=[]) {
       path.checkSpeed = CHECK_SPEED / 3.6;
       (path.checks ||= []).push(path.nearest(p.x, p.z, s, path.n));
     }
-    const board = point(98, 5.6);
+    // both posts stand in the edge itself (kerb, rail or parapet), clear of the lane; the board reaches outwards
+    const board = point(98, PARAPET + .2);
     m.makeRotationY(Math.atan2(-board.tx, -board.tz));
     signs.setMatrixAt(i, m.setPosition(board.x-board.tx*.09, board.y + 2.3, board.z-board.tz*.09));
     for (let j = 0; j < 2; j++) {
-      const p = point(98, 4.9 + 1.4 * j);
+      const p = point(98, PARAPET - .06 + .16 * j);
       posts.setMatrixAt(2 * i + j, m.setPosition(p.x, p.y + 1.275, p.z));
     }
     // Progressively tighter transverse paint bands, draped over each carriageway.
@@ -53,7 +55,7 @@ export function buildCheckpoints(scene, world, sites, city=[]) {
     }
   }
   for(const [j,p] of city.entries()) {
-    const i=j+sites.length,{x,z}=p.board,y=world.terrainAt(x,z)+.145;
+    const i=j+sites.length,{x,z}=p.board,y=world.terrainAt(x,z)+pavingLift(world,x,z);
     const yaw=Math.atan2(-p.tx,-p.tz);
     signs.setMatrixAt(i,m.makeRotationY(yaw).setPosition(x-p.tx*.09,y+2.24,z-p.tz*.09));
     for(const side of [-1,1]) {
@@ -135,8 +137,10 @@ export function cityPosts(world, paths, items, stalls, spawn) {
     const site={x,z,y:y+.045,tx,tz,nx,nz,half,name:road.name,city:true,lanes:checks.length,
       board:at(-16,half+1.22),officer:at(2,half+1.12)};
     posts.push(site);
-    for(const s of [0,-3,-6]) items.push({...at(s,half+.66),kind:'bar',yaw:yaw+Math.PI/2+.09,y:y+.145,curb:true});
-    for(const s of [-8,-10,-12,-14]) items.push({...at(s,half+.33),kind:'cone',yaw,y:y+.145,curb:true});
+    // each on the paving under it: the ground falls by a hand's width along some of these
+    const stand=(s,u,o)=>{ const p=at(s,u); items.push({...p,...o,y:world.terrainAt(p.x,p.z)+pavingLift(world,p.x,p.z),curb:true}); };
+    for(const s of [0,-3,-6]) stand(s,half+.66,{kind:'bar',yaw:yaw+Math.PI/2+.09});
+    for(const s of [-8,-10,-12,-14]) stand(s,half+.33,{kind:'cone',yaw});
   }
   world.cityPosts=posts;
   return posts;

@@ -101,12 +101,23 @@ export const LANDMARK_MODELS = [
     approx: 'window spacing, entrance, sign proportions and finishes' },
   ...MAIDAN_FRONTS,
 ];
+// Mapped footprints that city-sights.js and city-metro.js build themselves: the General Post Office, the corner block at Dak
+// Bungalow, and the roof of the Zero Mile metro station, which the survey took for a house of three storeys.
+export const CITY_BLOCKS = {
+  gpo: [[-1825, -788.7], [-1816.5, -785.7], [-1820.3, -774.6], [-1828, -777.3], [-1831, -768.6], [-1839.3, -771.5], [-1838.4, -774.2], [-1864.7, -783.4], [-1866.5, -778.3], [-1874.2, -781.1], [-1872.4, -786.3], [-1876.1, -787.7], [-1875.3, -789.8], [-1905.5, -800.7], [-1906.1, -799], [-1909.1, -800.1], [-1906.1, -808.2], [-1913.3, -810.8], [-1910.3, -819.1], [-1904.1, -816.8], [-1901.5, -824], [-1867.7, -811.5], [-1866.8, -814], [-1870.5, -815.4], [-1863.9, -833.1], [-1845.3, -826.1], [-1851.5, -809.5], [-1855.1, -808.3], [-1856, -805.7], [-1831, -797], [-1830.2, -799.3], [-1822.3, -796.6]],
+  dak: [[-1201.7, -259.6], [-1205.1, -260], [-1203.2, -274.9], [-1197.9, -274.2], [-1197.5, -277.1], [-1190.1, -276.1], [-1189.7, -279.6], [-1182.5, -278.7], [-1181.7, -285.3], [-1201.3, -287.8], [-1199.8, -299], [-1157.8, -292.1], [-1134.5, -288.2], [-1135.4, -281.2], [-1152.6, -283.4], [-1153.4, -277.1], [-1139.7, -275.3], [-1141.5, -261], [-1158, -263.1], [-1159.1, -254.8], [-1155.4, -254.3], [-1156.6, -245.5], [-1202.7, -251.4]],
+  zeroMile: [[-3805.8, 4760.2], [-3807, 4618.8], [-3822.5, 4618.9], [-3822.5, 4732.3], [-3819, 4760.3]],
+};
+const CITY_CLEAR = [{ x: -1864, z: -798, r: 9 }, { x: -1174, z: -273, r: 9 }, { x: -3811.4, z: 4698.2, r: 9 },
+  { x: -3940.2, z: 2357, r: 5 }, { x: -3839.2, z: 3370, r: 12 },   // the roofs of Khemnichak and Bhootnath stations, taken for houses too
+  { x: -3896, z: 5121.2, r: 3 }, { x: -3931.7, z: -53.3, r: 3 }, { x: -3958.4, z: 1996.1, r: 3 }];   // three houses that stood up through the metro's deck
 // The shrine block of Harmandir Sahib is modelled in heritage.js.
 // The two footprints on the Boring Road Chauraha island give way to boring-chauraha.js.
 export const LANDMARK_CLEAR = [{ x: -809.7, z: -2112.4, r: 5 }, { x: -842.7, z: -2129.2, r: 5 }, { x: -1482, z: -401, r: 40 }, { x: -2666.8, z: 9033.2, r: 8 }, { x: 2418.4, z: -3940.7, r: 5 },   // the last one: Queen of the Apostles Church, kurji-landmarks.js
   { x: 2430.2, z: -3928.8, r: 6 },   // the church's box in the far index
   { x: 2518.3, z: -3807, r: 3 }, { x: 2604.3, z: -3818.8, r: 3 }, { x: 2609, z: -3827.5, r: 4 }, { x: 2601, z: -3813, r: 4.1 }, { x: 2497.8, z: -3703.6, r: 2 },   // St. Michael's Primary front block and parking shed (kurji-campus.js), Kali temple at Balupar (kurji-sights.js)
   ...LANDMARK_MODELS.map((L) => ({ x: L.x, z: L.z, r: L.clear })),
+  ...CITY_CLEAR,
   ...BORING_PLOTS.filter((P) => P.clear).map((P) => ({ x: P.x, z: P.z, r: P.clear }))];
 // Golghar Park, the walled garden round Golghar (OSM way 207748176, ODbL), city frame metres. Nothing but the
 // dome stands in it: the survey's detections inside are tree crowns and the fountain (cityside.js builds both).
@@ -236,7 +247,8 @@ export function patchOverview(bounds, maidan, courtModel = false) {
     for (const L of LANDMARK_SPECS) if (Math.hypot(cx - L.x, cz - L.z) < 8) bounds[i + 4] = Math.round((PLINTH + L.floors * FH) * 10);
     if (courtModel && isCourtMain(cx, cz, (bounds[i + 2] - bounds[i]) / 10)) bounds[i + 4] = -1;
     if (conventionWing(bounds[i]/10,bounds[i+1]/10,bounds[i+2]/10,bounds[i+3]/10,true)) bounds[i+4] = 0;
-    if (maidanContains(maidan, cx, cz) || LANDMARK_CLEAR.some(c => Math.hypot(cx - c.x, cz - c.z) < c.r) || inGolgharPark(cx, cz)) bounds[i + 4] = 0;
+    if (maidanContains(maidan, cx, cz) || LANDMARK_CLEAR.some(c => Math.hypot(cx - c.x, cz - c.z) < c.r) || inGolgharPark(cx, cz)
+      || Object.values(CITY_BLOCKS).some((ring) => inside(ring, cx, cz))) bounds[i + 4] = 0;
   }
 }
 

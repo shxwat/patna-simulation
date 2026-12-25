@@ -42,6 +42,7 @@ try {
     ].entries()) {
       if (i >= 9) await loadHi(id);
       const car = testCareer.replace(id, pose);
+      for (let n = 0; n < 30; n++) window.__step(1 / 60, [], n === 29);   // the new body settles before anyone gets out
       const row = { id, hi: car.detailed, doors: car.doors.size, cycles: 0, hidden: 0 };
       rows.push(row);
       if (i < 7) {
@@ -160,7 +161,7 @@ try {
             if (!g.jack) break;
           }
           if (travel < 0.3 || vertex.clone().applyMatrix4(pivot.matrix).distanceTo(closed) > 0.001)
-            throw Error(id + ' upper panel travel or closure ' + travel);
+            throw Error(id + ' upper panel travel or closure ' + [travel, side, mode, g.mode, g.jack?.phase, door.state, door.angle, ...phases]);
           if (g.mode !== mode || g.jack || door.angle || door.owner || peak < 0.95) {
             row.error = [side, mode, g.mode, g.jack?.phase, door.state, peak, err, ...phases];
             break;

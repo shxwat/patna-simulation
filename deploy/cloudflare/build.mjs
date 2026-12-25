@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Assemble the Cloudflare Pages output for one environment and push oversized files to R2.
 //
-//   node deploy/cloudflare/build.mjs main    → dist/ = maintenance/ (the production holding page)
-//   node deploy/cloudflare/build.mjs stage   → dist/ = the playable game (index.html, src/, lib/, assets/ …)
+//   node deploy/cloudflare/build.mjs <main|stage>        → dist/ = the playable game (index.html, src/, lib/, assets/ …)
+//   MAINTENANCE=1 node deploy/cloudflare/build.mjs main  → dist/ = maintenance/ (the holding page)
 //
 // Pages refuses any file over 25 MiB. Such files (today only assets/intro/riverlight.mp4) are left out of
 // dist/, uploaded to the R2 bucket under a content-hashed key, and the original path is redirected there
@@ -66,7 +66,7 @@ function upload(file, key) {
 rmSync(DIST, { recursive: true, force: true });
 mkdirSync(DIST, { recursive: true });
 
-if (target === 'main') {
+if (target === 'main' && process.env.MAINTENANCE === '1') {
   cpSync(join(ROOT, 'maintenance'), DIST, { recursive: true });
   cpSync(join(HERE, 'maintenance.headers'), join(DIST, '_headers'));
   cpSync(join(HERE, 'maintenance.redirects'), join(DIST, '_redirects'));

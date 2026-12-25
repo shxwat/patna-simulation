@@ -1,6 +1,7 @@
 // The planted divider of the town's one-way pairs (Boring Road and its like): a kerbed bed of soil with kaner and
 // bougainvillea between two low grille rails, and an ashoka every few bushes. The mapped carriageways fix where it
 // runs and how wide the strip is; the planting and the rail are the common Patna pattern, not a survey.
+import { underJunctionSpan } from './junction-spans.js';
 import * as THREE from 'three';
 import { Tiles } from './batch.js';
 import { hedgeGeometry, cardFoliageMaterial, cardDepthMaterial, soilBedMaterial } from './trees.js';
@@ -74,7 +75,13 @@ const bushMaterials = () => shared ||= { leaf: cardFoliageMaterial('hedge', { wi
 export function plantedMedians(world, runs, { low = false } = {}) {
   const tiles = new Tiles(TILE), bushes = new Map(), trees = [], matrix = new THREE.Matrix4(), scale = new THREE.Vector3();
   const bush = (x, z, row) => { const k = Math.floor(x / TILE) + ':' + Math.floor(z / TILE); if (!bushes.has(k)) bushes.set(k, []); bushes.get(k).push(row); };
-  for (const run of runs) {
+  // no bed under the flyovers round the station: its trees stood up through the deck, and it ran into the ramps
+  const clear = runs.flatMap((run) => {
+    const parts = [[]];
+    for (const p of run) if (!underJunctionSpan(p[0], p[2], 1)) parts.at(-1).push(p); else if (parts.at(-1).length) parts.push([]);
+    return parts.filter((part) => part.length > 3);
+  });
+  for (const run of clear) {
     const half = bedHalf(run), at = [0];
     for (let i = 1; i < run.length; i++) at.push(at[i - 1] + Math.hypot(run[i][0] - run[i - 1][0], run[i][2] - run[i - 1][2]));
     const total = at.at(-1);

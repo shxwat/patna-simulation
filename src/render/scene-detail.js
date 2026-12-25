@@ -253,7 +253,7 @@ export function riverfrontFurniture(scene, world) {
     add(box(.038,.83,1.79,x-.929,1.46,z),0x343a38);
     add(box(.37,.085,1.92,x-1.09,1.02,z),0x999691);
     add(box(1.5,.11,.12,x-.05,.56,z-1.216),0x346887);
-    board('सुधा  |  SUDHA','#186690',2.36,.38,x-.953,2.17,z,-Math.PI/2);
+    board('गंगा डेयरी  |  MILK','#186690',2.36,.38,x-.953,2.17,z,-Math.PI/2);
     world.addOBB(x,z,1.03,1.24);
   }
   // Barricades sit by access points and parking bays off the traffic lanes.
@@ -264,10 +264,10 @@ export function riverfrontFurniture(scene, world) {
       add(box(.08,.96,.09,x,.74,z+side*.80),0xe0ab26);
     }
     add(box(.075,.40,1.55,x,.91,z),0xd9a42c);
-    board('बिहार पुलिस','#9e362c',1.49,.27,x-.045,.91,z,-Math.PI/2);
+    board('नगर पुलिस','#9e362c',1.49,.27,x-.045,.91,z,-Math.PI/2);
     world.addOBB(x,z,.24,.88);
   }
   const fixtures=new THREE.Mesh(merge(parts),new THREE.MeshStandardMaterial({vertexColors:true,roughness:.81}));
-  fixtures.name='Sudha booths and Bihar Police barricades'; fixtures.castShadow=true; fixtures.receiveShadow=true;
+  fixtures.name='Milk booths and police barricades'; fixtures.castShadow=true; fixtures.receiveShadow=true;
   scene.add(fixtures);
 }

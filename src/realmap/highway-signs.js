@@ -1,4 +1,4 @@
-// [rx-road] NHAI / PWD style highway signs: green (or blue) retro-reflective sheeting, white border and legend,
+// [rx-road] NHAI / PWD style highway signs: blue retro-reflective sheeting, white border and legend,
 // Hindi (Noto Sans Devanagari, OFL) over English (Overpass, OFL, a Highway Gothic revival), right-hand distance
 // column, proper highway arrows, dust and weathering. Hardware: galvanised CHS posts with base plates and bolts,
 // back channels and stiffeners, U-bolt clamps, and a cantilever truss gantry for the junction direction signs.
@@ -8,7 +8,7 @@ import { galvanisedLook } from './road-look.js';
 
 export const FONT_DEVA = '"RXDeva", "Noto Sans Devanagari", "Kohinoor Devanagari", sans-serif';
 export const FONT_HWY = '"RXHwy", "Overpass", "Helvetica Neue", Arial, sans-serif';
-const BG = { green: ['#0d6a3c', '#0b5d35'], blue: ['#0f4f96', '#0c4482'], red: ['#a3271d', '#8a1f17'] };
+const BG = { blue: ['#0f4f96', '#0c4482'], red: ['#a3271d', '#8a1f17'] };
 
 const KEEP = new Set(['PMCH', 'AIIMS', 'NH', 'SH', 'J.P.', 'R', 'M.G.']);
 const title = (s) => s.split(' ').map((w) => (KEEP.has(w) || /\.\w*\./.test(w) || /^\d/.test(w) || w.length < 2) ? w : w[0] + w.slice(1).toLowerCase()).join(' ');
@@ -37,7 +37,7 @@ function arrowPath(g, x, y, rot, s) {
 
 // draws a sign face into g over a W x H box (canvas px), already scaled by the caller
 function drawFace(g, W, H, spec, rnd) {
-  const [c0, c1] = BG[spec.bg] || BG.green;
+  const [c0, c1] = BG[spec.bg] || BG.blue;
   const grd = g.createLinearGradient(0, 0, 0, H); grd.addColorStop(0, c0); grd.addColorStop(1, c1);
   g.fillStyle = grd; g.fillRect(0, 0, W, H);
   // UV-faded sheeting toward the top, uneven
@@ -94,7 +94,7 @@ function atlasFor(specs, rnd) {
   for (let a = 0; a < specs.length; a += PER) {
     const c = document.createElement('canvas'); c.width = 2048; c.height = 2048;
     const g = c.getContext('2d');
-    g.fillStyle = '#0b5d35'; g.fillRect(0, 0, 2048, 2048);
+    g.fillStyle = '#0c4482'; g.fillRect(0, 0, 2048, 2048);
     specs.slice(a, a + PER).forEach((sp, k) => {
       const sx = (k % 2) * SLOT_W, sy = Math.floor(k / 2) * SLOT_H;
       const W = SLOT_W, H = SLOT_W * sp.h / sp.w;
@@ -127,11 +127,11 @@ class Geo {
   }
 }
 
-// signs: [{ lines, x, y, z, yaw, w, h, bg ('#0b4f9c' = blue), post?, kind?: 'post'|'cantilever'|'truss', nx, nz, reach }]
+// signs: [{ lines, x, y, z, yaw, w, h, bg (blue, or '#a3271d' = red), post?, kind?: 'post'|'cantilever'|'truss', nx, nz, reach }]
 export function buildHighwaySigns(signs, { onNight, rnd = Math.random } = {}) {
   const specs = signs.map((s) => {
     const p = parseSign(s.lines);
-    const bg = /4f9|4f96|0b4f|blue/i.test(s.bg || '') ? 'blue' : /a3271d|red/i.test(s.bg || '') ? 'red' : 'green';
+    const bg = /a3271d|red/i.test(s.bg || '') ? 'red' : 'blue';
     const kind = s.kind || (s.post ? 'post' : 'truss');
     let w = s.w, h = s.h;
     if (kind === 'cantilever') { w = Math.max(w, 5.4); h = Math.max(h, 2.4); }
@@ -177,13 +177,13 @@ export function buildHighwaySigns(signs, { onNight, rnd = Math.random } = {}) {
       const lift = 2.2, cy = lift + h / 2, r = 0.057;
       board(sp, 0, cy, 0);
       for (const e of [-1, 1]) {
-        const px = e * w * 0.3, top = cy + h / 2 + 0.05;
+        const px = e * (sp.legs ?? w * 0.3), top = cy + h / 2 + 0.05;
         steel.cyl(r, r, top, 12, place(sp, px, top / 2, -0.12));
         steel.cyl(r + 0.004, r + 0.004, 0.02, 12, place(sp, px, top, -0.12));          // cap
         bolts(sp, px, 0, -0.12, 0.26);
         for (const fy of [-0.3, 0.3]) steel.box(0.16, 0.05, 0.1, place(sp, px, cy + h * fy, -0.08));   // U-bolt clamps
       }
-      steel.box(w * 0.6, 0.05, 0.05, place(sp, 0, lift * 0.55, -0.12));                // a tie between the posts
+      if (!sp.legs) steel.box(w * 0.6, 0.05, 0.05, place(sp, 0, lift * 0.55, -0.12));                // a tie between the posts
     } else if (sp.kind === 'cantilever') {
       // post outside the parapet on a concrete pedestal, a two-chord truss arm out over the lanes, board hung under it
       const reach = sp.reach ?? 6.5, clear = 5.6, cy = clear + h / 2, top = cy + h / 2 + 0.35;

@@ -22,7 +22,7 @@ for (const {file,x,z,bytes} of index.tiles) {
   assert.equal(t.readInt16LE(14),z);
   tiles.set(x+':'+z,t);
 }
-const counts = {}, checks = {};
+const counts = {}, checks = {}, want = [];
 let changed = 0;
 for (const [cls,br,flat,name,id,profile] of ways) {
   if (br) continue;
@@ -30,7 +30,11 @@ for (const [cls,br,flat,name,id,profile] of ways) {
   const resolved = cityStreetProfile({cls,pts,name},widths,profile);
   const w = streetWidth({cls,w:resolved[0]});
   assert.ok(w>0 && Number.isFinite(w));
-  if (profile) assert.equal(w,profile[0]);
+  // Main roads merge into their neighbours too often to sample blindly; the ones measured by hand must be drawn as measured.
+  const measured = resolved[1] === 'measured:aerial';
+  // A way's own estimate stands unless the road was read from the pictures.
+  if (profile && !measured) assert.equal(w,profile[0]);
+  if (measured) want.push([name, w, pts]);
   if (cls < 3 || profile || w >= STREET_WIDTHS[cls]) continue;
   changed++;
   counts[w]=(counts[w]||0)+1;
@@ -54,4 +58,20 @@ for (const [cls,br,flat,name,id,profile] of ways) {
   }
 }
 for (const w of Object.keys(counts)) assert.ok(checks[w]>=Math.min(counts[w],5),'Missing edge pairs at '+w+'m');
-console.log({tiles:tiles.size,changed,counts,checks});
+// Half the drawn asphalt of a measured road, looked for as an edge vertex at half its width beside each long span.
+let seen = 0, right = 0;
+for (const [name, w, pts] of want) for (let j = 1; j < pts.length; j++) {
+  const [x,z]=pts[j-1], [u,v]=pts[j], len=Math.hypot(u-x,v-z);
+  if (len < 18) continue;
+  const a=(x+u)/2, b=(z+v)/2, tx=Math.floor(a/500), tz=Math.floor(b/500), t=tiles.get(tx+':'+tz);
+  if (!t) continue;
+  let hit = false;
+  for (let k=24, end=24+t.readUInt32LE(16)*6; k<end && !hit; k+=6) {
+    if (t[k+4]!==3) continue;
+    const dx=tx*500+(t.readUInt16LE(k)-2)/10-a, dz=tz*500+(t.readUInt16LE(k+2)-2)/10-b;
+    hit = Math.abs(Math.abs(dx*(v-z)-dz*(u-x))/len-w/2)<.09 && Math.hypot(dx,dz)<len*.52+w/2;
+  }
+  seen++; right += hit;
+}
+assert.ok(want.length >= 20 && right >= seen * .75, `measured roads drawn at their width: ${right} of ${seen} spans`);
+console.log({tiles:tiles.size,changed,counts,checks,measured:{roads:want.length,spans:seen,right}});

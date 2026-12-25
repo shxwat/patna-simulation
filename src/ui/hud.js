@@ -58,7 +58,8 @@ export class HUD {
   toast(msg, t = 2.2) {
     // touch players open the map by tapping it and leave with the Get out button
     if (document.body.classList.contains('touch')) msg = msg.replace('M →', 'Map →').replace('exit with F', 'tap Get out').replace('Press F to escape', 'Tap Get out');
-    this.text(this.toastEl, msg); this.toastT = t;
+    // a key stays on the line of what it does
+    this.text(this.toastEl, msg.replace(/(^|· )([A-Z]|WASD) (?=\S)/g, '$1$2\u00a0')); this.toastT = t;
   }
   tick(dt) { this.toastT -= dt; this.fade(this.toastEl, this.toastT > 0 ? Math.min(1, this.toastT * 2) : 0); }
   // The DOM is only touched when a shown value changes: these run every simulation tick.
@@ -83,7 +84,7 @@ export class HUD {
   }
   // Every key named in the text is drawn as a key.
   keyed(el, text) {
-    el.replaceChildren(...text.replace(KEYED, '$1$2  ').split(' · ').filter(Boolean).flatMap((part, i) => {
+    el.replaceChildren(...text.replace(/\s{3,}/g, ' · ').replace(KEYED, '$1$2  ').split(' · ').filter(Boolean).flatMap((part, i) => {
       const [, keys, action] = part.match(ACTION) || [];
       if (!keys) return [(i ? ' · ' : '') + part];
       const caps = keys.split('/').map((key) => { const cap = document.createElement('kbd'); cap.textContent = key.trim(); return cap; });
@@ -113,7 +114,7 @@ export class HUD {
     this.lastReason=reason; this.lastWarning=warning;
     this.wantedEl.dataset.alert = level ? 'on' : 'off';
     this.wantedReason.textContent = level ? reason : '';
-    this.checkWarning.textContent = warning;
+    this.checkWarning.textContent = warning.replace(/(\d) (?=km|m\b)/g, '$1\u00a0');
     this.lastWanted=level; this.lastPoliceStatus=status;
     this.wantedEl.classList.toggle('hidden',!level && !status && !warning);
     this.wantedEl.dataset.state = status;
