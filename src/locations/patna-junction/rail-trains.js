@@ -189,11 +189,19 @@ function locoParts() {
   for (const s of [-1, 1]) {
     const z0 = s * (L - 2.2) / 2, z1 = s * L / 2;
     // side panels of the nose (continue the body colour: white over red)
+    // Every panel is wound to face outwards: at two of the four corners they used to face in, and one looked through the cab.
+    const skin = (q, turn, col) => { const [a, b, c, d] = turn ? [q[1], q[0], q[3], q[2]] : q; g.quad(a, b, c, d, col); };
     for (const sg of [-1, 1]) {
-      g.quad([sg * 1.56, 1.18, z0], [sg * 1.56, 1.18, z1], [sg * 1.56, 2.4, z1], [sg * 1.56, 2.4, z0], 0xc4161c);
-      g.quad([sg * 1.56, 2.4, z0], [sg * 1.56, 2.4, z1], [sg * 1.5, 3.55, z1 - s * 0.45], [sg * 1.56, 3.62, z0], 0xefece4);
+      const turn = sg * s > 0, back = z0 - s * .06, brow = z1 - s * .45;
+      skin([[sg * 1.56, 1.18, back], [sg * 1.56, 1.18, z1], [sg * 1.56, 2.4, z1], [sg * 1.56, 2.4, back]], turn, 0xc4161c);
+      skin([[sg * 1.563, 2.36, back], [sg * 1.563, 2.36, z1], [sg * 1.563, 2.44, z1], [sg * 1.563, 2.44, back]], turn, 0x2b3a8c);
+      skin([[sg * 1.56, 2.4, back], [sg * 1.56, 2.4, z1], [sg * 1.25, 3.75, brow], [sg * 1.56, 3.62, back]], turn, 0xefece4);
+      skin([[sg * 1.56, 3.62, back], [sg * 1.25, 3.75, brow], [sg * 1.25, 3.76, brow], [sg * 1.3, 4.0, back]], turn, 0xd9d6ce);
+      // the driver's side window and the cab door behind it
+      skin([[sg * 1.575, 2.62, z0 + s * .12], [sg * 1.575, 2.62, z0 + s * .62], [sg * 1.55, 3.3, z0 + s * .5], [sg * 1.565, 3.3, z0 + s * .12]], turn, 0x15191d);
     }
-    g.quad([-1.3, 4.0, z0], [1.3, 4.0, z0], [1.25, 3.75, z1 - s * 0.45], [-1.25, 3.75, z1 - s * 0.45], 0x7e8387);
+    skin([[-1.3, 4.0, z0 - s * .06], [1.3, 4.0, z0 - s * .06], [1.25, 3.75, z1 - s * .45], [-1.25, 3.75, z1 - s * .45]], s > 0, 0x7e8387);
+    endWall(g, LOCO_PROFILE, z0, s, 0xd9d6ce);
     // front face: lower vertical part + sloped windscreen part, textured
     const Ftex = (u, v) => [u, v];
     const lower = [[-1.56, 1.18, z1], [1.56, 1.18, z1], [1.56, 2.5, z1], [-1.56, 2.5, z1]];
@@ -206,7 +214,7 @@ function locoParts() {
     g.box(0, s * (L / 2 + 0.05), 0.7, 1.18, 0.1, 1.5, 0, 1, 0x1a1a1a, []);
     for (const bx of [-1.0, 1.0]) g.tube([bx, 1.0, s * (L / 2 + 0.1)], [bx, 1.0, s * (L / 2 + 0.5)], 0.17, 0x222222, 8, true);
     g.box(0, s * (L / 2 + 0.4), 0.85, 1.05, 0.3, 0.12, 0, 1, 0x222222, []);
-    g.quad([-1.3, 0.25, s * (L / 2 + 0.45)], [1.3, 0.25, s * (L / 2 + 0.45)], [1.4, 0.7, s * (L / 2 + 0.12)], [-1.4, 0.7, s * (L / 2 + 0.12)], 0x2a2a2a);
+    skin([[-1.3, 0.25, s * (L / 2 + 0.45)], [1.3, 0.25, s * (L / 2 + 0.45)], [1.4, 0.7, s * (L / 2 + 0.12)], [-1.4, 0.7, s * (L / 2 + 0.12)]], s < 0, 0x2a2a2a);
     // horn trumpets on the cab roof
     g.tube([0.5, 3.95, s * (L / 2 - 0.9)], [0.5, 3.95, s * (L / 2 - 0.4)], 0.05, 0x9a9a9a, 6, true);
   }

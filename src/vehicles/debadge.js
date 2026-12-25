@@ -220,6 +220,8 @@ function rearStrip(root, width, height, x, y, z, curvature, slope) {
   strip.position.set(x, y, z);
   root.add(strip);
 }
+const calipers = { Scorpio: 'wheel_rf.3', Swift: 'wheel_rf.5', Ertiga: 'bp_rf.0' };
+
 export function debadge(root, id, high = false) {
   if (!Object.hasOwn(slots, id)) return;
   root.updateMatrixWorld(true);
@@ -327,6 +329,8 @@ export function debadge(root, id, high = false) {
   }
   if (id === 'Baleno') rearStrip(root, .145, .033, -.515, 1.085, -1.887, .21, 1.13);
   if (id === 'Scorpio') rearStrip(root, 1.29, .067, 0, 1.135, -2.266, .22, .16);
+  if (calipers[id])   // the caliper is part of the wheel and turns with it: plain iron, never a red patch going round
+    root.traverse((o) => { if (o.isMesh && o.material.name === calipers[id]) { o.material.map = null; o.material.color.setScalar(.05); } });
   for (const dimensions of inserts[id] ?? []) fitInsert(root, dimensions);
   if (id === 'Fortuner') {
     // the bezel stays on the grille: a plain domed cap fills it instead of an empty ring

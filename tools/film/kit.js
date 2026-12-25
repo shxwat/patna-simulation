@@ -253,7 +253,7 @@
       ['Scorpio', 0, -24, K], ['Fortuner', 1, -27, K],
       ['Fortuner', 0, -35, Wh, 'boss'], ['ScorpioS11', 1, -37, K],
       ['ScorpioS11', 0, -46, K], ['Fortuner', 1, -48, K], ['Fortuner', 0, -56, K], ['Scorpio', 1, -58, K],
-      ['Scorpio', 0, -66, K], ['ScorpioS11', 1, -69, K], ['ScorpioS11', 0, -77, K], ['Thar', 1, -79, K],
+      ['Scorpio', 0, -66, K], ['ScorpioS11', 1, -69, K], ['ScorpioS11', 0, -77, K], ['Scorpio', 1, -79, K],
       ['Fortuner', 0, -87, K], ['ScorpioS11', 1, -89, K], ['P', 0, -98], ['P', 1, -101]];
     const cars = plan.map(([variant, side, back, hex, role], i) => {
       const lane = side ? right : left, c = variant === 'P' ? F.car('Bolero', 'suv', Wh, { police: true, phase: i * 5 }) : F.car(variant, 'suv', hex);

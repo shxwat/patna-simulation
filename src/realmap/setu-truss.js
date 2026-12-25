@@ -1,8 +1,8 @@
 // The steel of J.P. Setu above and below the road, its paint, small signs, height frames and the far bank.
 // SEEN (ride videos Aug 2024 to Dec 2026, a side view of July 2025, aerial of Mar 2026): the first span over the Ganga
 //   Path is open above; from its river pier to the far bank the road runs inside a pale grey truss: sloped end posts, no
-//   verticals but one under each first top node, flat cross beams with tubes in a V between them, portals with a lattice
-//   of flat triangles, an open gap over every pier. The truss below has verticals and big gusset plates and its top nodes
+//   verticals but one under each first top node, flat cross beams with tubes in a V between them, portals with a flat
+//   gable and a king post, an open gap over every pier. The truss below has verticals and big gusset plates and its top nodes
 //   meet the bottom nodes of the upper one. Black span numbers on the end posts (19, 24, 30, 37 read), twin round piers
 //   with a railed gallery on one well cap, worn black and white barriers with a rust-brown pipe on top, solid white
 //   centre line inside the steel, broken on the approach, six white rumble bars before the steel. Black and white height
@@ -25,7 +25,7 @@ const TRUSS = 5.75;                // truss lines from the centre line, just out
 const DECK = -.9, FLOOR = -10.5;   // chords of the lower truss, from the road
 const TOP = 8.9;
 const colour = (hex) => new THREE.Color(hex);
-const cSteel = colour(0xa3a6a4), cShade = colour(0x8b8f8e), cPlate = colour(0x55595c), cPipe = colour(0x5c4032), cRail = colour(0xb0b3b1);
+const cSteel = colour(0xc6c5bf), cShade = colour(0xaeaea9), cPlate = colour(0x55595c), cPipe = colour(0x5c4032), cRail = colour(0xb0b3b1);
 const cWhite = colour(0xd8d5cb), cBlack = colour(0x1b1b1c), cRed = colour(0x9c241d);
 
 // Closed bar from a to b, w across and h high.
@@ -54,7 +54,7 @@ export function spanSteel(B, length, panels, { upper = true, near = true, at = (
     for (let i = 0; i < panels; i++) {
       const mid = (i + .5) * step;
       put([x, DECK, i * step], [x, FLOOR, mid], .55); put([x, FLOOR, mid], [x, DECK, (i + 1) * step], .55);
-      if (upper) { put([x, DECK, i * step], [x, TOP, mid], i ? .62 : .78, cSteel, .72); put([x, TOP, mid], [x, DECK, (i + 1) * step], i === panels - 1 ? .78 : .62, cSteel, .72); }
+      if (upper) { put([x, DECK, i * step], [x, TOP, mid], i ? .62 : .8, cSteel, i ? .86 : 1.05); put([x, TOP, mid], [x, DECK, (i + 1) * step], i === panels - 1 ? .8 : .62, cSteel, i === panels - 1 ? 1.05 : .86); }
     }
     if (upper) {
       put([x, TOP, half - .4], [x, TOP, L - half + .4], .78, cSteel, .8, true);
@@ -88,9 +88,12 @@ export function spanSteel(B, length, panels, { upper = true, near = true, at = (
     // The portal lies in the slope of the end posts.
     const slope = (y) => { const k = (y - DECK) / (TOP - DECK) * half; return end ? L - k : k; };
     const low = TOP - 2, z0 = slope(low), z1 = slope(TOP - .25);
-    put([-TRUSS + .3, low, z0], [TRUSS - .3, low, z0], .42, cSteel, .42);
-    for (let k = 0; k < 4; k++) { const a = -TRUSS + .5 + k * (TRUSS - .5) / 2, b = a + (TRUSS - .5) / 2, up = k % 2 === 0;
-      put([a, up ? low : TOP - .25, up ? z0 : z1], [b, up ? TOP - .25 : low, up ? z1 : z0], .2, cShade); }
+    // SEEN (first portal, 2022): a plate girder over a lower beam, a flat gable between them with a king post and two short struts.
+    const high = TOP - .55, z2 = slope(high), M = (x, k) => [x, low + (high - low) * k, z0 + (z2 - z0) * k], R = TRUSS - .4;
+    put([-TRUSS + .3, low, z0], [TRUSS - .3, low, z0], .4, cSteel, .5);
+    put([-TRUSS + .3, TOP - .15, z1], [TRUSS - .3, TOP - .15, z1], .34, cSteel, .85);
+    put(M(0, 0), M(0, 1), .34, cSteel);
+    for (const side of [-1, 1]) { put(M(side * R, .06), M(side * .2, .98), .26, cSteel, .34); put(M(side * .25, .04), M(side * R * .5, .5), .18, cShade, .22); }
   }
   if (!near) return;
   // Inspection walk with its light rail outside the trusses.
