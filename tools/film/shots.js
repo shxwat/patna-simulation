@@ -35,12 +35,12 @@
   // the city's name stands in the sky behind the dome
   F.word = async (text, height) => {
     if (!F.font) { F.font = await new FontFace('FilmTeko', 'url(/.captures/film/fonts/Teko.ttf)', { weight: '300 700' }).load(); document.fonts.add(F.font); }
-    const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = 2048; c.height = 900; g.font = '700 760px FilmTeko'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff'; g.fillText(text, 1024, 500);
+    const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = 2048; c.height = 900; g.font = '700 760px FilmTeko'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.shadowColor = 'rgba(14,34,64,.6)'; g.shadowBlur = 70; g.fillStyle = '#fff'; g.fillText(text, 1024, 500); g.shadowBlur = 24; g.fillText(text, 1024, 500);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
     const m = new THREE.Mesh(new THREE.PlaneGeometry(height * 2048 / 900, height), new THREE.MeshBasicMaterial({ map: t, transparent: true, fog: false, toneMapped: false, depthWrite: false, side: THREE.DoubleSide })); m.renderOrder = 3; G.scene.add(m); return m;
   };
   S.golghar = { t: 3.6, set: async () => {
-    at('gold', 9.3, { cloud: .25 }, 1.05);
+    at('gold', 9.3, { cloud: .1 }, 1.05);
     F.focus(12, -52);
     const w = await F.word('पटना', 66); F.undo = () => { w.removeFromParent(); w.geometry.dispose(); w.material.map.dispose(); w.material.dispose(); };
     w.position.set(82, 58, -34); w.material.opacity = 0;
@@ -48,7 +48,7 @@
     F.act = (t) => { w.lookAt(G.camera.position.x, 20, G.camera.position.z); w.material.opacity = smooth(t, .5, 1.1); w.position.y = 67.5 + 5 * smooth(t, .4, 1.8) + t * .6; };
   } };
   // ---------- the city wakes up ----------
-  S.boring = { t: 1.6, set: async () => {
+  S.boring = { t: 2.8, set: async () => {
     at('gold', 16.1, { cloud: .25 }, 1.2);
     const l = G.traffic.paths.filter((p) => p.name === 'Boring Road')[4], s = 985; F.focus(...[0, 2].map((k) => off(l, s + 14, 0, 0)[k]));
     street(l, [['Auto', 'auto', 0x2d8a3a, s + 62, -.5, -9], ['AmbyTaxi', 'car', 0xf2b20c, s + 40, 1.7, -8], ['Auto', 'auto', 0x2d8a3a, s + 78, 1.9, -9], ['M800', 'car', 0xb01818, s + 96, -.6, -9], ['Bus', 'bus', 0x2060a0, s + 116, 1.7, -8], ['Erick', 'auto', 0xd02020, s + 25, -1.0, -6]]);
@@ -88,6 +88,52 @@
     at('gold', 6.9, { cloud: .25, fog: .05 }, 1.15);
     F.focus(-240, 420);
     F.lens = move([[-80, 120, 250], [-150, 112, 300]], [[-300, -10, 470], [-330, -10, 500]], 2.4, { mm: 22 });
+  } };
+  // ---------- the new roads ----------
+  // the lane that passes a place, and how far along: near(x, z, name, facing)
+  const near = (x, z, name = /./, yaw) => { let best = null; for (const l of G.traffic.paths) { if (!(l.name || '').match(name) || l.len < 60) continue; for (let i = 0; i < l.n; i += 2) { const d = Math.hypot(l.x[i] - x, l.z[i] - z) + (yaw === undefined ? 0 : 6 * (1 - Math.cos(l.yaw[i] - yaw))); if (!best || d < best.d) best = { l, s: i * l.spacing, d }; } } return best; };
+  // Boring Road Chauraha: the steel cobra fountain, traffic round it
+  S.chauraha = { t: 1.8, settle: 5, set: async () => {
+    at('gold', 16.3, { cloud: .25 }, 1.15); F.focus(-828, -2121); const y = G.world.heightAt(-828, -2121), c = Math.cos(-.439), n = Math.sin(-.439), w = (a, b, h) => [-828 + a * c + b * n, y + h, -2121 - a * n + b * c]; F.w = w;
+    F.lens = move([w(-17, 10.5, 1.6), w(-14, 10.2, 2.3), w(-11, 9.6, 3.0)], [w(2, -1, 2.2), w(3, -1, 2.4)], 1.8, { mm: 24, shake: .3 });
+  } };
+  // rubber and road: the tread of the black Scorpio
+  S.tyre = { t: 1.8, take: { sub: 14 }, set: async () => {
+    at('gold', 16.2, { cloud: .25 }, 1.2); const l = G.traffic.paths.filter((p) => p.name === 'Boring Road')[4], s = 560, v = 1.1; F.partR = 40; F.focus(...[0, 2].map((k) => off(l, s + 8, 0, 0)[k]));
+    const c = F.car('ScorpioS11', 'suv', HERO, { hero: true, lamps: false }); F.clearOf = 5;
+    F.act = (t) => { const g = Math.max(0, t - .35), u = v * g * g * g; c.set({ ...F.on(l, s + u, 0, c.dims.L * .6), speed: 3 * v * g * g, distance: s + u, steer: -.2 + t * .1, accel: 1, braking: false }); }; F.act(0);
+    F.lens = (t) => { const f = Math.sin(c.yaw), g = Math.cos(c.yaw), a = c.v.frontAxle, p = (fw, sd, h) => [c.x + f * fw + g * sd, c.y + h, c.z + g * fw - f * sd]; return { p: p(a + 1.5 - t * .25, -1.62, .34 + t * .05), look: p(a - .06, -.78, .40), mm: 34, focus: 1.6, shake: .4 }; };
+  } };
+  // Kurji: the green church above the road
+  S.kurji = { t: 3, settle: 7, set: async () => {
+    at('gold', 16.1, { cloud: .3 }, 1.15); const X = 2463.95, Z = -3912.05, o = [.909, .416], y = G.world.heightAt(X + o[0] * 14, Z + o[1] * 14), w = (f, a, h) => [X + o[0] * f - o[1] * a, y + h, Z + o[1] * f + o[0] * a]; F.w = w; F.focus(X, Z);
+    F.lens = move([w(31, -13, 1.5), w(30, -10, 3.2), w(29, -6, 6)], [w(0, 1, 8.6), w(0, 0, 8.4)], 3, { mm: 21, ease: true });
+  } };
+  // Kurji - Digha road past the hospital gate
+  S.hospital = { t: 1.8, settle: 7, set: async () => {
+    at('gold', 16.4, { cloud: .3 }, 1.2); const X = 1773, Z = -2738, o = [.69, .724], q = near(X + o[0] * 9, Z + o[1] * 9, /Ashok Rajpath|Kurji/), l = q.l, v = 11; F.partR = 22; F.q = q; F.focus(X, Z);
+    const y = G.world.heightAt(X, Z), w = (f, a, h) => [X + o[0] * f - o[1] * a, y + h, Z + o[1] * f + o[0] * a]; F.w = w;
+    street(l, [['ScorpioS11', 'suv', HERO, q.s - 13, 0, v], ['Auto', 'auto', 0x2d8a3a, q.s - 25, .2, v]]);
+    F.lens = (t) => ({ p: w(19 - t * .8, -7 + t * 1.2, 1.15), look: w(0, 0 - t * .3, 3.0), mm: 23, shake: .5 });
+  } };
+  // Digha Haat: umbrellas, vegetables, people
+  S.haat = { t: 3, settle: 8, set: async () => {
+    at('gold', 8.1, { cloud: .25 }, 1.2); const q = near(3160, -4960, /Ashok Rajpath/), l = q.l; F.q = q; F.clearOf = 2.4; const a = l.sample(q.s, {}); F.focus(a.x, a.z, a.y);
+    const cars = street(l, [['Auto', 'auto', 0x2d8a3a, q.s + 16, 0, 6], ['AmbyTaxi', 'car', 0xf2b20c, q.s + 30, .1, 6], ['Erick', 'auto', 0xd02020, q.s + 44, 0, 6]]); void cars;
+    F.lens = (t) => ({ p: off(l, q.s - 8 + t * 2.6, 2.6, 1.75 + t * .1), look: off(l, q.s + 3 + t * 2.6, 6.3, 1.0), mm: 25, focus: 7, shake: .5 });
+  } };
+  // in the shade below the Atal Path
+  S.atal = { t: 1.8, settle: 7, set: async () => {
+    at('gold', 15.6, { cloud: .3 }, 1.3); const q = near(2888, -4787, /Ashok Rajpath/), l = q.l, v = 11; F.partR = 22; F.q = q; const a = l.sample(q.s, {}); F.focus(a.x, a.z, a.y);
+    street(l, [['Thar', 'suv', 0xa81216, q.s - 5, 0, v], ['Erick', 'auto', 0xd02020, q.s - 17, .2, v], ['AmbyTaxi', 'car', 0xf2b20c, q.s - 29, 0, v]]);
+    F.lens = (t) => ({ p: off(l, q.s + 19 - t * 1.2, 2.9, .8), look: off(l, q.s - 6, -.6, 4.6 - t * .5), mm: 20, shake: .5 });
+  } };
+  // Gate 88: out of the painted box underpass towards the river
+  S.under = { t: 1.8, settle: 7, set: async () => {
+    at('gold', 16.5, { cloud: .3 }, 1.5); const X = 3065.6, Z = -3829, d = [.8, .6], w = (f, a, h) => { const x = X + d[0] * f - d[1] * a, z = Z + d[1] * f + d[0] * a; return [x, G.world.heightAt(x, z, -20) + h, z]; }; F.w = w; F.focus(X, Z);
+    const c = F.car('Fortuner', 'suv', 0xf1f1ee), v = 8.5;
+    F.act = (t) => { const p = w(12 + v * t, 1.15, 0), q = w(14 + v * t, 1.15, 0); c.set({ x: p[0], y: p[1], z: p[2], yaw: Math.atan2(d[0], d[1]), pitch: -Math.atan2(q[1] - p[1], 2), speed: v, distance: v * t, steer: 0, accel: .5, braking: false }); }; F.act(0);
+    F.lens = (t) => ({ p: w(33 - t * .8, 2.9, .9), look: w(8, .6, 2.1), mm: 24, shake: .6 });
   } };
   // ---------- the kafila ----------
   const convoy = (s0, hour, expo, o = {}) => {
@@ -143,7 +189,7 @@
     F.lens = (t) => ({ p: k.w(-3.3, 12.6 - t * .8, .7), look: k.w(.35, 4 - t, 1.5), mm: 26, shake: .5, focus: 7 }); } };
   S.g_shut = { t: 1.2, set: async () => { const k = await garage(0, HERO, true); F.act = (t) => { k.set(0, 0); if (t > 0) k.on.ready = true; };
     F.lens = (t) => ({ p: k.w(-.6, 10.2 - t * .5, .8), look: k.w(0, 4, 2.2), mm: 30, shake: .4 }); } };
-  S.g_gas = { t: 2.4, set: async () => { const k = await garage(0, HERO, true); k.on.ready = true; F.act = () => k.set(0, 0);
+  S.g_gas = { t: 2.4, set: async () => { const k = await garage(0, HERO, true); let on = false; F.act = (t) => { k.set(0, 0); if (t > 0 && !on) { on = k.on.ready = true; for (let i = 0; i < 48; i++) G.world.sprayGarages.update(1 / 24); } };
     F.lens = (t) => ({ p: k.w(-6.8 + t * .9, 12.4 - t * .5, 1.0 + t * .15), look: k.w(0, 3, 3.1), mm: 25, shake: .3 }); }, settle: 2.6 };
   S.g_out = { t: 2.6, set: async () => { const k = await garage(-.6, HERO, false); k.on.ready = true; F.garage = k; F.act = (t) => { const u = Math.max(0, t - .9), vv = -.6 + 2.6 * u * u; k.set(vv, 5.2 * u, 0); F.fire = { at: k.w(3.2, 12.5, 2.4), k: 34 * smooth(t, .3, 1.2), hex: 0xffe6cc }; };
     F.low = k.v;   // low beam, not full, into a lens at road height
@@ -175,13 +221,14 @@
       C.put(C.hero, 1000 + 4 + 24 * t, .2, .02); if (u > .05 && u < 1.35 && y < .5) F.sparks(c.x, c.y + .3, c.z, Math.sin(c.yaw) * 10, Math.cos(c.yaw) * 10, 4, 5); C.pol[1] && C.put(C.pol[1], 1000 - 26 + 15 * t, .1, Math.sin(t * 3) * .12); C.pol[2] && C.put(C.pol[2], 1000 - 36 + 15 * t, 2.6, -.05); };
     F.lens = (t) => ({ p: off(C.l, 1016.5 + t, 3.7, .7), look: off(C.l, 1000 + 7 * t, 1.5, 1.6 + .9 * smooth(t, 0, .7)), mm: 29, shake: .8 }); } };
   // the fireball behind, the red Scorpio in front
-  S.c_boom = { t: 3.2, settle: 5, take: { speed: (t) => (t < .5 ? .9 : .4), sub: 8 }, set: async () => { const C = chase(980, 20, 1, { gap: 26, rain: .35 }), plume = $('plume'); let blown = false;
-    const wreck = F.car('Bolero', 'suv', 0xf1f1ee, { police: true }); C.pol.push(wreck); wreck.parked = true; C.pol[0].remove();
+  S.c_boom = { t: 3.2, settle: 5, take: { speed: (t) => (t < .5 ? .9 : .4), sub: 8 }, set: async () => { const C = chase(980, 20, 3, { gap: 26, rain: .35 }), plume = $('plume'); let blown = false; const after = C.pol.slice();
+    const wreck = F.car('Bolero', 'suv', 0xf1f1ee, { police: true }); wreck.parked = true;
     F.blaze = .16; F.dim = .15; F.undo = () => { F.blaze = F.dim = 1; $('unchar')(wreck.v); };
-    F.act = (t, dt) => { C.put(C.hero, 980 + 17 * t, -.7 + .3 * Math.sin(t * 3), .05 * Math.cos(t * 3)); C.put(wreck, 975, 1.6, .5); wreck.set({ speed: 0, accel: 0, roll: 0, steer: .45 }); const h = C.hero; if (Math.abs(t - (F.moved ?? -1)) > .1) { F.moved = t; F.focus(h.x, h.z, h.y); F.part(60, true); }
-      const u = t - .42, up = u < 0 ? 0 : Math.max(0, 5.4 * u - 4.9 * u * u); F.fire = u < 0 ? null : { at: [wreck.x, wreck.y + 5.5, wreck.z], k: Math.exp(-u * 2.6) * 150 + 5 * (1 + .25 * Math.sin(t * 31) + .15 * Math.sin(t * 53)) };
+    F.act = (t, dt) => { C.put(C.hero, 980 + 17 * t, -.7 + .3 * Math.sin(t * 3), .05 * Math.cos(t * 3)); C.put(wreck, 975, 1.6, .5); after.forEach((c, i) => { const s = 951 - i * 11.5 + (16.5 - i * .5) * t, f = (q) => lerp(1.5 - i * .5, -1.75, smooth(q, 955, 967)); C.put(c, s, f(s), (f(s + .6) - f(s - .6)) / 1.2 * .8); }); wreck.set({ speed: 0, accel: 0, roll: 0, steer: .45 }); const h = C.hero; if (Math.abs(t - (F.moved ?? -1)) > .1) { F.moved = t; F.focus(h.x, h.z, h.y); F.part(60, true); }
+      const u = t - .42, hop = 3.3 / 4.9, up = u < 0 ? 0 : u < hop ? 3.3 * u - 4.9 * u * u : Math.max(0, .9 * (u - hop) - 4.9 * (u - hop) ** 2), lean = Math.sin(Math.min(1, u / hop) * Math.PI);   // down on its wheels, a small bounce, well before the cut
+      F.fire = u < 0 ? null : { at: [wreck.x, wreck.y + 5.5, wreck.z], k: Math.exp(-u * 2.6) * 150 + 5 * (1 + .25 * Math.sin(t * 31) + .15 * Math.sin(t * 53)) };
       stand ||= { x: wreck.x, y: wreck.y, z: wreck.z, yaw: wreck.yaw, dims: wreck.dims, type: 'suv', speed: 0, variant: 'Bolero', debrisTint: 0xb9b8b2 };
-      if (u >= 0) { wreck.y += up; wreck.tumble = [-.16 * Math.sin(Math.min(1, u / 1.1) * Math.PI), 0, .3 * Math.sin(Math.min(1, u / 1.1) * Math.PI)]; stand.y = wreck.y; if (dt) { plume.source(stand, 'wreck', dt); plume.source(stand, 'wreck', dt); } }
+      if (u >= 0) { wreck.y += up; wreck.tumble = [-.12 * lean, 0, .2 * lean]; stand.y = wreck.y; if (dt) { plume.source(stand, 'wreck', dt); plume.source(stand, 'wreck', dt); } }
       if (u >= 0 && !blown && dt) { blown = true; plume.burst(stand, 1.95); $('char')(wreck.v); for (const b of wreck.beacons || []) b.visible = false; for (const b of wreck.heads || []) b.visible = false; wreck.heads = wreck.beacons = null; G.crowd.panic(wreck.x, wreck.z, 40, wreck.v); } };
     let stand = null;
     F.lens = (t) => ({ p: off(C.l, 996 + t * 1.6, 1.15, 2.5), look: off(C.l, 976, 2.9 - .25 * t, 1.1), mm: 31, shake: .6 + 5 * Math.exp(-Math.max(0, t - .42) * 5) * (t > .42 ? 1 : 0) }); } };
@@ -192,7 +239,8 @@
     const f = T.launch.foot(-1.1 - (spot?.back || 0), 0), [x, z] = T.toWorld(f.u, f.v), [a, b] = T.toWorld(0, 0), [c, d] = T.toWorld(T.launch.out.nu, T.launch.out.nv), out = [c - a, d - b], yaw = Math.atan2(...out);
     Object.assign(w, { x, z, y: G.world.walkAt(x, z, T.deck + 1.2), vx: 0, vz: 0, vy: 0, speed: 0, ground: true, yaw }); G.camS.yaw = yaw; T.dive.wear(true);
     const R = { T, w, x, z, yaw, out, p: (f, s, y) => [x + out[0] * f + out[1] * s, y, z + out[1] * f - out[0] * s], deck: T.deck };
-    F.undo = () => { T.dive.abort(); T.dive.wear(false); F.keys = []; };
+    for (const m of T.markers) m.model.root.removeFromParent();   // the player's signpost, not the film's
+    F.undo = () => { T.dive.abort(); T.dive.wear(false); F.keys = []; for (const m of T.markers) G.scene.add(m.model.root); };
     R.jump = (t0) => { let gone = false; F.act = (t) => { G.hp = 100; G.camS.yaw = yaw; G.camS.uYaw = 0; F.keys = t >= t0 && !T.dive.phase && !gone ? ['KeyW'] : []; if (T.dive.phase) gone = true; R.more?.(t); }; };
     R.jump(1e9); if (spot?.warm !== 0) await F.settle(5); F.t = 0; F.roof = R; return R;
   };
@@ -222,6 +270,7 @@
   S.glide = { t: 3.4, settle: 0, set: async () => { const R = await roof(16.95, 1.35); R.jump(-1); const T = R.T; for (let i = 0; i < 90 && T.dive.phase !== 'fall'; i++) F.tick(1 / 60, false); for (let i = 0; i < 14; i++) F.tick(1 / 60, false); window.__press('Space'); for (let i = 0; i < 170; i++) F.tick(1 / 60, false); F.t = 0;
     F.lens = (t) => { const w = R.w, h = w.yaw, u = t / 3.4, r = 15 + 3 * u, a = h + Math.PI + .9 - 1.0 * u; return { p: [w.x + Math.sin(a) * r, w.y + 5.5 - 2 * u, w.z + Math.cos(a) * r], look: [w.x, w.y + 3.6, w.z], mm: 21, shake: .4 }; }; } };
   F.peek = async (name, times = [0, .5, 1], settle = 3) => {
+    await F.cast();
     const s = S[name]; await s.set(); F.t = 0; await F.settle(s.settle ?? settle);
     const out = []; for (const k of times) out.push(await F.still(name + '-' + Math.round(k * 100), k * s.t * .98));
     return out;
@@ -234,5 +283,5 @@
     while (still < 3 && performance.now() - from < most * 1000) { await F.settle(1); const n = count(); still = n && n === last ? still + 1 : 0; last = n; }
     return last;
   };
-  F.shoot = async (name, o = {}) => { const s = S[name]; await s.set(); F.t = 0; await F.settle(s.settle ?? 4); if (s.settle !== 0) await F.built(); return F.take(name, s.t, { ...s.take, ...o }); };
+  F.shoot = async (name, o = {}) => { const s = S[name]; await F.cast(); await s.set(); F.t = 0; await F.settle(s.settle ?? 4); if (s.settle !== 0) await F.built(); return F.take(name, s.t, { ...s.take, ...o }); };
 })();

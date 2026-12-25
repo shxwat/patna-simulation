@@ -100,17 +100,20 @@
   F.focus = (x, z, y) => G.setSceneryFocus({ x, z, y: y ?? G.world.heightAt(x, z) });
   // ---------- picture cars ----------
   F.cars ||= []; const tq = new THREE.Quaternion(), te = new THREE.Euler(0, 0, 0, 'YXZ'), tv = new THREE.Vector3();
+  // The close-up models of everything the film puts in front of the lens. The street loads them only as they come near.
+  F.cast = () => Promise.all(['ScorpioS11', 'Scorpio', 'Fortuner', 'Thar', 'Roxx', 'Innova', 'Creta', 'M800', 'AmbyTaxi', 'Auto', 'Erick', 'Bus'].map((n) => $('loadHi')(n)));
   F.car = (variant, type, hex, o = {}) => {
     const PV = $('PlayerVehicle'), police = o.police, colour = new THREE.Color(hex);
     let v, unit = null;
     if (police) { unit = G.police.createUnit('film'); v = unit.model; }
-    else { v = new PV(G.scene, type, variant, { traffic: !o.hero, detailed: !!o.hero, paint: colour }); if (o.hero) v.setDriven?.(true); else if (type !== 'bike') G.police.seatDriver(v); }
+    else { v = new PV(G.scene, type, variant, { traffic: !o.hero, contact: true, paint: colour }); if (o.hero) v.setDriven?.(true); else if (type !== 'bike') G.police.seatDriver(v); }
     v.group.visible = true;
     const pic = { v, unit, dims: v.dims, pcol: unit ? unit.pcol : colour, distance: 0, speed: 0, accel: 0, steer: 0, type: v.type, variant, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, film: true,
       set(pose) { Object.assign(pic, pose); return pic; },
       show(t) {
         if (o.hero) { v.x = pic.x; v.y = pic.y; v.z = pic.z; v.yaw = pic.yaw; v.slope = pic.pitch || 0; v.speed = pic.speed; v.groundVisuals?.(G.world); }
         v.showTraffic(pic, G.traffic.lights ?? G.traffic.night, t);
+        if (v.contact) v.contact.visible = !pic.tumble;   // nothing dark under a car in the air
         if (o.hero && o.lamps !== false) v.driven = true;
         if (unit) { const n = Math.floor(t * 12 + (o.phase || 0)) % 12, s = 2.2 + G.traffic.night * 5; unit.lights[0].emissiveIntensity = n < 4 && n !== 1 ? s : .15; unit.lights[1].emissiveIntensity = n > 5 && n < 10 && n !== 7 ? s : .15; }
         if (pic.tumble) { const q = pic.tumble, g = v.group, h = pic.dims.H * .5; g.rotation.set(0, pic.yaw, 0); g.quaternion.multiply(tq.setFromEuler(te.set(q[0], q[1], q[2]))); tv.set(0, h, 0).applyQuaternion(g.quaternion); g.position.set(pic.x - tv.x, pic.y + h - tv.y, pic.z - tv.z); }

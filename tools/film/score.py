@@ -4,7 +4,8 @@ import sys, os
 import numpy as np
 from scipy import signal
 from scipy.io import wavfile
-SR=48000; END=80.4; N=int(SR*END); rng=np.random.default_rng(11)
+X=12.0   # five more bars of the city; every time below is written as if they were not there
+SR=48000; END=80.4+X; N=int(SR*END); rng=np.random.default_rng(11)
 B=.6; BAR=2.4
 ROOT=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','..')
 bus={k:np.zeros((2,N+SR*8)) for k in('drum','bass','pad','lead','fx','amb')}
@@ -19,7 +20,9 @@ def fade(x,a=.005,r=.02):
     if n: x[:n]*=np.linspace(0,1,n)
     if m: x[-m:]*=np.linspace(1,0,m)
     return x
+EXTRA=False
 def put(b,x,at,g=1,pan=0,hall=0,room=0):
+    if not EXTRA and at>=19.15: at+=X
     i=int(at*SR); 
     if i<0: x=x[...,-i:]; i=0
     if x.ndim==1: x=np.stack([x*np.cos((pan+1)*np.pi/4),x*np.sin((pan+1)*np.pi/4)])*1.19
@@ -181,6 +184,18 @@ impact(12,.7); dhol(12,3,.9); riff(12,3,.7)
 for b in range(3): 
     for o,n in((0,0),(.9,0),(1.2,3),(1.8,1)): low(12+b*BAR+o,.55,D-12+n,.55)
     put('drum',manjira(1),12+b*BAR,.3,pan=.5,hall=.3)
+# the five bars: the groove opens, the shehnai answers itself, the city honks
+EXTRA=True
+for b in range(5):
+    T=19.2+b*BAR; m=[0,3,1,0,-2][b]; dhol(T,1,.95,b%2); riff(T,1,.68,b%2,m); put('drum',manjira(1),T,.3,pan=.5,hall=.3)
+    for o,n in((0,0),(.9,0),(1.2,3),(1.8,1)): low(T+o,.55,D-12+dia(m,n),.6)
+    pad(T,2.3,[D-12+m,D-5,D,D+3],.16+.02*b,1200,.1,.5)
+    for q in(0,2): put('drum',taiko(.9,50),T+q*B,.32+.04*b,hall=.25)
+reed([(19.2+a,d,m) for a,d,m in((.3,.3,74),(.6,.3,75),(.9,.9,77),(2.4,.45,79),(2.85,.15,77),(3.0,.6,75),(3.6,.9,74),(5.1,.3,77),(5.4,.3,79),(5.7,1.2,81),(7.2,.3,79),(7.5,.3,77),(7.8,.6,75),(8.4,.9,77),(9.6,.3,75),(9.9,.3,74),(10.2,.6,72),(10.8,.9,74))],.21)
+for a,n,g,p in((20.3,'horn_bike.wav',.2,-.4),(23.0,'horn_auto.wav',.2,.5),(26.6,'horn_auto_2.wav',.2,-.5),(29.6,'horn_bike.wav',.18,.3)): put('fx',rec(n),a,g,pan=p,room=.3)
+engine('fortuner-diesel.wav',21.6,1.2,1.0,1.35,.30,.2,-.2); engine('single.wav',27.6,1.2,1.15,1.4,.2,.3,-.2)
+for a in(21.6,24.0,26.4,28.8): whoosh(a,.45,.35,-.6,.6)
+EXTRA=False
 dhol(19.2,0); reed([(16.8,.3,74),(17.1,.3,75),(17.4,.6,77),(18.0,.3,75),(18.3,.3,74),(18.6,.6,72),(19.2,.3,74),(19.5,.9,74)],.20)
 for q in range(8): put('drum',tilli(1),19.2+q*.15,.2+.05*q,pan=.2,room=.4); put('drum',taiko(.8,58),19.2+q*.15,.12+.05*q)
 put('fx',rec('horn_auto.wav'),12.55,.22,pan=-.5,room=.3); put('fx',rec('horn_auto_2.wav'),13.75,.25,pan=.4,room=.3); put('fx',rec('horn_bike.wav'),17.2,.2,pan=.5,room=.3)
@@ -280,7 +295,7 @@ mix=music+bus['fx']*.8+bus['amb']+hall*(.6+.4*duck)+room
 # the breath before the kafila and the silence on the roof are real cuts, not fades
 g=np.ones(mix.shape[1]); 
 def gate(a,b,v):
-    i,j=int(a*SR),int(b*SR); r=int(.012*SR); g[i:j]*=v; 
+    i,j=int((a+X)*SR),int((b+X)*SR); r=int(.012*SR); g[i:j]*=v; 
 gate(66.95,67.19,.25)
 g=signal.filtfilt(*signal.butter(1,60,fs=SR),g); mix=mix*g
 mix=np.stack([hp(c,26) for c in mix])[:,:N]
@@ -290,6 +305,7 @@ def tilt(c):
     return sub*.36+body*.95+mid*2.05+top*2.3+air*.7
 mix=np.stack([tilt(c) for c in mix])
 pts=[(0,.42),(4.7,.42),(4.8,.62),(11.9,.7),(12,.92),(20.3,.95),(20.4,.7),(21.5,.8),(21.6,1.12),(38.3,1.12),(38.4,.82),(43.1,.8),(43.2,1.0),(47.9,1.02),(48,1.12),(53.5,1.12),(53.7,.85),(56.2,.7),(56.27,1.3),(58.6,.8),(58.8,.36),(62.4,.42),(66.9,.8),(67.2,1.2),(71.9,1.15),(72,1.25),(74,1.0),(80.4,.8)]
+pts=[(a+(X if a>19.15 else 0),v) for a,v in pts]
 mix=mix*np.interp(np.arange(N)/SR,*zip(*pts))
 mix/=np.percentile(np.abs(mix),99.7); 
 mix=sat(mix*.72,1.2)

@@ -135,16 +135,29 @@ try {
     attr.setX(1, vehicles[0].plateId);
     attr.needsUpdate = true;
     const [c, d] = capture();
-    if (c !== b || d !== a) throw Error('Plate did not follow the vehicle');
+    // The two halves of the picture may round one or two pixels differently: only the number itself must have moved.
+    const pixels = async (url) => {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      const g = Object.assign(document.createElement('canvas'), { width: 500, height: 120 }).getContext('2d');
+      g.drawImage(image, 0, 0);
+      return g.getImageData(0, 0, 500, 120).data;
+    };
+    const apart = async (p, q) => {
+      const [i, j] = [await pixels(p), await pixels(q)];
+      return i.reduce((n, v, k) => n + (Math.abs(v - j[k]) > 2), 0);
+    };
+    if ((await apart(c, b)) || (await apart(d, a)) || (await apart(a, b)) < 500) throw Error('Plate did not follow the vehicle');
     scene.remove(mesh);
     const single = face.clone();
     single.position.set(0, 0.06, 0);
     const binding = assignPlates(single, vehicles[0].plateId);
     binding.set(vehicles[0].plateId);
     scene.add(single);
-    if (capture()[0] !== a) throw Error('Transfer changed printed ID');
+    if (await apart(capture()[0], a)) throw Error('Transfer changed printed ID');
     binding.set(vehicles[1].plateId);
-    if (capture()[0] !== b) throw Error('Pooled mesh retained ID');
+    if (await apart(capture()[0], b)) throw Error('Pooled mesh retained ID');
     binding.dispose();
     r.dispose();
     return {

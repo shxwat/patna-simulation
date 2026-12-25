@@ -287,6 +287,7 @@ export class Dispatch {
       e = u.job;
     let speed = (path.localSpeed || 13) * (0.84 + u.mind.traits.skill * 0.16);
     let state = u.medical ? 'return' : 'patrol';
+    const dead = u.condition?.health === 0;   // its engine is gone: it rolls to a stop and stays there
     if (e && e.id === u.jobId && e.until > t && e.phase !== 'clearing') {
       const at = e.target || e,
         d = distance(u, at);
@@ -437,6 +438,7 @@ export class Dispatch {
       if (o !== u && Math.abs(o.x - u.x) < 24 && Math.abs(o.z - u.z) < 24) this.block.push(o);
     }
     const old = u.speed;
+    if (dead) speed = 0;
     u.speed = Math.max(0, old + Math.max(-7 * dt, Math.min(3 * dt, speed - old)));
     const s = path.wrap(u.s + (old + u.speed) * dt * 0.5);
     if (path.open && s >= path.len - 0.05) u.speed = 0;
@@ -503,6 +505,7 @@ export class Dispatch {
         }
         this.crew.recall(u, true);
         u.model.group.visible = u.active = false;
+        if (u.condition) { this.police.mend?.(u); u.condition = null; this.traffic.smoking.delete(u); }
         u.job = u.path = null;
         continue;
       }

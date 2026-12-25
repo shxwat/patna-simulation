@@ -5,6 +5,9 @@ import { PlayerVehicle } from './player.js';
 import { occupants, seatedPerson } from '../core/assets.js';
 import { signTexture } from '../core/tex.js';
 
+const wrecked = (v) => !!(v.dead || v.condition?.health === 0);
+// Metres left in front: enough to turn out past a wreck or a patrol that has stopped for one.
+const berth = (v) => wrecked(v) ? 7.5 : v.service && (v.speed || 0) < .6 ? 5.5 : 2.2;
 const UNITS = [0, 1, 2, 2, 3, 4];
 const REASONS = {
   checkpoint: 'Checkpoint damage', speeding: 'Checkpoint speeding', collision: 'Dangerous collision',
@@ -16,6 +19,8 @@ const STOP_SECONDS = 3.8;
 const DISMOUNT = 14, DISMOUNT_PARKED = 40;
 // How far an officer on foot follows a runner before giving up, and how far off a crime is seen by one.
 const FOOT_CHASE = 48, EYES = 36;
+// A patrol that is called off, or wrecked, stays in the street until nobody can see it go: this far off and out of view.
+const UNSEEN = 130, FLEET = 9;
 const LABELS = ['', 'Dispatch', 'Pursuit', 'Pursuit', 'Priority pursuit', 'Priority pursuit'];
 
 export class Police {
@@ -36,6 +41,8 @@ export class Police {
     this.status = '';
     this.releaseAt = 0;
     this.active = [];
+    this.leaving = [];   // off the chase, still on the road: driving away, or burnt out where they stopped
+    this.fleet = [];
     traffic.patrols = this.active;
     for (const jeep of world?.parked || []) if (jeep.checkpointJeep && jeep.model) {
       this.markBolero(jeep.model);
@@ -45,6 +52,13 @@ export class Police {
     this.chaseTime = 0;
   }
 
+  // Every patrol standing or moving in the street.
+  get cars() {
+    this.fleet.length = 0;
+    for (const u of this.active) this.fleet.push(u);
+    for (const u of this.leaving) this.fleet.push(u);
+    return this.fleet;
+  }
   get detained() { return this.time < this.releaseAt; }
   get searchSeconds() { return 8 + 2 * this.level; }
 
@@ -62,7 +76,7 @@ export class Police {
     this.report('patrol', closing >= 8 ? 3 : closing >= 3 ? 2 : 1);
     if (unit.checkpointJeep) this.alertPost = unit;
     if (unit.service !== 'patrol' || unit.playerChase || !unit.active ||
-        unit.job || unit.person || unit.progress || !unit.path) return;
+        unit.job || unit.person || unit.progress || !unit.path || unit.condition?.health === 0) return;
     unit.playerChase = true;
     unit.stuck = unit.halt = 0;
     unit.accel = Math.min(0, unit.accel || 0);
@@ -250,6 +264,14 @@ export class Police {
 
   dispatch(route, solids, camera, focus) {
     const path = route.path;
+    // Whoever was just called off and is still close takes the call before a new car is sent.
+    const again = this.leaving.find(u => !u.dead && Math.hypot(u.x-focus.x,u.z-focus.z) < 200);
+    if (again) {
+      this.leaving.splice(this.leaving.indexOf(again),1);
+      again.stuck = again.halt = 0; again.open = false; again.surveyAt = 0;
+      this.active.push(again);
+      return;
+    }
     if (path.residential || path.bikesOnly) return;
     const order = this.active.length;
     for (const distance of [105+order*32, 145+order*28, 185+order*26]) {
@@ -259,19 +281,170 @@ export class Police {
       const dims = this.units[0]?.dims ?? {W:1.85,L:4.35,H:1.96};
       if (Math.hypot(pose.x-focus.x,pose.z-focus.z)<63 || this.traffic.inView({...pose,dims}) &&
           Math.hypot(pose.x-camera.position.x,pose.z-camera.position.z)<88) continue;
-      if (!this.traffic.roomAt({...pose,dims},[...solids,...this.active],2)) continue;
-      const unit = this.units.find(u=>!u.active) ?? this.createUnit();
-      Object.assign(unit,pose,{path,s,active:true,speed:13,distance:0,accel:0,braking:false,steer:0,stuck:0,halt:0,open:false,surveyAt:0});
+      if (!this.traffic.roomAt({...pose,dims},[...solids,...this.cars],2)) continue;
+      const unit = this.units.find(u=>!u.active) ?? (this.units.length < FLEET ? this.createUnit() : null);
+      if (!unit) return;
+      Object.assign(unit,pose,{slide:null,blocked:0,passed:0,path,s,active:true,speed:13,distance:0,accel:0,braking:false,steer:0,stuck:0,halt:0,open:false,surveyAt:0});
       unit.model.group.visible = true;
       this.active.push(unit);
       return;
     }
   }
 
+  // Ends a patrol's part in the chase. One that can be seen does not vanish: it drives on, or lies there wrecked.
   retire(unit) {
-    unit.playerChase = false;
-    unit.active = false; unit.model.group.visible = false; unit.speed = 0;
     this.active.splice(this.active.indexOf(unit),1);
+    const seen = this.traffic.inView(unit);
+    if (unit.service==='patrol' && !unit.dead && !unit.slide && seen) { unit.playerChase = false; return; }   // back to its city round
+    if (seen || unit.dead) this.leaving.push(unit); else this.hide(unit);
+  }
+
+  hide(unit) {
+    unit.playerChase = false;
+    unit.active = unit.dead = false; unit.model.group.visible = false; unit.speed = 0;
+    unit.slide = null;
+    this.traffic.smoking?.delete(unit);
+    if (unit.condition) { this.mend?.(unit); unit.condition = null; }
+    if (unit.seat) unit.seat.visible = true;
+  }
+
+  // Calls that are over and patrols that are finished, every tick, wanted or not.
+  seeOff(dt, focus, solids) {
+    for (let i=0; i<this.leaving.length; i++) {
+      const u = this.leaving[i], d = Math.hypot(focus.x-u.x,focus.z-u.z);
+      if (d > 420 || d > UNSEEN && !this.traffic.inView(u)) { this.leaving.splice(i--,1); this.hide(u); continue; }
+      const block = this.obstacles;
+      block.length = 0;
+      for (const o of solids) block.push(o);
+      for (const o of this.active) block.push(o);
+      for (const o of this.leaving) if (o !== u) block.push(o);
+      if (focus.dims && !block.includes(focus)) block.push(focus);
+      let target = 0;
+      if (!u.dead) {
+        const left = u.path.open ? u.path.len-4-u.s : Infinity;
+        target = this.clearSpeed(u, Math.min(u.path.straight(u.s) ? 12 : 8.5, Math.sqrt(8*Math.max(0,left))), block);
+        if (d > 7) this.goRound(u, dt, block);
+      }
+      this.roll(u, target, dt, block);
+      u.model.showTraffic(u,this.traffic.night);
+      const blown = u.condition?.blown;
+      if (blown && u.seat) u.seat.visible = false;
+      for (const light of u.lights) light.emissiveIntensity = blown ? 0 : .15;
+    }
+  }
+
+  // How fast a patrol may go for what stands ahead of it.
+  clearSpeed(u, target, block) {
+    // While it is crossing over, what counts is the lane it is going to. roll() still keeps it off the wreck.
+    const at = u.slide ? u.path.sample(u.s,this.lane ||= {}) : u;
+    const fx = Math.sin(at.yaw), fz = Math.cos(at.yaw);
+    const nearby = this.traffic.near(u.x,u.z,42,this.neighbours);
+    u.ahead = null;
+    for (let j=0; j<block.length+nearby.length; j++) {
+      const v = j < block.length ? block[j] : nearby[j-block.length];
+      if (v===u || Math.abs(v.y-u.y)>1.85) continue;
+      const x = v.x-at.x, z = v.z-at.z, ahead = x*fx+z*fz;
+      const w = v.dims?.W ?? 1, l = v.dims?.L ?? 1;
+      const joins = v.slide && v.path===u.path;   // coming across into this lane: leave it the room
+      if (ahead<=0 || ahead>40 || !joins && Math.abs(x*fz-z*fx)>(w+u.dims.W)*.52) continue;
+      const safe = Math.sqrt(8*Math.max(0,ahead-(l+u.dims.L)*.5-berth(v)));
+      if (safe < target) { target = safe; u.ahead = v; }
+    }
+    return target;
+  }
+
+  // Held up behind something that does not move, a burnt-out patrol above all: over into the lane alongside.
+  goRound(u, dt, block) {
+    const v = u.ahead;
+    if (v && wrecked(v) && (v.speed || 0) < 3) u.blocked = 1;   // no waiting behind a burning car
+    else u.blocked = v && !v.driven && (v.speed || 0) < .6 && u.speed < 4 ? (u.blocked || 0) + dt : 0;
+    if (u.blocked < .7 || u.slide || this.time < (u.passed || 0)) return false;
+    const beside = this.lanesBeside(u);
+    for (const lane of beside) {
+      const pose = lane.path.sample(lane.s,{}), ahead = lane.path.sample(lane.path.wrap(lane.s+7),{});
+      pose.dims = ahead.dims = u.dims;
+      if (!this.traffic.roomAt(pose,block,.6) || !this.traffic.roomAt(ahead,block,.6)) continue;
+      // Too close behind it to turn out at once: a little back first. Too fast: brake, and ask again.
+      const gap = Math.hypot(v.x-u.x,v.z-u.z)-((v.dims?.L ?? 1)+u.dims.L)*.5, len = THREE.MathUtils.clamp(gap*1.15,6.5,Math.max(8.5,u.speed*1.7));
+      if (gap < u.speed*1.1) return false;
+      u.slide = { x: u.x-pose.x, z: u.z-pose.z, u: 0, len, held: 0, back: Math.max(0,4.6-gap) };
+      u.path = lane.path; u.s = lane.s;
+      u.blocked = 0; u.passed = this.time + 4;
+      return true;
+    }
+    u.passed = this.time + .5;
+    return false;
+  }
+
+  lanesBeside(u) {
+    const found = [], cx = Math.floor(u.x/96), cz = Math.floor(u.z/96), done = new Set([u.path]);
+    for (let x=cx-1; x<=cx+1; x++) for (let z=cz-1; z<=cz+1; z++) {
+      const cell = this.grid.get(x*65536+z);
+      for (let k=0; cell && k<cell.length; k+=2) {
+        const path = cell[k], i = cell[k+1];
+        if (done.has(path) || Math.abs(path.x[i]-u.x)>9 || Math.abs(path.z[i]-u.z)>9 || Math.cos(path.yaw[i]-u.yaw)<.94) continue;
+        done.add(path);
+        const s = path.nearest(u.x,u.z,i*path.spacing), at = path.sample(s,{}), off = Math.hypot(at.x-u.x,at.z-u.z);
+        if (Math.abs(at.y-u.y)<1.2 && off>1.8 && off<5.2 && !(path.open && s>path.len-20)) found.push({path,s,off});
+      }
+    }
+    return found.sort((a,b) => a.off-b.off);
+  }
+
+  // One step along the lane. A change of lane is a slide across that dies away with the distance driven.
+  roll(u, target, dt, block) {
+    const oldSpeed=u.speed, desired=THREE.MathUtils.clamp((target-u.speed)*1.9,-8,4.5);
+    u.accel += THREE.MathUtils.clamp(desired-u.accel,-22*dt,16*dt);
+    u.speed = Math.max(0,u.speed+u.accel*dt);
+    const step = (oldSpeed+u.speed)*.5*dt, s = u.path.wrap(u.s+step);
+    const pose = u.path.sample(s,u.v);
+    pose.dims = u.dims;
+    const slide = u.slide;
+    if (slide && this.backOff(u, dt, block)) return;
+    let k = 0;
+    if (slide) {
+      k = Math.min(1,slide.u+step/slide.len);
+      const rest = 1-k*k*(3-2*k), lean = 6*k*(1-k)/slide.len;   // how much is left to cross, and how fast it closes per metre
+      pose.x += slide.x*rest; pose.z += slide.z*rest;
+      const side = slide.x*Math.cos(pose.yaw)-slide.z*Math.sin(pose.yaw);
+      pose.yaw += Math.atan(-side*lean);
+    }
+    if (this.freeStep(u,pose,block)) {
+      u.distance += Math.hypot(pose.x-u.x,pose.z-u.z);
+      const turn = Math.atan2(Math.sin(pose.yaw-u.yaw),Math.cos(pose.yaw-u.yaw));
+      u.steer = THREE.MathUtils.lerp(u.steer??0,Math.atan2(turn*u.dims.L*.65,Math.max(.07,u.speed*dt)),1-Math.exp(-8*dt));
+      Object.assign(u,pose); u.s = s;
+      if (slide) { slide.u = k; slide.held = 0; if (k >= 1) u.slide = null; }
+    } else { u.speed=0; u.accel=0; if (slide) slide.held += dt; }
+    u.braking = u.speed < oldSpeed-.045 || target < 1;
+  }
+
+  // Room for a step. Whoever is behind and being left behind does not hold a car that is pulling out.
+  freeStep(u, pose, block) {
+    if (this.traffic.roomAt(pose,block,.06,true)) return true;
+    if (!u.slide) return false;
+    const fx = Math.sin(u.yaw), fz = Math.cos(u.yaw);
+    const left = (o) => (o.x-u.x)*fx+(o.z-u.z)*fz < -1.5 && Math.hypot(o.x-pose.x,o.z-pose.z) > Math.hypot(o.x-u.x,o.z-u.z);
+    return !(this.traffic.blocker && !left(this.traffic.blocker)) && this.traffic.roomAt(pose,block.filter(o => !left(o)),.06,true);
+  }
+
+  // Halfway across with its nose against something: straight back a few metres, then across again.
+  backOff(u, dt, block) {
+    const slide = u.slide;
+    if (slide.held > .8 && !slide.back) { slide.back = 4.5; slide.held = 0; }
+    if (!slide.back) return false;
+    const step = Math.min(slide.back,1.9*dt), pose = u.v;
+    Object.assign(pose,{x:u.x-Math.sin(u.yaw)*step,z:u.z-Math.cos(u.yaw)*step,y:u.y,yaw:u.yaw+Math.PI,dims:u.dims});
+    const clear = this.traffic.roomAt(pose,block,.15,true);
+    if (clear) {
+      u.x = pose.x; u.z = pose.z; u.distance -= step; slide.back -= step;
+    }
+    u.speed = u.accel = 0; u.braking = true; u.steer = 0;
+    if (clear && slide.back > .01) return true;
+    // From here the way across starts again, over the whole distance left.
+    const s = u.path.nearest(u.x,u.z,u.s), at = u.path.sample(s,{});
+    u.s = s; slide.x = u.x-at.x; slide.z = u.z-at.z; slide.u = slide.back = slide.held = 0; slide.len = 6.5;
+    return true;
   }
 
   checkDriving(car, sites, limit) {
@@ -326,6 +499,7 @@ export class Police {
     this.time += dt;
     if (this.call) this.ring();
     if (this.pathIndex < this.traffic.paths.length) this.indexRoutes(this.level ? 1600 : 500);
+    if (this.leaving.length) this.seeOff(dt, focus, solids);
     if (!this.level) {
       if (!this.detained && this.status) this.clear();
       return null;
@@ -351,6 +525,14 @@ export class Police {
     for (let i=0; i<this.active.length; i++) {
       const u = this.active[i];
       const d = Math.hypot(focus.x-u.x,focus.z-u.z);
+      // Engine gone or on fire: it rolls to a stop and is out of the chase, and another car can be sent.
+      if (u.condition?.health === 0) {
+        if (this.arrest?.source === u) this.arrest.reset();
+        u.dead = true;
+        this.retire(u);
+        i--;
+        continue;
+      }
       // A patrol stranded on an old route should not occupy a dispatch
       // slot forever. Only recycle a stalled car outside the player's view.
       u.stuck = u.speed < .5 && d > 85 ? u.stuck + dt : 0;
@@ -364,37 +546,25 @@ export class Police {
       const gap = route?.path===u.path ? this.traffic.rel(u.path,route.s-u.s) : d;
       let target = route ? 16 + this.level*2.8 : 9;
       if (route?.path===u.path && gap>=-5) target = Math.min(target,Math.max(0,(gap-10)*.56)+(carMode?focus.speed*.75:0));
-      const fx = Math.sin(u.yaw), fz = Math.cos(u.yaw);
+      // In the lane alongside it keeps pace too, instead of racing past the car it is after.
+      const fx = Math.sin(u.yaw), fz = Math.cos(u.yaw), along = (focus.x-u.x)*fx+(focus.z-u.z)*fz;
+      if (route && route.path!==u.path && d<70 && Math.abs(focus.y-u.y)<2 && Math.abs((focus.x-u.x)*fz-(focus.z-u.z)*fx)<9)
+        target = Math.min(target,Math.max(0,(along-5)*.56)+(carMode?focus.speed*(along<-5?.55:.8):0));
       block.length = base;
       for (const other of this.active) if (other !== u) block.push(other);
-      const nearby = this.traffic.near(u.x,u.z,42,this.neighbours);
-      for (let j=0; j<block.length+nearby.length; j++) {
-        const v = j < block.length ? block[j] : nearby[j-block.length];
-        if (v===u || Math.abs(v.y-u.y)>1.85) continue;
-        const x = v.x-u.x, z = v.z-u.z, ahead = x*fx+z*fz;
-        const w = v.dims?.W ?? 1, l = v.dims?.L ?? 1;
-        if (ahead<=0 || ahead>40 || Math.abs(x*fz-z*fx)>(w+u.dims.W)*.52) continue;
-        const safe = Math.max(0,ahead-(l+u.dims.L)*.5-2.2);
-        target = Math.min(target,Math.sqrt(8*safe));
+      for (const other of this.leaving) block.push(other);
+      target = this.clearSpeed(u,target,block);
+      if (d > 12) {
+        if (focus.dims) block.push(focus);
+        this.goRound(u,dt,block);
+        if (focus.dims) block.pop();
       }
       if (!u.path.straight(u.s)) target = Math.min(target,9.5);
       if (stopSpeed && this.inReach(u,focus,d)) target=0;
       // The patrol stays parked while its driver is outside, even if
       // the pursuit controller changes lanes or the suspect starts rolling.
       if (deployed === u) u.speed = u.accel = target = 0;
-      const oldSpeed=u.speed, desired=THREE.MathUtils.clamp((target-u.speed)*1.9,-8,4.5);
-      u.accel += THREE.MathUtils.clamp(desired-u.accel,-22*dt,16*dt);
-      u.speed = Math.max(0,u.speed+u.accel*dt);
-      const s = u.path.wrap(u.s+(oldSpeed+u.speed)*.5*dt);
-      const pose = u.path.sample(s,u.v);
-      pose.dims = u.dims;
-      if (this.traffic.roomAt(pose,block,.06,true)) {
-        u.distance += Math.hypot(pose.x-u.x,pose.z-u.z);
-        const turn = Math.atan2(Math.sin(pose.yaw-u.yaw),Math.cos(pose.yaw-u.yaw));
-        u.steer = THREE.MathUtils.lerp(u.steer??0,Math.atan2(turn*u.dims.L*.65,Math.max(.07,u.speed*dt)),1-Math.exp(-8*dt));
-        Object.assign(u,pose); u.s = s;
-      } else { u.speed=0; u.accel=0; }
-      u.braking = u.speed < oldSpeed-.045 || target < 1;
+      this.roll(u,target,dt,block);
       u.model.showTraffic(u,this.traffic.night);
       const pulse=Math.floor(this.time*12)%12, strong=1.5+this.traffic.night*3, dim=u.condition?.blown?0:.15;   // a burnt-out patrol has a dead light bar
       u.lights[0].emissiveIntensity = dim && (pulse===0 || pulse===2) ? strong : dim;

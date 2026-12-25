@@ -18,7 +18,7 @@ function sit(body, seat, who, pose = 'sitC') {
 // Follow a short queue of actual player poses instead of cutting across
 // buildings at bends. A driver who outruns the escort must regroup.
 function convoy(scene, leader, traffic) {
-  const vip = new PlayerVehicle(scene, 'suv', 'Fortuner', { traffic: true, detailed: false });
+  const vip = new PlayerVehicle(scene, 'suv', 'Fortuner', { traffic: true, contact: true, detailed: false });
   const seats = occupants('Fortuner', 'suv', vip.dims, 2);
   sit(vip.body, seats[0], 1, 'drive');
   sit(vip.body, seats[2], 4);

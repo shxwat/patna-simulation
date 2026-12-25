@@ -19,7 +19,7 @@ export function openingBus(scene, world, traffic, anchor) {
   }
   if (!lane) return null;
 
-  const model = new PlayerVehicle(scene, 'bus', 'Bus', { traffic: true, detailed: false });
+  const model = new PlayerVehicle(scene, 'bus', 'Bus', { traffic: true, contact: true, detailed: false });
   model.group.name = 'Opening Bailey Road bus';
   model.group.visible = false;
   const bus = { dims: model.dims, speed: 0, distance: 0 };

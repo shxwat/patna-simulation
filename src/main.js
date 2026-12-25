@@ -958,7 +958,7 @@ const interactions = new VehicleInteractions({
       for (let i = 0; i < parked.length; i++) pushIf(parked[i]);
       const wp = world.parked;
       for (let i = 0; i < wp.length; i++) pushIf(wp[i]);
-      const pa = police?.active;
+      const pa = police?.cars;
       if (pa) for (let i = 0; i < pa.length; i++) pushIf(pa[i]);
       const tn = traffic.near(x, z, 8, obsNear);
       for (let i = 0; i < tn.length; i++) pushIf(tn[i]);
@@ -1014,6 +1014,7 @@ crowd.pool.onStep = pos => {
   if (sound.on && mode === 'foot' && sound.ears?.distanceToSquared(pos) < 25) sound.play(footSurface(pos), pos, .08);
 };
 police.arrest = new Arrest(scene, interactions);
+police.mend = (unit) => { unchar(unit.model); repair(unit.model); };
 
 // Whether anybody stands where a vehicle of this size would be put down. `leaving` is the car it replaces.
 const occupiedFor = (vehicle, leaving = vehicle) => (p) => {
@@ -1026,7 +1027,7 @@ const occupiedFor = (vehicle, leaving = vehicle) => (p) => {
     traffic.near(p.x, p.z, 20).some(overlaps) ||
     parked.some(overlaps) ||
     world.parked.some(overlaps) ||
-    police?.active.some(overlaps) ||
+    police?.cars.some(overlaps) ||
     crowd.people.some((person) => Math.abs(person.y - p.y) < 1.5 && circleOBB(person.x, person.z, 0.45, box))
   );
 };
@@ -1182,11 +1183,12 @@ if (living) living.dispatch.treatPlayer = medic => {
 function damageParticipant(v, hit) {
   if (!v?.dims) return;
   const npc = v.active && traffic.vehicles[v.id] === v;
-  if (!npc && !parked.includes(v)) return;
+  const patrol = !npc && v.active && v.model && !v.medical && isPatrol(v);
+  if (!npc && !patrol && !parked.includes(v)) return;
   const before = engineState(v, t);
   const injury = recordImpact(v, hit);
   const state = engineState(v, t);
-  if (npc && state !== 'ok' && state !== 'disabled') traffic.smoking.add(v);
+  if ((npc || patrol) && state !== 'ok' && state !== 'disabled') traffic.smoking.add(v);
   if (v !== car || mode !== 'car') return;
   const beforeHP = hp;
   hurt(injury);
@@ -1327,6 +1329,8 @@ function explode(v, strength) {
   };
   for (const o of traffic.near(v.x, v.z, BLAST, [])) push(o);
   for (const o of parked) push(o);
+  // patrols keep to their lane: they take the heat, not the shove
+  if (police) for (const o of police.cars) if (o !== v && felt(o)) { wear(o, felt(o) * 62 * specFor(o.type, o.variant).shell, t); traffic.smoking.add(o); }
   for (const p of crowd.people) if (felt(p) > .25) crowd.hit(p, v.x, v.z, 3);
   crowd.panic(v.x, v.z, 34, v);
   if (mode === 'foot' && v === car || t - (v.harmed ?? -1e9) < 60) police?.complaint('blast', v, 3);
@@ -1357,9 +1361,11 @@ SOOT.onBeforeCompile = (sh) => {
       totalEmissiveRadiance += vec3(1., .17, .02) * uEmber * smoothstep(.44, .26, burnA) * smoothstep(.45, .85, burnB) * .55;`);
 };
 { const warm = new THREE.Mesh(new THREE.BoxGeometry(.01, .01, .01), SOOT); warm.visible = false; warm.receiveShadow = warm.castShadow = true; warm.userData.warmOnLoad = true; warm.name = 'Burnt shell warm-up'; scene.add(warm); }
+const shellOf = (v) => v.group ? v : isPatrol(v) && v.model?.chassis ? v.model : null;
 function char(v) {
   v.pcol?.setRGB(.012, .011, .01);
-  if (!v.group || v.burnt) return;
+  v = shellOf(v);
+  if (!v || v.burnt) return;
   carProbe?.detach();
   v.burnt = [];
   v.chassis.traverse((o) => {
@@ -1378,7 +1384,7 @@ function unchar(v) {
 function emitCondition(v, dt, focus) {
   const blast = captureFocus ? 0 : burst(v, t);
   if (blast) explode(v, blast);
-  else if (v.condition.blown && v.group && !v.burnt) char(v);
+  else if (v.condition.blown && shellOf(v) && !shellOf(v).burnt) char(v);
   // after the tank the shell burns itself out
   const c = v.condition, left = c?.blown && c.burnUntil ? 1 - (t - c.burnUntil) / 32 : 0;
   if (left > 0) c.embers = Math.min(1, left * 1.6);
@@ -1596,7 +1602,7 @@ function step(dt, draw = true, present = true) {
   for (const k of life.drift) sceneCars.push(k.v);
   if (career?.escort) sceneCars.push(career.escort);
   for (const v of sceneCars) solidCars.push(v);
-  if (police) for (const v of police.active) solidCars.push(v);
+  if (police) for (const v of police.cars) solidCars.push(v);
   if (story?.active) for (const v of story.obstacles) solidCars.push(v);
   for (const v of solidCars) obstacles.push(v);
   if (mode === 'foot' && !storyLock) obstacles.push(walker);

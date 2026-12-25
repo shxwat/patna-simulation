@@ -1130,7 +1130,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     const sample = (x, z) => {
       const h = W.groundAt(x, z);
       const jx = x - cityTransform.origin.x, jz = (z - cityTransform.origin.z) / cityTransform.scaleZ;
-      if (W.maidanTrail?.(x,z) || W.maidanEntry?.(x,z) != null || W.maidanApron?.(x,z) != null || W.dwarGround?.(x,z) != null || W.kucchaAt?.(x, z) || W.underpass.open(x, z) || h < WATER_Y + 0.25 || W.playerHome?.pavedAt(x, z) || W.sprayGarages?.pavedAt(x, z) || W.stationHome?.pavedAt(x, z) || forecourtContains(jx, jz, 1.1)) return [h, 0, 0, 0];
+      if (W.maidanTrail?.(x,z) || W.maidanEntry?.(x,z) != null || W.maidanApron?.(x,z) != null || W.dwarGround?.(x,z) != null || W.kucchaAt?.(x, z) || W.underpass.open(x, z) || h < WATER_Y + 0.25 || W.playerHome?.pavedAt(x, z) || W.sprayGarages?.pavedAt(x, z) || W.stationHome?.pavedAt(x, z) || W.kurjiPaved?.(x, z) || forecourtContains(jx, jz, 1.1)) return [h, 0, 0, 0];
       if (streetCls(x, z, groundDetailRoadMargin) >= 0 ||
           linkIndex.levelAt(x, z, h, groundDetailRoadMargin, null) ||
           streetLift(x, z) !== null) return [h, 0, 0, 0];

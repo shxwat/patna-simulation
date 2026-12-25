@@ -16,6 +16,7 @@ import { VehicleDoor, fitDoorLinings } from '../vehicles/door.js';
 import { SCORPIO_S11 } from '../vehicles/scorpio-s11.js';
 import { buildInterior, CarInterior, lineCabin } from '../vehicles/car-interior.js';
 import { detailTrafficBody, detailTrafficLamp, detailTrafficTyre } from '../vehicles/traffic-car-detail.js';
+import { dressTyre } from '../vehicles/tyre-surface.js';
 import { repair } from '../vehicles/damage.js';
 import { foldPanel, massOf, resolveVehicles, resolvePole, resolveStatic, reportKerb, shellWidth } from '../vehicles/vehicle-contact.js';
 import { advanceRigid, poseRigid } from '../vehicles/rigid-body.js';
@@ -249,6 +250,7 @@ export class PlayerVehicle {
         o.removeFromParent();
         m.decompose(o.position, o.quaternion, o.scale);
         spin.add(o);
+        dressTyre(o, m, (bb.max.y - bb.min.y) / 2);
         if (contactY) {
           if (!loadedMaterials.has(o.material)) {
             const loaded=tyreContact(o.material,contactY);
@@ -260,8 +262,12 @@ export class PlayerVehicle {
       }
       const r = (bb.max.y - bb.min.y) / 2;
       if (!this.trafficOnly && variant === 'Erick') spin.add(rickshawRim(variant));
-      if (detailedExterior) spin.add(detailTrafficTyre(r, bb.max.x - bb.min.x));
-      return { pivot, mesh: spin, contactY, front: w.front, r, base: pivot.position.clone() };
+      if (detailedExterior) {
+        const tyre = detailTrafficTyre(r, bb.max.x - bb.min.x);
+        tyre.updateMatrix(); dressTyre(tyre, tyre.matrix, r);
+        spin.add(tyre);
+      }
+      return { pivot, mesh: spin, contactY, front: w.front, r, half: (bb.max.x - bb.min.x) / 2, base: pivot.position.clone() };
     });
     const front = this.wheels.filter((w) => w.front), back = this.wheels.filter((w) => !w.front);
     this.frontAxle = front.length ? front.reduce((n, w) => n + w.pivot.position.z, 0) / front.length : vd.L * 0.31;
@@ -319,7 +325,8 @@ export class PlayerVehicle {
     this.plateId = options.plateId ?? issuePlate();
     this.registration = assignPlates(src, this.plateId);
     if (silhouette) this.body.add(vehicleCaster(silhouette));
-    if (!this.trafficOnly) {
+    // Cars of the traffic share one batch of these. A patrol, an ambulance or an escorted car is not in it.
+    if (!this.trafficOnly || options.patrol || options.contact) {
       const geometry = new THREE.PlaneGeometry(vd.W * 1.55, vd.L * 1.30).rotateX(-Math.PI / 2);
       this.contact = new THREE.Mesh(geometry, contactMaterial()); this.contact.renderOrder = 5;
       this.contact.position.y = .046;

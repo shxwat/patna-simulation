@@ -170,7 +170,7 @@ function hospitalFar() {
 
 export const KURJI_LANDMARKS = [
   { id: 'kurji-hospital', n: 'Kurji Holy Family Hospital gate', x: 1773, z: -2738, out: [.69, .724], build: hospitalGate, far: hospitalFar, solid: [[-2.95, 0, .48, .4, 5.7], [2.95, 0, .48, .4, 5.7], [-4.05, 0, .4, .38, 2.9], [4.05, 0, .4, .38, 2.9]] },
-  { id: 'kurji-church', n: 'Queen of the Apostles Church', x: 2463.95, z: -3912.05, out: [.909, .416], build: church, far: churchFar, solid: [[0, -44, 10.9, 39, 9], [0, -2.4, 12.45, 3.7, 12], [-4.05, 7.3, .5, .5, 5], [4.05, 7.3, .5, .5, 5], [-4.05, 1.1, .5, .5, 5], [4.05, 1.1, .5, .5, 5]] },
+  { id: 'kurji-church', n: 'Queen of the Apostles Church', x: 2463.95, z: -3912.05, out: [.909, .416], build: church, far: churchFar, floor: [5.3, -.2, 8.2], solid: [[0, -44, 10.9, 39, 9], [0, -2.4, 12.45, 3.7, 12], [-4.05, 7.3, .5, .5, 5], [4.05, 7.3, .5, .5, 5], [-4.05, 1.1, .5, .5, 5], [4.05, 1.1, .5, .5, 5]] },
 ];
 
 export function kurjiLandmarks(scene, W, terrain) {
@@ -181,6 +181,14 @@ export function kurjiLandmarks(scene, W, terrain) {
     const row = { id: L.id, y, near: near.triangles, far: far.triangles };
     placeLandmark(scene, M, L.n, near, far, F, y);
     for (const [a, d, hw, hl, top] of L.solid) { const [x, z] = F.at(a, d); W.addOBB(x, z, hw, hl, F.yaw, y - .3, top); }
+    // a stone floor out in the open, half its width and from where to where: nothing grows through it
+    if (L.floor) {
+      const [half, from, to] = L.floor, [ox, oz] = F.at(0, 0), [ax, az] = F.at(1, 0), [dx, dz] = F.at(0, 1), edge = .7;
+      W.kurjiPaved = (px, pz) => {
+        const u = (px - ox) * (ax - ox) + (pz - oz) * (az - oz), v = (px - ox) * (dx - ox) + (pz - oz) * (dz - oz);
+        return Math.abs(u) < half + edge && v > from - edge && v < to + edge;
+      };
+    }
     built.push(row);
   }
   W.nightSet.push((n) => { M.glass.emissiveIntensity = .5 * n; M.print.emissiveIntensity = .5 * n; });

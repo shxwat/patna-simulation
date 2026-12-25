@@ -1,6 +1,6 @@
 // Cost and shape of a dent. The budgeted dent in src/vehicles/damage.js must
 // give the same panels as the one-frame implementation it replaced, kept below
-// as `reference`. Then it measures the frame cost of a first (cold) and a later
+// as `reference`; both stop a panel at the wheels with the same function. Then it measures the frame cost of a first (cold) and a later
 // (warm) dent on every player car, before and after, and repeats 100 crash and
 // repair cycles to look for leaks.
 //   node tools/dent-cost-test.mjs [Swift,Fortuner] [--runs=3]
@@ -24,7 +24,7 @@ const POSITION = 1e-4,
 // The implementation before budgeted dents (commit c9f7f19), taking THREE as an
 // argument. crumple() follows damage.js: the shape was retuned after that commit. queueDent is not needed: both sides
 // replay the same stored hits.
-function reference(THREE) {
+function reference(THREE, stopAtWheels) {
   // Plastic body damage. Impacts are stored in the vehicle's own frame at the
   // moment of contact, so a tumbling car or a pooled traffic model can replay
   // them. Vehicle meshes share cached geometry. Copy only the panels an impact
@@ -302,6 +302,7 @@ function reference(THREE) {
         const from = q.fromBufferAttribute(base, i).applyMatrix4(toCar);
         const travel = p.distanceTo(from);
         if (travel > LIMIT) p.sub(from).multiplyScalar(LIMIT / travel).add(from);
+        if (c.wheels) stopAtWheels(c.wheels, from, p);   // the one rule both share
         const crush = geometry.attributes.crush;
         crush.setX(i, Math.min(1, Math.max(crush.getX(i), travel / 0.2)));
         p.applyMatrix4(toMesh);
@@ -360,7 +361,7 @@ async function inPage({ which, ref, shape, cold }) {
     c = g.car,
     THREE = await import('three'),
     D = await import('./src/vehicles/damage.js'),
-    R = new Function('THREE', `return (${ref})(THREE)`)(THREE);
+    R = new Function('THREE', 'stop', `return (${ref})(THREE, stop)`)(THREE, D.stopAtWheels);
   // The simulation is never stepped, so only this code touches the car's dents.
   g.draw();
   g.draw();

@@ -314,7 +314,7 @@ export function createCameraRig({
       };
       for (const v of traffic.near(camS.pos.x, camS.pos.z, 9, cameraNear)) lens(v);
       for (const v of parked) lens(v);
-      if (police) for (const v of police.active) lens(v);
+      if (police) for (const v of police.cars) lens(v);
       const ease = 1 - Math.exp(-dt * 18);
       camS.pushX = (camS.pushX || 0) + (pushX - (camS.pushX || 0)) * ease;
       camS.pushZ = (camS.pushZ || 0) + (pushZ - (camS.pushZ || 0)) * ease;

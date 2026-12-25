@@ -582,6 +582,27 @@ function shikhara(K, D, x, z, r, y, c) {
 }
 
 // ---------------------------------------------------------------- streaming manager
+// A pool of lamp light 26 m along the road and twice `half` across it, cut into strips where the road surface begins and ends.
+// Neighbouring strips with the same edges become one.
+function poolRows(half, onRoad) {
+  const rows = [], N = 12;
+  for (let i = 0; i < N; i++) {
+    const v0 = -13 + i * 26 / N, v1 = v0 + 26 / N, v = (v0 + v1) / 2, cuts = [-half], road = [onRoad(-half, v)];
+    for (let u = -half; u < half; u += 1) {
+      let a = u, b = Math.min(half, u + 1);
+      const was = road[road.length - 1];
+      if (onRoad(b, v) === was) continue;
+      for (let k = 0; k < 5; k++) { const m = (a + b) / 2; if (onRoad(m, v) === was) a = m; else b = m; }
+      cuts.push(b); road.push(!was);
+    }
+    cuts.push(half);
+    const last = rows[rows.length - 1];
+    if (last && last.road[0] === road[0] && last.cuts.length === cuts.length && cuts.every((c, n) => Math.abs(c - last.cuts[n]) < .12)) last.v1 = v1;
+    else rows.push({ v0, v1, cuts, road });
+  }
+  return rows;
+}
+
 export function realHouses(scene, { buildings, groundAt, streets, pois, streetCls, reserved, clearRoadVolume = () => true, onNight, quality, extraShadow = true }) {
   const low = !!quality.low;
   const RANGE = low ? 230 : 330, DROP = RANGE + 160;
@@ -730,8 +751,14 @@ export function realHouses(scene, { buildings, groundAt, streets, pois, streetCl
         const [u0, v0, u1, v1] = SIGN.lamp, sx = -rz * .1, sz = rx * .1, a = 1.8, b = 2.3, y = g + 6.99, py = Math.max(g, groundAt(x + rx * 5, z + rz * 5) - GROUND) + .17;
         K.quad(S, [[x + rx * a - sx, y, z + rz * a - sz], [x + rx * b - sx, y, z + rz * b - sz], [x + rx * b + sx, y, z + rz * b + sz], [x + rx * a + sx, y, z + rz * a + sz]], [0, -1, 0], [u0, v0, u1, v0, u1, v1, u0, v1], WHITE);
         // the pool lies on the road edge, however wide the footpath behind it is
-        const P = (u, v) => [x + rx * (reach + u) - rz * v, py, z + rz * (reach + u) + rx * v];
-        K.quad(L, [P(-half, 13), P(half, 13), P(half, -13), P(-half, -13)], [0, 1, 0], [0, 0, 1, 0, 1, 1, 0, 1], LED);
+        const P = (u, v, y) => [x + rx * (reach + u) - rz * v, y, z + rz * (reach + u) + rx * v];
+        // Footpaths stand a kerb above the road. The light lies on whichever is there, or it would hang over the tarmac
+        // and wash across the foot of every tyre, or be buried under the pavement at a corner.
+        for (const { v0, v1, cuts, road } of poolRows(half, (u, v) => { const p = P(u, v, 0); return streetCls(p[0], p[2], 0) >= 0; }))
+          for (let n = 0; n + 1 < cuts.length; n++) {
+            const a = cuts[n], b = cuts[n + 1], y = road[n] ? py - .095 : py, [ua, ub, va, vb] = [(a + half) / (half * 2), (b + half) / (half * 2), .5 - v1 / 26, .5 - v0 / 26];
+            K.quad(L, [P(a, v1, y), P(b, v1, y), P(b, v0, y), P(a, v0, y)], [0, 1, 0], [ua, va, ub, va, ub, vb, ua, vb], LED);
+          }
       }
       const service = !low && (!!frontage(x,z) || hash2(x,z)<.58);
       if (service && !bare) {

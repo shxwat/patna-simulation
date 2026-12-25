@@ -227,24 +227,8 @@ export function detailTrafficTyre(radius, width) {
     tyreGeometry = new THREE.LatheGeometry(profile.map(([r, x]) => new THREE.Vector2(r, x)), 56)
       .rotateZ(-Math.PI / 2);
 
-    // A repeatable asymmetric tread with two drainage channels and short sipes.
-    // Single low-amplitude bump texture shared by all the detailed tyres.
-    const tread = makeCanvas(256, 128), ctx = tread.getContext('2d');
-    ctx.fillStyle = '#9b9b9b'; ctx.fillRect(0, 0, 256, 128);
-    ctx.fillStyle = '#4c4c4c';
-    for (const y of [47, 79]) ctx.fillRect(0, y, 256, 2);
-    ctx.strokeStyle = '#676767'; ctx.lineWidth = 1.3;
-    for (let x = -16; x < 256; x += 8) {
-      ctx.beginPath();
-      ctx.moveTo(x, 38); ctx.lineTo(x + 4, 47); ctx.lineTo(x + 1, 55);
-      ctx.moveTo(x + 4, 70); ctx.lineTo(x + 8, 79); ctx.lineTo(x + 4, 88);
-      ctx.stroke();
-    }
-    const bumpMap = new THREE.CanvasTexture(tread);
-    bumpMap.anisotropy = 8;
-    tyreMaterial = new THREE.MeshStandardMaterial({
-      color: 0x242523, roughness: .86, metalness: 0, bumpMap, bumpScale: .0014,
-    });
+    // tread and sidewall: tyre-surface.js
+    tyreMaterial = new THREE.MeshStandardMaterial({ name: 'tyre_rubber', color: 0x242523, roughness: .86, metalness: 0 });
   }
   const tyre = new THREE.Mesh(tyreGeometry, tyreMaterial);
   tyre.scale.set(width, radius, radius);

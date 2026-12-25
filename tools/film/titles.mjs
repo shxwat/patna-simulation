@@ -5,14 +5,15 @@ const out = path.resolve(process.argv[2]), only = process.argv[3]?.split(',').ma
 fs.mkdirSync(out, { recursive: true });
 // Teko (OFL) with its Devanagari glyphs: the game ships only a Latin subset of it
 const face = (name, file) => `@font-face{font-family:${name};font-weight:300 900;src:url(data:font/ttf;base64,${fs.readFileSync(path.join(ROOT, file)).toString('base64')})}`;
+const X = 12;   // the five extra bars of city (score.py)
 export const CARDS = [
   { a: 1.5, b: 4.5, kind: 'quiet', t: 'गंगा किनारे एक शहर है' },
-  { a: 12.05, b: 13.1, kind: 'place', t: 'बोरिंग रोड' }, { a: 14.5, b: 16.6, kind: 'place', t: 'पटना जंक्शन' }, { a: 19.25, b: 20.3, kind: 'place', t: 'मरीन ड्राइव' },
-  { a: 20.5, b: 21.55, kind: 'slam', t: 'रास्ता छोड़ो' },
-  { a: 38.6, b: 40.1, kind: 'word', t: 'टूटी गाड़ी अंदर' }, { a: 44.1, b: 45.5, kind: 'word', t: 'नई गाड़ी बाहर' },
-  { a: 50.5, b: 52.1, kind: 'word', t: 'पुलिस पीछे है' },
-  { a: 59.5, b: 62.2, kind: 'quiet', t: 'शहर की सबसे ऊँची छत' },
-  { a: 72.0, b: 80.4, kind: 'title', t: 'PATNA|SIMULATION', s: 'अब पटना तुम्हारा है', n: 'पूरी फ़िल्म असली गेम के अंदर शूट हुई है' }];
+  { a: 12.1, b: 14.2, kind: 'place', t: 'बोरिंग रोड' }, { a: 19.3, b: 21.4, kind: 'place', t: 'पटना जंक्शन' }, { a: 22.9, b: 25, kind: 'place', t: 'कुर्जी' }, { a: 26.5, b: 28.6, kind: 'place', t: 'दीघा हाट' }, { a: 31.3, b: 32.35, kind: 'place', t: 'मरीन ड्राइव' },
+  { a: 20.5 + X, b: 21.55 + X, kind: 'slam', t: 'रास्ता छोड़ो' },
+  { a: 38.6 + X, b: 40.1 + X, kind: 'word', t: 'टूटी गाड़ी अंदर' }, { a: 44.1 + X, b: 45.5 + X, kind: 'word', t: 'नई गाड़ी बाहर' },
+  { a: 50.5 + X, b: 52.1 + X, kind: 'word', t: 'पुलिस पीछे है' },
+  { a: 59.5 + X, b: 62.2 + X, kind: 'quiet', t: 'शहर की सबसे ऊँची छत' },
+  { a: 72.0 + X, b: 80.4 + X, kind: 'title', t: 'PATNA|SIMULATION', s: 'अब पटना तुम्हारा है', n: 'पूरी फ़िल्म असली गेम के अंदर शूट हुई है' }];
 if (process.argv[1].endsWith('titles.mjs')) {
   const { browser, context } = await launch({ width: 2560, height: 1440 });
   const page = await context.newPage();
@@ -50,7 +51,7 @@ if (process.argv[1].endsWith('titles.mjs')) {
       return true;
     };
   }, CARDS);
-  const frames = only ? only.map((t) => Math.round(t * 30)) : Array.from({ length: Math.round(80.4 * 30) }, (_, i) => i).filter((f) => CARDS.some((k) => f / 30 >= k.a && f / 30 < k.b));
+  const frames = only ? only.map((t) => Math.round(t * 30)) : Array.from({ length: Math.round((80.4 + X) * 30) }, (_, i) => i).filter((f) => CARDS.some((k) => f / 30 >= k.a && f / 30 < k.b));
   for (const f of frames) { await page.evaluate((T) => window.at(T), f / 30); await page.screenshot({ path: path.join(out, String(f).padStart(5, '0') + '.png'), omitBackground: true, scale: 'device' }); }
   console.log(frames.length + ' title frames'); await browser.close();
 }

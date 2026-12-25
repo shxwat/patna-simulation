@@ -153,26 +153,35 @@ export function engineFire(scene, { low = false, floorAt = null, lights = null }
   scene.add(scrap);
 
   // The burnt patch it leaves on the road.
-  const marks = [], markGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  const marks = [], CELLS = low ? 8 : 12, ROW = CELLS + 1, markGeo = new THREE.PlaneGeometry(1, 1, CELLS, CELLS).rotateX(-Math.PI / 2);
   const markMat = new THREE.ShaderMaterial({
     uniforms: { billow: uniforms.billow, gain: { value: .93 } }, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
     vertexShader: 'varying vec2 u; void main(){ u = uv * 2. - 1.; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
     fragmentShader: `uniform sampler2D billow; uniform float gain; varying vec2 u;
       void main(){ float r = length(u), a = atan(u.y, u.x), n = texture2D(billow, u * .4 + .2).g, s = texture2D(billow, vec2(a * .3183099 + r * .12, r * .16)).g, f = texture2D(billow, u * 1.7).g;
-        float d = smoothstep(1., .3, r + (n - .5) * .8 + (f - .5) * .3 + (s - .5) * .42 * r) * (.75 + .5 * f); gl_FragColor = vec4(vec3(.006, .005, .004), d * gain); }`,
+        float d = smoothstep(1., .3, r + (n - .5) * .8 + (f - .5) * .3 + (s - .5) * .42 * r) * (.75 + .5 * f) * (1. - smoothstep(.72, 1., r)); gl_FragColor = vec4(vec3(.006, .005, .004), d * gain); }`,
   });
   for (let i = 0; i < 4; i++) {
-    const m = marks[i] = new THREE.Mesh(markGeo, markMat);
+    const m = marks[i] = new THREE.Mesh(i ? markGeo.clone() : markGeo, markMat);
     m.renderOrder = 1; m.name = 'Scorched road'; m.visible = false; m.userData.noReflect = m.userData.warmOnLoad = true; scene.add(m);
   }
   let markNext = 0;
   function mark(x, y, z, size) {
     const m = marks[markNext]; m.visible = true;
     markNext = (markNext + 1) % 4;
-    const h = (a, b) => floorAt?.(x + a, z + b, y) ?? y, dx = (h(1.5, 0) - h(-1.5, 0)) / 3, dz = (h(0, 1.5) - h(0, -1.5)) / 3;
-    m.position.set(x, h(0, 0) + .03, z);
-    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(-dx, 1, -dz).normalize());
-    m.rotateY(markNext * 2.1); m.scale.set(size, 1, size);
+    // It lies on whatever is there: road, kerb and footpath each at their own height.
+    const turn = markNext * 2.1, c = Math.cos(turn) * size, n = Math.sin(turn) * size, a = m.geometry.attributes.position, base = floorAt?.(x, z, y) ?? y, high = [];
+    for (let i = 0; i < a.count; i++) {
+      const h = floorAt?.(x + a.getX(i) * c + a.getZ(i) * n, z - a.getX(i) * n + a.getZ(i) * c, y) ?? base;
+      high.push(Math.abs(h - base) < 1.5 ? h : base);
+    }
+    for (let i = 0; i < a.count; i++) {   // beside a kerb the lower corner comes up too, or the edge of the stone would cut through
+      let top = high[i];
+      for (const k of [i % ROW ? i - 1 : i, i % ROW < CELLS ? i + 1 : i, i - ROW, i + ROW]) if (high[k] - high[i] > .07 && high[k] - high[i] < .35) top = Math.max(top, high[k]);
+      a.setY(i, top - base + .03);
+    }
+    a.needsUpdate = true; m.geometry.computeBoundingSphere();
+    m.position.set(x, base, z); m.rotation.y = turn; m.scale.set(size, 1, size);
   }
 
   const pool = Array.from({ length: capacity }, () => ({ life: 0 })), order = [];

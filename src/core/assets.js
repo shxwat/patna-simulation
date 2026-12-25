@@ -18,6 +18,7 @@ import { roadBike } from '../vehicles/road-bike.js';
 import { commuterBike } from '../vehicles/commuter.js';
 import { dressUsedBike } from '../vehicles/used-bike.js';
 import { roadPaint, crackedGlass } from '../vehicles/finish.js';
+import { tyreSurface, mendTyres } from '../vehicles/tyre-surface.js';
 import * as THREE from 'three';
 import { gltfLoader, initAssetCache, texture as sharedTexture } from './asset-cache.js';
 import { weldVehicle } from './weld-vehicle.js';
@@ -97,21 +98,8 @@ export function solidPatch(sh) {
 // is the tyre (rims end at ~0.6 r): rubber black and matte whatever the source atlas painted there
 // (several models ship light-grey 'toy' tyres).
 export function tyrePatch(sh) {
-  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float tyre; attribute vec4 wc; varying vec3 vHub;')
-    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHub = vec3((position.yz - wc.yz) / max(tyre, 1e-3), tyre);');
-  sh.fragmentShader = sh.fragmentShader
-    .replace('#include <common>', '#include <common>\nvarying vec3 vHub;')
-    .replace('#include <color_fragment>', `#include <color_fragment>
-      float hubRadius=length(vHub.xy);
-      float vTyre=vHub.z>0.?smoothstep(.67,.71,hubRadius):0.;
-      float bandAA=max(.002,fwidth(hubRadius));
-      float ribs=(1.-smoothstep(.012,.06,bandAA))*
-        (1.-smoothstep(.004,.009+bandAA,min(abs(hubRadius-.745),abs(hubRadius-.91))));
-      float shoulder=smoothstep(.84,.96,hubRadius);
-      vec3 rubber=min(diffuseColor.rgb,vec3(.018))*.71+vec3(.0055,.005,.0044);
-      rubber*=1.+ribs*.34-shoulder*.17;
-      diffuseColor.rgb=mix(diffuseColor.rgb,rubber,vTyre);`)
-    .replace('#include <normal_fragment_begin>', 'roughnessFactor = mix(roughnessFactor, .86, vTyre); metalnessFactor = mix(metalnessFactor, 0., vTyre);\n#include <normal_fragment_begin>');
+  tyreSurface(sh, 'attribute float tyre; attribute vec4 wc;', 'vec4(position.x - wc.x, (position.yz - wc.yz) / max(tyre, 1e-3), tyre > 0. ? normal.x : 9.)',
+    'abs(vWheel.w)<2.?smoothstep(.67,.71,tyreR):0.');
 }
 // Static (parked) wheel material: tyre band only, no spin.
 const _tyreMats = new Map();
@@ -571,6 +559,7 @@ async function finishHighModel(name, pending) {
     polishCar(h, true);
     fitRegistrations(h, name);
     dressIndianCar(h, name);
+    mendTyres(h, name, vehiclePartName);
     if (name === 'Erick') h.add(localTrim(name));
     fitLamps(h, name, vehiclePartName, A.veh[name].lift);
     lampPatches(h, name, vehiclePartName, A.veh[name].lift);
@@ -613,6 +602,7 @@ async function loadVehicles(quality, requested) {
     polishCar(node);
     fitRegistrations(node, CARS[i]);
     dressIndianCar(node, CARS[i]);
+    mendTyres(node, CARS[i], vehiclePartName);
     const bolero = CARS[i] === 'Bolero' && glazeTrafficCar(node, true);
     if (bolero) {
       // Retain the authored hinges, grip anchors and wheel geometry.

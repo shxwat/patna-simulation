@@ -87,7 +87,8 @@ export const dentsPending = (c) => active.has(c);
 // The first dent of a session would otherwise pay for compiling this code.
 // A small panel off the scene is dented once, within the budget, while the
 // first car's grids are built.
-const rehearsal = { model: true, type: 'car', x: 0, y: 0, z: 0, yaw: 0, group: new Group(), chassis: new Group(), body: new Group() };
+const rehearsal = { model: true, type: 'car', x: 0, y: 0, z: 0, yaw: 0, group: new Group(), chassis: new Group(), body: new Group(),
+  wheels: [-0.8, 0.8].map((x) => ({ base: new Vector3(x, 0.33, 0.9), r: 0.33, half: 0.12 })) };
 function rehearse() {
   prepared.add(rehearsal);
   const { group, chassis, body } = rehearsal;
@@ -275,6 +276,25 @@ function crumple(point, hit, out) {
   return push;
 }
 
+// A tyre does not give way. A panel pushed in beside one stops at its wall, and a crushed corner at its tread, or
+// the wheel would stand clear of the car. `from` is where the point started, `to` where the dent wants it.
+const ease = (t) => (t <= 0 ? 1 : t >= 1 ? 0 : 1 - t * t * (3 - 2 * t));
+export function stopAtWheels(wheels, from, to) {
+  for (const { base, r, half } of wheels) {
+    const s = base.x < 0 ? -1 : 1, x = from.x * s, dz = from.z - base.z;
+    if (!half || x <= 0 || dz > r * 3 || dz < -r * 3) continue;
+    const inner = base.x * s - half, dy = from.y - base.y;
+    if (x > inner) {
+      const held = ease((Math.hypot(dy, dz) / r - 1.25) / 0.85);
+      if (held) to.x = s * Math.max(to.x * s, Math.min(x, inner + half * 2 + 0.012) - LIMIT * (1 - held));
+    }
+    const end = Math.sign(dz), over = Math.abs(dz);
+    if (over < r * 0.8) continue;
+    const held = ease((inner - 0.04 - x) / 0.32) * ease((dy / r - 1.05) / 0.9);
+    if (held) to.z = base.z + end * Math.max((to.z - base.z) * end, Math.min(over, r + 0.02) - LIMIT * (1 - held));
+  }
+}
+
 const floats = (attribute) => {
   const array = new Float32Array(attribute.count * 3);
   for (let i = 0; i < attribute.count; i++) {
@@ -442,6 +462,7 @@ function dentVisit(job, i, along, y, side, rx, ry, rz) {
   const from = q.set(B[i * 3], B[i * 3 + 1], B[i * 3 + 2]).applyMatrix4(toCar);
   const travel = p.distanceTo(from);
   if (travel > LIMIT) p.sub(from).multiplyScalar(LIMIT / travel).add(from);
+  if (job.car.wheels) stopAtWheels(job.car.wheels, from, p);
   C[i] = Math.min(1, Math.max(C[i], travel / 0.2));
   p.applyMatrix4(toMesh);
   W[i * 3] = p.x;
@@ -567,12 +588,13 @@ function scan(job, visit) {
     order = job.index.order,
     m = toCar.elements,
     { nx, ny, nz } = hit;
+  let seen = 0;   // counted here: the rows are short, and few of them hold a round number
   const ox = m[12] - hit.x,
     oy = m[13] - hit.y,
     oz = m[14] - hit.z;
   for (; job.r < job.rowN; job.r += 2, job.k = rows[job.r]) {
     for (let k = job.k, last = rows[job.r + 1]; k < last; k++) {
-      if ((k & 255) === 0 && performance.now() > deadline) {
+      if ((++seen & 127) === 0 && performance.now() > deadline) {
         job.k = k;
         return false;
       }
