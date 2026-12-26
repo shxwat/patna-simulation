@@ -19,7 +19,7 @@ export const driveMinutes = (metres) => Math.max(1, Math.round(metres / (7 + Mat
 export function lanesNear(paths, pin, { bike = false, wide = false } = {}, count = 40) {
   const found = [];
   for (const path of paths) {
-    if (!path.nearest || path.n < 60 || path.blind || path.autoStand || path.connector) continue;
+    if (!path.nearest || path.n < 60 || path.autoStand || path.connector) continue;
     if ((path.bikesOnly && !bike) || (path.residential && wide)) continue;
     let best = Infinity, at = 0;
     for (let i = 0; i < path.n; i += CELL) {
@@ -32,10 +32,13 @@ export function lanesNear(paths, pin, { bike = false, wide = false } = {}, count
   const spots = [];
   for (const { path, i } of found.slice(0, 24)) {
     const s = path.nearest(pin.x, pin.z, i * path.spacing, CELL + 2), end = path.open === false ? -1 : 12;
+    // Traffic marks a lane blind once a car finds no way on at its end. The rest of it is as good as ever: the whole of
+    // Gandhi Setu was left out for the sake of its last few metres.
+    const last = path.len - (path.blind ? 60 : Math.max(end, 0));
     // the place itself, then a little further along it each way
     for (const step of [0, 9, -9, 20, -20, 34, -34]) {
       const t = s + step;
-      if (t < end || t > path.len - Math.max(end, 0) || (path.straight && !path.straight(t))) continue;
+      if (t < end || t > last || (path.straight && !path.straight(t))) continue;
       const p = path.sample(t, {});
       spots.push({ path, s: t, d: Math.hypot(p.x - pin.x, p.z - pin.z) });
     }
@@ -99,11 +102,11 @@ export function createFastTravel(game) {
     if (game.occupied) return 'Finish what you are doing first';
     if (game.mode === 'car' && game.wrecked) return 'This vehicle cannot be driven';
     const p = actor();
-    if (Math.hypot(p.x - pin.x, p.z - pin.z) < NEAR) return 'You are already there';
+    if (Math.hypot(p.x - pin.x, p.z - pin.z) < NEAR) return 'Too close to travel, go there on ' + (game.mode === 'car' ? 'wheels' : 'foot');
     const [road] = spotsFor(pin);
     if (!road) return 'No road near this pin';
     const at = road.p || road.path.sample(road.s, {});
-    if (Math.hypot(p.x - at.x, p.z - at.z) < NEAR) return 'You are already on the road nearest the pin';
+    if (Math.hypot(p.x - at.x, p.z - at.z) < NEAR) return 'No road goes closer to this pin than where you are';
     return '';
   };
   T.minutes = (pin, metres) => driveMinutes(metres > 0 ? metres : Math.hypot(actor().x - pin.x, actor().z - pin.z) * 1.35);

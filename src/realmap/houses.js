@@ -92,7 +92,7 @@ export function specFor(b, landmark) {
 class PolyKit extends HouseKit {
   constructor() { super({ ground: GROUND }); this.at(0, 0, 0); this.cx = 0; this.tiles = new Map(); }
   tile() {
-    if (!this.T) this.T = { W: new KBuf(true), D: new KBuf(false, true), Y: new KBuf(false), G: new KBuf(true), S: new KBuf(true), L: new KBuf(true), E: new KBuf(true), O: new AOBuf(), solids: [], boards: [], yards: [] };
+    if (!this.T) this.T = { W: new KBuf(true), D: new KBuf(false, true), Y: new KBuf(false), G: new KBuf(true), S: new KBuf(true), L: new KBuf(true), E: new KBuf(true), O: new AOBuf(), solids: [], treads: [], boards: [], yards: [] };
     return this.T;
   }
 }
@@ -294,6 +294,7 @@ function polyHouse(K, b, ctx) {
               const depth=.30-j*.09;
               box(0,depth-.01,.114+j*.168,edge+.14-j*.035,depth,.084,concrete);
             }
+            K.tile().treads.push([x,z,ux,uz,nx,nz,edge+.14,K.ground+.03]);
           }
           if (hash2(x,z)>.42) {
             const u=edge+.29, metal=col.setHex(0x545957).clone();
@@ -1064,7 +1065,21 @@ export function realHouses(scene, { buildings, groundAt, streets, pois, streetCl
       return Math.max(byHouse, cls >= 0 && cls <= 3 ? .85 : cls === 4 ? .6 : 0) * (reserved?.(x, z, 0) ? 0 : 1);
     });
   };
-  const solidify = (t) => { tread(t); t.solid = (t.solids || []).map((o) => api.addSolid?.(...o)).filter(Boolean); };
+  // The steps drawn before a front door bear whoever goes up them. Shoes sank into them while they were only a picture.
+  const steps = new Map(), STEP_CELL = 4, stepKey = (x, z) => Math.floor(x / STEP_CELL) + ':' + Math.floor(z / STEP_CELL);
+  const eachStepCell = (s, fn) => { for (const a of [-1, 1]) for (const b of [-1, 1]) fn(stepKey(s[0] + a * 1.6, s[1] + b * 1.6)); };
+  const layStep = (s) => eachStepCell(s, (k) => { const list = steps.get(k); if (!list) steps.set(k, [s]); else if (!list.includes(s)) list.push(s); });
+  const liftStep = (s) => eachStepCell(s, (k) => { const list = steps.get(k)?.filter((o) => o !== s); if (list?.length) steps.set(k, list); else steps.delete(k); });
+  const stepAt = (x, z) => {
+    let top = null;
+    for (const [sx, sz, ux, uz, nx, nz, half, base] of steps.get(stepKey(x, z)) || []) {
+      const u = Math.abs((x - sx) * ux + (z - sz) * uz), v = (x - sx) * nx + (z - sz) * nz;
+      if (v < -.05) continue;
+      for (let j = 2; j >= 0; j--) if (v < .59 - j * .18 && u < half - j * .035) { top = Math.max(top ?? -1e9, base + .168 * (j + 1)); break; }
+    }
+    return top;
+  };
+  const solidify = (t) => { tread(t); t.treads?.forEach(layStep); t.solid = (t.solids || []).map((o) => api.addSolid?.(...o)).filter(Boolean); };
   const begin = (t) => { K.job = { t, i: 0, y: 0, poles: false, p: 0, T: null, out: [] }; };
   const publish = mesh => {
     scene.tileBounds?.add(mesh);
@@ -1074,6 +1089,7 @@ export function realHouses(scene, { buildings, groundAt, streets, pois, streetCl
     for (const m of t.meshes) { scene.tileBounds?.remove(m); scene.remove(m); m.geometry.dispose(); }
     t.meshes = t.yard = null;
     if (t.solid?.length) api.removeSolids?.(t.solid);
+    if (t.solid) t.treads?.forEach(liftStep);
     treadTown(t.x - TILE / 2, t.z - TILE / 2, TILE, null);
     t.solid = null;
     for (let i = show.length - 1; i >= 0; i--) if (show[i].tile === t) show.splice(i, 1);
@@ -1085,6 +1101,7 @@ export function realHouses(scene, { buildings, groundAt, streets, pois, streetCl
   const BUDGET = 2.5;   // ms of house building per frame
   const api = {
     stats, tiles: list, plaster: detailMat, poleNear: poleBeside,
+    stepAt,
     rush: false,   // behind the loading screen: build with the whole frame
     // metres to the nearest block whose houses are still to come (from the last update)
     get missing() {
@@ -1165,7 +1182,7 @@ export function realHouses(scene, { buildings, groundAt, streets, pois, streetCl
       while (K.job || cursor < pending.length) {
         if (!K.job) begin(pending[cursor++][1]);
         if (!work(until)) break;
-        const t = K.job.t, out = K.job.out; t.solids = K.job.T?.solids; K.job = null;
+        const t = K.job.t, out = K.job.out; t.solids = K.job.T?.solids; t.treads = K.job.T?.treads; K.job = null;
         t.meshes = out; stats.built++; stats.live++;
         if (force) { solidify(t); for (const m of out) publish(m); }
         else show.push({ tile: t, uploaded: 0 });

@@ -63,6 +63,7 @@ export function buildCheckpoints(scene, world, sites, city=[]) {
       posts.setMatrixAt(2*i+(side+1)/2,m.setPosition(a,y+1.275,b));
       world.addOBB(a,b,.055,.055,yaw,y,2.55);
     }
+    world.addOBB(x,z,1.05,.05,yaw,y+1.45,1.6);   // the board hangs at the height of a head
     world.checkpoints.push(p);
   }
   const geo = new THREE.BufferGeometry();

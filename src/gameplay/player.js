@@ -1,3 +1,4 @@
+import { lieClear } from '../people/lying.js';
 import { driverFits } from '../vehicles/driver-fit.js';
 import { rickshawRim } from '../vehicles/local-trim.js';
 import { assignPlates, issuePlate } from '../vehicles/registration.js';
@@ -507,7 +508,10 @@ export class PlayerVehicle {
     this.aqua = Math.max(0, (this.aqua || 0) - dt); this.aquaCd = Math.max(0, (this.aquaCd || 0) - dt);
     const aquaK = this.aqua > 0 ? 0.3 : 1;
     const stopping = hand || (brake && !reversing) || (throttle && forward < -.08);
-    const grade = drive && !stopping && !reversing ? Math.sin(this.slope || 0) * 9.81 : 0;
+    // Left alone on a slope at walking pace or less the vehicle is held, as by a handbrake: a car set down on the river
+    // bank rolled off backwards by itself.
+    const held = drive && !throttle && !brake && !hand && Math.abs(forward) < 1.2 && Math.abs(this.slope || 0) < .5 && !(this.rigid && this.rigid.up < .8);
+    const grade = drive && !held && !stopping && !reversing ? Math.sin(this.slope || 0) * 9.81 : 0;
     let speed, yawRate, sin, cos, dyn = null;
     if (this.v2) {
       // rigid-body model: forces at the tyres, weight carried by the sprung body (src/vehicles/vehicle-dynamics.js)
@@ -522,6 +526,7 @@ export class PlayerVehicle {
       this.steerAngle = ctl.delta;
       ctl.grip = (offRoad ? .68 : this.envGrip !== undefined ? 0.4 + 0.6 * tr : 1 - wet * .17) * aquaK;
       ctl.grade = grade;
+      if (held) ctl.brake = Math.max(ctl.brake, m * 5);   // in the solver with weight on each wheel the slope pulls of itself
       ctl.rock = drive ? rockTorque(this, steer, dt) : 0;
       dyn = this.useRigid ? advanceRigid(this, world, dt, ctl) : stepDynamics(this, dt, ctl);
       speed = dyn.u; yawRate = dyn.r;
@@ -583,6 +588,8 @@ export class PlayerVehicle {
     }
     this.vf = this.vx * Math.sin(this.yaw) + this.vz * Math.cos(this.yaw);
     this.speed = Math.hypot(this.vx, this.vz);
+    // Pushed about in the corner of two walls the middle of the car can come out on their far side: it stays where it was.
+    if (world.wallBetween?.(oldX, oldZ, this.x, this.z, this.y)) { this.x = oldX; this.z = oldZ; this.vx *= .3; this.vz *= .3; }
     const displacement = (this.x - oldX) * sin + (this.z - oldZ) * cos;
     this.travel = THREE.MathUtils.clamp(displacement, -Math.abs(speed * dt) * 1.1, Math.abs(speed * dt) * 1.1);
     this.yawTravel = this.yaw - oldYaw;
@@ -1006,6 +1013,8 @@ export class Walker {
     }
     const b = bounds(this.x, this.z, this.r, world, true, this._px, this.y);
     if (b) { this.x += b.x; this.z += b.z; }
+    if (world.wallBetween?.(beforeX, beforeZ, this.x, this.z, this.y)) { this.x = beforeX; this.z = beforeZ; }
+    if (down && this.ground) lieClear(world, this, dt);
     for (const q of pedestrians) {
       const dx = this.x - q.x, dz = this.z - q.z, dist = Math.hypot(dx, dz);
       const clearance = q.mode === 'sit' ? 0.56 : 0.69;

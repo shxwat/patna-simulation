@@ -92,7 +92,7 @@ const BOARDS = [
 export const BOARD_TRADES = BOARDS.map((b) => b[3]);
 // What stands on the shelves behind an open front with this board, as the wall atlas paints them: jars and packets
 // serve many trades, the other shelves only their own. '' is a shop the atlas has no shelves for: it hangs over a shutter.
-const TRADE_SHELF = { medical: 'medical', mobile: 'mobile', books: 'books', furniture: 'furniture', cloth: 'cloth', plain: '', travel: '' };
+const TRADE_SHELF = { medical: 'medical', mobile: 'mobile', books: 'books', furniture: 'furniture', cloth: 'cloth', plain: '', travel: '', hardware: '', tyre: '' };
 export const BOARD_SHELF = BOARDS.map((b) => b[7] ?? TRADE_SHELF[b[3]] ?? 'jars');
 
 const HOARDINGS = [

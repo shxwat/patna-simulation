@@ -30,6 +30,7 @@ import { streetFootpath, streetWidth } from './network.js';
 import { streetCrowdLayout, streetThelaSpots } from './bailey-road.js';
 import { StateStore } from '../stream/state.js';   // sim14: persistent entity state
 import { person } from '../people/person.js';
+import { placeName } from './place-names.js';
 import { cityTransform } from '../locations/patna-junction/geo.js';
 import { onSprayLot } from '../gameplay/spray-lots.js';
 
@@ -261,7 +262,7 @@ export function realLife(scene, world, quality = {}, paths = []) {
     const yawT = (p) => Math.atan2(p.tx, p.tz);
     for (let k = 0; k < 4; k++) { const p = Fc.at(s0 - k * 2.6, CW_OUT - .9 - k * 0.02); items.push({ kind: 'bar', x: p.x, z: p.z, y: 0, yaw: yawT(p) + 0.18 + (R() - 0.5) * 0.12 }); }
     for (let k = 0; k < 9; k++) { const p = Fc.at(s0 - 12 - k * 3, CW_OUT - 1.05); items.push({ kind: 'cone', x: p.x, z: p.z, y: 0, yaw: 0 }); }
-    { const p = Fc.at(s0 + 6, CW_IN + 0.5); items.push({ kind: 'bar', x: p.x, z: p.z, y: 0, yaw: yawT(p) + Math.PI / 2 }); }
+    { const p = Fc.at(s0 + 6, CW_IN + 0.05); items.push({ kind: 'bar', x: p.x, z: p.z, y: 0, yaw: yawT(p) + Math.PI / 2 }); }
     // The road has no room for a standing jeep: buses in the slow lane queued behind it. Both jeeps stand on the promenade
     // across the kerb, at the nearest gap between the stalls (whose customers' bikes stand by the kerb too); on the viaduct
     // there is no such place and the barriers do alone.
@@ -427,7 +428,8 @@ export function realLife(scene, world, quality = {}, paths = []) {
     }
     // nobody parks in the mouth of a drive-in garage
     for (let i = bikes.length; i--;) if (onSprayLot(bikes[i].x, bikes[i].z, 1.2)) bikes.splice(i, 1);
-    for (const b of bikes) b.box = W.addOBB(b.x, b.z, 0.42, 1.05, b.yaw, b.y, 1.4);
+    // Anybody's to take, as the parked cars are (main.js nearestEnterable).
+    for (const b of bikes) { b.obb = b.box = W.addOBB(b.x, b.z, 0.42, 1.05, b.yaw, b.y, 1.4); b.type = 'bike'; b.parked = true; const { W: w, L, H } = A.veh[b.variant]; b.dims = { W: w, L, H }; }
     W.parkedBikes = bikes;
     // Street clutter and trees are laid out later, tile by tile: they ask here whether a parked vehicle or a stall
     // already has the place.
@@ -488,7 +490,7 @@ export function realLife(scene, world, quality = {}, paths = []) {
             return level ? heights : null;
           };
           let heights = null, moved = [0, 0];
-          for (const aside of v.dims ? [0, .2, -.2, .4, -.4] : [0]) for (const along of [0, .1, -.1, .2, -.2, .3, -.3, .4, -.4]) {
+          for (const aside of v.dims && v.type !== 'bike' ? [0, .2, -.2, .4, -.4] : [0]) for (const along of [0, .1, -.1, .2, -.2, .3, -.3, .4, -.4]) {
             if (heights || (aside && W.streetCls(v.x + c * aside, v.z - s * aside, 1.3) >= 0)) continue;
             heights = stand(along, aside); if (heights) moved = [along, aside];
           }
@@ -578,7 +580,7 @@ export function realLife(scene, world, quality = {}, paths = []) {
       if (W.unifiedCity && inBazaar(x,z)) return "Hathwa Market · Bakarganj";
       const f = F.near(x, z, zq.i ?? -1, zq);
       for (const b of bands) if (f.i >= 0 && f.s > b.s0 && f.s < b.s1) { const [lo, hi] = bandU(b, f.s); if (f.u > lo - 4 && f.u < hi + 4) return b.name; }
-      return z0(z, x);
+      return placeName(z0(z, x));
     };
   }
 

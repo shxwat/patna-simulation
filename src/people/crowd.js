@@ -9,6 +9,7 @@ import { AvatarPool, PUNCH_CONTACT, PUNCH_LENGTH, advanceGait } from './people.j
 import { StreetSense } from './street-sense.js';
 import { onDuty as serving } from '../sim/minds.js';
 import { circleOBB, sameLevel, vehicleBox, PavementGrid, separatePedestrian } from '../core/collision.js';
+import { lieClear } from './lying.js';
 import { person } from './person.js';
 
 // Everyone on Ganga Path is a small agent: stand a while (looking around), walk somewhere that fits
@@ -980,6 +981,8 @@ export class Crowd {
           p.timer -= dt; p.fall = Math.min(1, (p.fall || 0) + dt * 3.2);
           // The knock's last key, at .83 s, is its first pose again. A hair before the end they hung half raised over the road.
           p.downT = Math.min((p.downT || 0) + dt, p.fallClip === 'knock' ? .79 : 1e9);
+          p.lying = p.fall < 1 ? 0 : (p.lying || 0) + dt;
+          if (mapped && p.lying < 1.5) lieClear(W, p, dt);
           // With somebody kneeling beside them they stay down until they have their breath back.
           if (p.tended && !p.nursed) { p.nursed = true; p.timer = Math.max(p.timer, rr(7, 11)); }
           if (p.timer <= 0) { p.mode = 'getup'; p.upT = 0; }

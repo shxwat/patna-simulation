@@ -59,10 +59,13 @@ export class VehicleInteractions {
     };
   }
 
+  // Where feet stand: the asphalt lies a few centimetres over the surface the wheels are held on.
+  footing(x, z, y) { return (this.world.walkAt || this.world.heightAt)(x, z, y); }
+
   pointClear(vehicle, x, z, radius, height, crowds = false) {
     const ground = this.world.heightAt(x, z, vehicle.y);
     if (Math.abs(ground - vehicle.y) > .56 || bounds(x, z, radius, this.world, true, vehicle.x, ground)) return false;
-    if (this.world.near(z).some(wall => circleOBB(x, z, radius, wall, undefined, vehicle.y + height))) return false;
+    if (this.world.near(z).some(wall => wall !== vehicle.obb && circleOBB(x, z, radius, wall, undefined, vehicle.y + height))) return false;
     if (this.obstacles(vehicle, x, z).some(v => circleOBB(x, z, radius, vehicleBox(v)))) return false;
     return !crowds || !this.crowd.nearby(x, z, ground, radius + .29).some(p => p.mode !== 'flee');
   }
@@ -152,7 +155,7 @@ export class VehicleInteractions {
   // Ground height where someone climbing out of the wreck `v` can stand, or null: off the road's edge,
   // inside a wall or another vehicle, or a step too high.
   wreckGround(v, x, z, floor, r = .4) {
-    const y = this.world.heightAt(x, z, floor + .6);
+    const y = this.footing(x, z, floor + .6);
     if (Math.abs(y - floor) > .9 || bounds(x, z, r, this.world, true, x, y)) return null;
     if (this.world.near(z).some(wall => circleOBB(x, z, r, wall, undefined, y + .25))) return null;
     return this.obstacles(v, x, z).some(o => circleOBB(x, z, r, vehicleBox(o))) ? null : y;
@@ -202,7 +205,7 @@ export class VehicleInteractions {
       const move = smoothstep(j.flee.t,0,.37) * (1-smoothstep(j.flee.t,.78,1.15));
       const aside = toWorld(v, j.stand.x + j.side * .15 * move,
         j.stand.z + (j.flee.spot.z < j.stand.z - .5 ? .5 : -.7) * move);
-      this.prepareWalker(target.set(aside.x, this.world.heightAt(aside.x, aside.z, v.y), aside.z), v.yaw - j.side * Math.PI * .49, dt, 1);
+      this.prepareWalker(target.set(aside.x, this.footing(aside.x, aside.z, v.y), aside.z), v.yaw - j.side * Math.PI * .49, dt, 1);
       groundShoes(av,this.world,v.y);
       if (v.npc) this.seated(v, dt);
       j.elapsed = 0;
@@ -245,7 +248,7 @@ export class VehicleInteractions {
     // (tight against the median he steps forward into the door's mouth and drags the driver out past
     // his back toward the rear of the car instead)
     const back = toWorld(v, j.stand.x + j.side * (behind ? -.05 : .10) * haul, j.stand.z + (behind ? .48 : -.62) * haul);
-    this.prepareWalker(target.set(back.x, this.world.heightAt(back.x, back.z, v.y), back.z), heading + j.side * (behind ? -.55 : .55) * haul, dt, 1);
+    this.prepareWalker(target.set(back.x, this.footing(back.x, back.z, v.y), back.z), heading + j.side * (behind ? -.55 : .55) * haul, dt, 1);
     const lean = smoothstep(T, 0, REACH * .8) * (1 - smoothstep(T, REACH + HAUL * .38, REACH + HAUL * .72));
     av.bones.Spine?.rotateX(.5 * lean);
     av.root.position.x += Math.sin(heading) * .24 * lean; av.root.position.z += Math.cos(heading) * .24 * lean;
@@ -267,7 +270,7 @@ export class VehicleInteractions {
         av.handTo('Left', wrist, grabW);
       }
     }
-    w.x = back.x; w.z = back.z; w.y = this.world.heightAt(back.x, back.z, v.y);
+    w.x = back.x; w.z = back.z; w.y = this.footing(back.x, back.z, v.y);
     if (npc && !j.released && T >= REACH + HAUL) {
       j.released = true;
       const pos = npc.avatar.root.position;
@@ -342,6 +345,7 @@ export class VehicleInteractions {
   start(target, exiting = false, arrest = null) {
     if (this.active || !target?.v?.dims || target.v.interaction) return false;
     if (this.walker.tumble > 0) return false;
+    if (target.v.locked) { this.message('Handle is locked. Try one at the roadside'); return false; }
     if (overturned(target.v)) {
       if (exiting && (target.v.speed > 1.2 || target.v.rigid?.omega.lengthSq() > .5 || Math.abs(target.v.rigid?.vy || 0) > 1)) { this.message('Still sliding'); return false; }
       const plan = exiting && planWreckExit(target.v, (x, z, floor, r) => this.wreckGround(target.v, x, z, floor, r));
@@ -601,7 +605,7 @@ export class VehicleInteractions {
     if (j.door) return this.cabinTransfer(j, av, u, dt, npc);
     const v = j.pv, bike = v.type === 'bike', stand = npc ? j.npcStand : j.stand;
     const base = toWorld(v, stand.x, stand.z);
-    const ground = this.world.heightAt(base.x, base.z, v.y);
+    const ground = this.footing(base.x, base.z, v.y);
     const scale = npc?.scale ?? v.driver.scale.x;
     const start = smoothstep(u, .04, .47), slide = smoothstep(u, .28, .89), legs = smoothstep(u, .24, .98);
     const entryHeading = v.yaw - j.side * Math.PI * .49;
@@ -649,7 +653,7 @@ export class VehicleInteractions {
   cabinTransfer(j, av, u, dt, npc) {
     const v = j.pv, s = j.side, stand = npc ? j.npcStand : j.stand;
     const base = toWorld(v, stand.x, stand.z);
-    const ground = this.world.heightAt(base.x, base.z, v.y);
+    const ground = this.footing(base.x, base.z, v.y);
     const scale = npc?.scale ?? v.driver.scale.x;
     const seat = npc?.position || v.driver.position;
     const a = j.aperture ||= cabinAperture(v);
@@ -783,7 +787,7 @@ export class VehicleInteractions {
       if (j.stalled > 3.5) { this.finish(j,false); this.message('Path to vehicle blocked'); }
       return true;
     }
-    const at = toWorld(v, j.stand.x, j.stand.z), y = this.world.heightAt(at.x, at.z, v.y);
+    const at = toWorld(v, j.stand.x, j.stand.z), y = this.footing(at.x, at.z, v.y);
     const heading = v.yaw - j.side * Math.PI * .49;
     if (j.phase === 'reach' && j.elapsed < .055 && !this.pointClear(v,at.x,at.z,.38,.24,true)) {
       this.finish(j,false); this.message('The way is blocked'); return false;

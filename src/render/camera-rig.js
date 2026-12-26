@@ -283,6 +283,8 @@ export function createCameraRig({
       camS.boxed = roofed || !!under?.open(px, pz);   // walls close by on both sides: the boom shortens at once
       let floor = roofed ? py : Math.max(world.heightAt(v3.x, v3.z, py), world.tower?.floorAt(v3.x, v3.z, py) ?? -Infinity);
       if (!roofed && floor > py + 3 && camS.boxed) floor = py;
+      // The river can rise round a player who stands still: the lens stays over the water, whose sheet has no underside.
+      if (!roofed && world.waterline && world.waterDepth?.(v3.x, v3.z, py) > 0) floor = Math.max(floor, world.waterline());
       const gh = floor + 0.5;
       camS.gh = camS.gh === undefined ? gh : camS.gh + (gh - camS.gh) * Math.min(1, dt * 4);
       if (v3.y < camS.gh) v3.y = camS.gh;

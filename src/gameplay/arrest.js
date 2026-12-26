@@ -316,6 +316,11 @@ export class Arrest {
       return;
     }
     if (driving) return;
+    // Pulled out half way they were still at the height of the sill, and knelt there in the air.
+    if (!this.fall) {
+      const floor=(this.jobs.world.walkAt || this.jobs.world.heightAt)(w.x,w.z,w.y);
+      w.y=this.physical || w.y<floor ? floor : Math.max(floor,w.y-dt*2.6);
+    }
     const door=this.zone?.door;
     if (door && remaining<2.3 && door.angle>0 && door.request(this,false)) {
       if (!door.step(dt,a=>this.jobs.sweepClear(this.car,door,a))) door.release(this);

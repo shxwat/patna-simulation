@@ -549,7 +549,13 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     if (link && link.d < link.hw - 0.3 && base - link.y > 0.05 && base - link.y < 0.3 && !(y > base - .05 && onAsphalt(x, z))) return link.y;
     return base;
   };
-  W.heightAt = (x, z, y, ground) => heightAt(x, z, y, false, ground);
+  // The earth bank of a ramp on fill carries a car as it carries a walker. Cars drove in under it and saw the road from below.
+  W.heightAt = (x, z, y, ground) => {
+    const h = heightAt(x, z, y, false, ground), bank = y === undefined ? null : banks.at(x, z);
+    if (bank === null || bank <= h + .01 || bank > y + 1.2) return h;
+    const link = linkIndex.query(x, z, y, lq, vehicleLink);
+    return link && link.d < link.hw && Math.abs(h - link.y) < .02 || onAsphalt(x, z) && Math.abs(h - W.groundAt(x, z)) < .02 ? h : bank;
+  };
   W.driveSurfaceAt = (x, z, y) => {
     const h = W.heightAt(x, z, y);
     const main = index.query(x, z, 30, -1, fq);
@@ -581,16 +587,20 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   // (city streets 5 cm over the terrain and their footpaths a 10 cm kerb above that, the Ganga Path asphalt 2 cm
   // over its deck). Bodies and cars keep heightAt; the player's feet and body use this.
   const fq = {};
-  W.walkAt = (x, z, y, ground) => {
+  const footing = (x, z, y, ground) => {
     const h = heightAt(x, z, y, true, ground);
     // the earth bank of a ramp on fill: stand on it where it lies over the ground (the foot of a ramp beside a
     // ghat buried the walker's feet up to half a metre in the drawn bank)
     const bank = banks.at(x, z);
-    if (bank !== null && bank > h + 0.01 && bank - h < 4 && (y === undefined || bank < y + 1.4)) return bank;
+    if (bank !== null && bank > h + 0.01 && (y === undefined ? bank - h < 4 : bank < y + 1.4)) return bank;
     if (Math.abs(h - terrain.at(x, z)) < 0.01) { const l = streetLift(x, z); return l === null ? h : h + l; }
     const r = index.query(x, z, 30, -1, fq);
     if (r && !pastEnd(r) && r.u >= CW_IN && r.u <= CW_OUT && Math.abs(h - r.c.elevation(r.i, r.along)) < 0.01) return h + 0.02;
     return h;
+  };
+  W.walkAt = (x, z, y, ground) => {
+    const h = footing(x, z, y, ground), step = y === undefined ? null : W.doorStepAt?.(x, z) ?? null;
+    return step !== null && step > h && step < h + .8 && step < y + .55 ? step : h;
   };
   // env-life: height of a deck / flyover passing over (x, z) at least 3.2 m above the ground, or null (rain shelter)
   W.overheadAt = (x, z) => {
@@ -729,17 +739,21 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   // Terrain depth is useful for the shoreline. A pedestrian on a raised
   // crossing only wades if water actually reaches the surface underfoot.
   W.waterDepth = (x, z, feet) => {
-    if ((land.classAt(x, z) !== 1 && !bankWater(x,z,terrain)) || river.ghatAt(x, z) !== null) return 0;
-    const level = river.model.inR(x, z) ? waterY(WATER_Y) : WATER_Y;
+    // In the rains the river stands four metres higher: over the sand bars and up the ghat steps, wherever its sheet is
+    // drawn, and not only where the map has it in winter. People walked about under water there.
+    const inRiver = river.model.inR(x, z), level = inRiver ? waterY(WATER_Y) : WATER_Y, steps = river.ghatAt(x, z);
+    if (steps !== null) return level > WATER_Y + .8 ? Math.max(0, level - (feet ?? steps)) : 0;
+    if (!inRiver && land.classAt(x, z) !== 1 && !bankWater(x,z,terrain)) return 0;
     return Math.max(0, level - (feet ?? terrain.at(x, z)));
   };
+  const bedAt = (x, z) => river.ghatAt(x, z) ?? terrain.at(x, z);
   const riverLimit = (x, z, foot) => {
     const limit = foot ? WADE.foot : WADE.car, excess = W.waterDepth(x, z) - limit;
     if (excess <= 0) return null;
-    const gx = (terrain.at(x + 1, z) - terrain.at(x - 1, z)) / 2, gz = (terrain.at(x, z + 1) - terrain.at(x, z - 1)) / 2, g = Math.hypot(gx, gz);
+    const gx = (bedAt(x + 1, z) - bedAt(x - 1, z)) / 2, gz = (bedAt(x, z + 1) - bedAt(x, z - 1)) / 2, g = Math.hypot(gx, gz);
     if (g > 0.03) { const k = Math.min(0.5, excess / g) / g; return { x: gx * k, z: gz * k }; }
     // a flat bed: glide toward the nearest water shallow enough to stand in
-    for (const d of [4, 8, 14, 24]) for (let a = 0; a < 8; a++) {
+    for (const d of [4, 8, 14, 24, 40, 70]) for (let a = 0; a < 8; a++) {
       const ax = x + Math.cos(a * Math.PI / 4) * d, az = z + Math.sin(a * Math.PI / 4) * d;
       if (W.waterDepth(ax, az) < limit) return { x: (ax - x) / d * 0.5, z: (az - z) / d * 0.5 };
     }
@@ -751,8 +765,22 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     if (at === null || Math.abs(y - at) > .6) return false;
     return [[r, 0], [-r, 0], [0, r], [0, -r]].every(([u, v]) => Math.abs(W.heightAt(x + u, z + v, y + .3) - y) < .5);
   };
+  // Earth is solid: where a bank is cut off it stands higher than a step, and there was a way in under it.
+  const earthQuery = {}, buried = (x, z, y) => { const bank = banks.at(x, z); return bank !== null && bank > y + 1.4; };
+  W.buried = buried;
+  const earth = (x, z, y) => {
+    if (!buried(x, z, y)) return null;
+    const link = linkIndex.query(x, z, y, earthQuery);
+    if (link && link.d < link.hw + .5 && Math.abs(link.y - y) < 1 || W.underpass.roofed(x, z)) return null;
+    for (const d of [.4, .9, 1.6]) for (let a = 0; a < 8; a++) {
+      const dx = Math.cos(a * Math.PI / 4) * d, dz = Math.sin(a * Math.PI / 4) * d;
+      if (!buried(x + dx, z + dz, y) && !walls.between(x, z, x + dx, z + dz, y)) return { x: dx, z: dz };
+    }
+    return null;
+  };
   W.bounds = (x, z, r, foot, prevX, y = 0) => {
     { const w = walls.push(x, z, r, y); if (w) return w; }   // the drawn walls of the ramps, for cars too
+    { const w = earth(x, z, y); if (w) return w; }
     if (!foot) for (const island of islands) {
       if (Math.abs(y - island.y) > 1) continue;
       const dx = x - island.x, dz = z - island.z, distance = Math.hypot(dx, dz);
@@ -785,7 +813,9 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
       const besideRamp = link.d >= link.hw + r && Math.abs(y - ground) + .08 < Math.abs(y - link.y);
       if (!besideRamp && Math.abs(y - link.y) < 1.25 && link.y - ground > 1.2) {
         const k = limit / link.d;
-        const push = { x: (x - link.px) * (k - 1), z: (z - link.pz) * (k - 1) };
+        // A little at a time: thrown two metres at once a car landed on the far side of the next wall.
+        const far = link.d - limit, part = Math.min(1, .8 / far) * (k - 1);
+        const push = { x: (x - link.px) * part, z: (z - link.pz) * part };
         // nor over its own wall: a car in the strip beside a ramp was lifted through it onto the ramp
         if ((!db || Math.hypot(push.x, push.z) < Math.hypot(db.x, db.z)) && !walls.between(x, z, x + push.x, z + push.z, y))
           // Where a slip road's edge has no wall and the next road lies level beyond it: drive on. A flyover always has one.
@@ -796,7 +826,10 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     // street level: anywhere on land, buildings are solid; the river can be waded into
     const wet = riverLimit(x, z, foot);
     if (wet) return wet;
-    return pushOutOfBuildings(x, z, r, y);
+    // Beside a bank a step at a time, or the way out of a house led in under the ramp.
+    const out = pushOutOfBuildings(x, z, r, y), far = out ? Math.hypot(out.x, out.z) : 0;
+    if (far > .9 && banks.at(x, z) !== null) { out.x *= .9 / far; out.z *= .9 / far; }
+    return out;
   };
   W.wallBetween = (x, z, u, v, y) => walls.between(x, z, u, v, y);   // whether a ramp's or flyover's wall stands between two places
   W.trafficSurfaceAt = (x, z, y, margin = 0.6) => network.trafficAt(x, z, y, margin);
@@ -856,6 +889,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     W.obbs.push(o); return o;
   };
   houses.addSolid = W.addOBB;
+  W.doorStepAt = houses.stepAt;
   // the earth lanes to the river and the underpasses they take stay open
   houses.laneAt = (x, z, r) => !!W.kucchaAt?.(x, z, r) || !!W.underpass.roofed(x, z) || !!W.underpass.open(x, z);
   houses.occupied = (x, z, r) => { const y = terrain.at(x, z); return W.bounds(x, z, r, true, x, y) || !!W.maidanTrail?.(x, z) || !!W.dividerAt?.(x, z) || houses.laneAt(x, z, r) || !!W.standingAt?.(x, z, r) || W.landClassAt(x, z) === 1; };
@@ -1119,13 +1153,13 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     { const i = Math.max(4, Math.min(eb.n - 5, Math.round(640 / (eb.len / eb.n)))); return W.poseAt(eb.x[i], eb.z[i], 1, 3.1); }
   };
   // Recover on the nearest clear lane, retaining the current deck at crossings.
-  W.resetPose = (car, occupied = () => false) => {
+  W.resetPose = (car, occupied = () => false, wide = false) => {
     const { x, z, y, yaw, dims } = car;
     const radius = dims.W / 2 + 0.1;
     // Some mapped riverside service roads extend well past the waterline.
     // Only stranded vehicles need to search beyond the immediate block.
     const stranded = W.waterDepth(x, z, y) > WADE.car;
-    const reach = stranded ? 180 : 50;
+    const reach = stranded || wide ? 180 : 50;
     const choices = [];
     function candidate(px, pz, level, heading) {
       const score = Math.hypot(px - x, pz - z) + 6 * Math.abs(level - y) + (1 - Math.cos(yaw - heading)) * 2;
@@ -1196,7 +1230,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
       car.yaw = p.yaw;
       return true;
     }
-    return false;
+    return reach < 180 && W.resetPose(car, occupied, true);   // nothing on this block: look further before giving up
   };
 
   // ---------- traffic lanes (phase 3) ----------

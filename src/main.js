@@ -815,6 +815,11 @@ function nearestEnterable() {
   for (const v of parked) check('own', v);
   for (const v of traffic.near(walker.x, walker.z, 9)) check('ai', v);
   for (const v of world.parked) if (v.parked && A.veh[v.variant] && TYPES[v.type]) check('parked', v);
+  for (const v of world.parkedBikes || []) if (!v.gone && Math.abs(v.x - walker.x) < 3 && Math.abs(v.z - walker.z) < 3) {
+    // On the promenade no vehicle can ride: those are locked. The ones left along a street never are.
+    v.locked ??= !v.kerb && !!world.bounds?.(v.x, v.z, .4, false, v.x, v.y);
+    check('parked', v);
+  }
   return best;
 }
 // What the F prompt calls the vehicle: the model for cars, the kind for two- and three-wheelers.
@@ -822,6 +827,7 @@ const MODEL_NAMES = { Motorbike_02: 'scooter', Motorbike_03: 'motorbike', Auto: 
 const takeLabel = (n) => {
   const name = MODEL_NAMES[n.v.variant] || vehicleName(n.v.variant) || (n.v.type === 'bike' ? 'bike' : n.v.type === 'auto' ? 'auto' : n.v.variant);
   if (overturned(n.v)) return 'Overturned ' + name;
+  if (n.v.locked) return name[0].toUpperCase() + name.slice(1) + ' is locked';
   if (n.kind === 'own') return n.v.type === 'bike' ? 'F  Get on the ' + name : 'F  Get in the ' + name;
   return 'F  Take the ' + name;
 };

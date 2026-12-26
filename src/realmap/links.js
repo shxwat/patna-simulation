@@ -322,8 +322,9 @@ class BankIndex {
 // ramp's own limits hold a car on a raised deck only, and nothing held one that came from the road beside the ramp.
 class WallIndex {
   constructor(cell = 16) { this.cell = cell; this.map = new Map(); }
-  add(a, b, top) {
-    const k = this.cell, seg = [a[0], a[2], b[0], b[2], top];
+  // `bottom`: how far down it is solid. A parapet reaches four metres down; the faces of a ramp on fill go to the ground.
+  add(a, b, top, bottom = top - 4) {
+    const k = this.cell, seg = [a[0], a[2], b[0], b[2], top, bottom];
     for (let gx = Math.floor((Math.min(a[0], b[0]) - 1) / k); gx <= Math.floor((Math.max(a[0], b[0]) + 1) / k); gx++)
       for (let gz = Math.floor((Math.min(a[2], b[2]) - 1) / k); gz <= Math.floor((Math.max(a[2], b[2]) + 1) / k); gz++) {
         const key = gx * 100003 + gz; let list = this.map.get(key);
@@ -334,7 +335,7 @@ class WallIndex {
   // whether a wall stands between two places at height y
   between(x, z, u, v, y) {
     const list = this.map.get(Math.floor(x / this.cell) * 100003 + Math.floor(z / this.cell)), side = (ax, az, bx, bz, px, pz) => (bx - ax) * (pz - az) - (bz - az) * (px - ax);
-    return !!list?.some(([ax, az, bx, bz, top]) => y <= top - 0.3 && y >= top - 4 &&
+    return !!list?.some(([ax, az, bx, bz, top, bottom]) => y <= top - 0.3 && y >= bottom &&
       side(ax, az, bx, bz, x, z) * side(ax, az, bx, bz, u, v) < 0 && side(x, z, u, v, ax, az) * side(x, z, u, v, bx, bz) <= 0);
   }
   // the push that keeps a body of radius r at height y clear of every wall it overlaps, or null
@@ -342,15 +343,17 @@ class WallIndex {
     const list = this.map.get(Math.floor(x / this.cell) * 100003 + Math.floor(z / this.cell));
     if (!list) return null;
     let px = 0, pz = 0, hit = false;
-    for (const [ax, az, bx, bz, top] of list) {
-      if (y > top - 0.3 || y < top - 4) continue;   // stepping over a wall's top, or far below it
+    for (const [ax, az, bx, bz, top, bottom] of list) {
+      if (y > top - 0.3 || y < bottom) continue;   // stepping over a wall's top, or far below it
       const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1;
       const t = Math.max(0, Math.min(1, ((x + px - ax) * dx + (z + pz - az) * dz) / L2));
       const qx = x + px - (ax + dx * t), qz = z + pz - (az + dz * t), d = Math.hypot(qx, qz), clear = r + 0.12;
       if (d >= clear || d < 1e-5) continue;
       px += qx / d * (clear - d); pz += qz / d * (clear - d); hit = true;
     }
-    return hit ? { x: px, z: pz } : null;
+    if (!hit) return null;
+    const k = Math.min(1, (r + .12) / (Math.hypot(px, pz) || 1));   // in a corner the walls add up: not out through the next one
+    return { x: px * k, z: pz * k };
   }
 }
 
@@ -420,7 +423,29 @@ export function buildLinks(links, tiles, terrainAt, network, islands, { streetSu
     const onMain = new Set(l.joins.filter(([, type]) => type === 'main').map(([n]) => n));
     const banked = { '-1': null, 1: null };   // the end of the bank so far on either side
     // the open end of a bank, where a wall or a deck takes over
-    const closeBank = ([top, foot, g], along) => tiles.get(top[0], top[2], 'conc').quad(top, foot, [top[0], g, top[2]], [top[0], g, top[2]], along, null, face);
+    const closeBank = ([top, foot, g], along) => {
+      tiles.get(top[0], top[2], 'conc').quad(top, foot, [top[0], g, top[2]], [top[0], g, top[2]], along, null, face);
+      // solid as far down as it is higher than a step
+      const reach = Math.max(0, 1 - .8 / Math.max(.8, top[1] - foot[1])), end = top.map((v, i) => v + (foot[i] - v) * reach);
+      for (let k = 0; k < 3 && reach; k++) { const at = (f) => top.map((v, i) => v + (end[i] - v) * f); walls.add(at(k / 3), at((k + 1) / 3), at((k + 1) / 3)[1], g - 1); }
+    };
+    // the face across the road where the fill stops and a span over another way begins
+    const closeFill = (x, z, nx, nz, h, g, along) => {
+      const a = [x - nx * hw * 1.06, h - .02, z - nz * hw * 1.06], b = [x + nx * hw * 1.06, h - .02, z + nz * hw * 1.06];
+      tiles.get(x, z, 'conc').quad(a, b, [b[0], g - .3, b[2]], [a[0], g - .3, a[2]], along, null, face);
+      walls.add(a, b, h, g - 1);
+    };
+    // A wall that ends at a mouth ends where the ground beside it does. Its last metres stood out into the asphalt of the
+    // road it opens to, across the way of whoever came round from there. Between two roads it is only cut at its open end.
+    const runs = { '-1': [], 1: [] }, fromMouth = { '-1': false, 1: false };
+    const putWalls = (side, toMouth) => {
+      const run = runs[side];
+      if (toMouth) for (let m = 0; run.at(-1)?.paved && m < 16;) m += run.pop().m;
+      if (fromMouth[side]) for (let m = 0; run[0]?.paved && m < 16;) m += run.shift().m;
+      for (const piece of run) piece.put();
+      run.length = 0; fromMouth[side] = toMouth;
+    };
+    let spanning = null;   // whether the piece before this one was a span
     for (let i = 0; i < last; i++) {
       const j = i + 1, length = l.s[j] - l.s[i];
       if (length < 0.08 || onStreet(i, j)) continue;
@@ -455,6 +480,12 @@ export function buildLinks(links, tiles, terrainAt, network, islands, { streetSu
         const raised = rise >= 1, walled = rise >= .5;
         const crossing = raised && !network.check(x, z, hw, (ga + gb) * 0.5 + 0.1, y - 0.3, l);
         const deck = raised && (elevated || crossing);
+        if (raised && !elevated && spanning !== null && spanning !== deck) {
+          const nx = blend(frames[i][0], frames[j][0], f0), nz = blend(frames[i][1], frames[j][1], f0), way = deck ? 1 : -1;
+          closeFill(blend(ax, bx, f0), blend(az, bz, f0), nx, nz, h0, ga, [(bx - ax) * way, 0, (bz - az) * way]);
+        }
+        spanning = raised ? deck : null;
+        if (raised && !deck) (l.fillAt ||= []).push(l.s[i] + mid * length);   // tools/embankment-check.mjs
         const at = (u, f, height) => [blend(ax + frames[i][0] * u, bx + frames[j][0] * u, f),
           height, blend(az + frames[i][1] * u, bz + frames[j][1] * u, f)];
         const s = l.s[i] + mid * length;
@@ -483,9 +514,12 @@ export function buildLinks(links, tiles, terrainAt, network, islands, { streetSu
               at(edge*1.06,f1,h1+outerTop),at(edge*1.06,f0,h0+outerTop),[0,1,0],null,face);
           }
           if (top) {
-            walls.add(at(edge * 1.03, f0, 0), at(edge * 1.03, f1, 0), Math.min(h0, h1) + top);
-            pieces.push({ concrete, a: at(edge, f0, h0), b: at(edge, f1, h1), c: at(edge * 1.06, f1, h1), d: at(edge * 1.06, f0, h0), n: [ex, 0, ez], top });
-          }
+            const from = at(edge * 1.03, f0, 0), to = at(edge * 1.03, f1, 0), over = Math.min(h0, h1) + top;
+            const piece = { concrete, a: at(edge, f0, h0), b: at(edge, f1, h1), c: at(edge * 1.06, f1, h1), d: at(edge * 1.06, f0, h0), n: [ex, 0, ez], top };
+            runs[side].push({ m: length / steps, put: () => { walls.add(from, to, over); pieces.push(piece); },
+              // asphalt of another road at this height, or not a car's width to it
+              paved: [-.4, .4].every((d) => network.surfaceAt(x + ex * (hw + .5), z + ez * (hw + .5), y + d, l, 1.7)) });
+          } else putWalls(side, open);
           if (deck) {
             // slab edge of a span on piers
             concrete.quad(at(edge * 1.06, f0, h0 + outerTop), at(edge * 1.06, f1, h1 + outerTop),
@@ -522,16 +556,19 @@ export function buildLinks(links, tiles, terrainAt, network, islands, { streetSu
             if (banked[side]) { closeBank(banked[side], [bx - ax, 0, bz - az]); banked[side] = null; }
             concrete.quad(at(edge * 1.06, f0, h0 + outerTop), at(edge * 1.06, f1, h1 + outerTop),
               at(edge * 1.06, f1, gb - 0.3), at(edge * 1.06, f0, ga - 0.3), [ex, 0, ez], null, face);
+            if (raised) walls.add(at(edge * 1.03, f0, 0), at(edge * 1.03, f1, 0), Math.min(h0, h1), Math.min(ga, gb) - 1);
           }
         }
         if (deck) concrete.quad(at(-hw * 1.06, f0, h0 - SLAB), at(hw * 1.06, f0, h0 - SLAB),
           at(hw * 1.06, f1, h1 - SLAB), at(-hw * 1.06, f1, h1 - SLAB), [0, -1, 0], null, dark);
       }
     }
+    for (const side of [-1, 1]) putWalls(side, false);
     for (const e of [0, 1]) if (intoDeck[e]) {
       const k = e ? last : 0, n = e ? last - 1 : 1, [x, z] = l.p[k], g = terrainAt(x, z) - 0.3, h = l.y[k] - 0.02;
       const away = [x - l.p[n][0], 0, z - l.p[n][1]], C = tiles.get(x, z, 'conc');
       C.quad(p(k, -hw * 1.06, h), p(k, hw * 1.06, h), p(k, hw * 1.06, g), p(k, -hw * 1.06, g), away, null, face);
+      if (h - g > 1.3) walls.add(p(k, -hw * 1.06, h), p(k, hw * 1.06, h), h, g - 1);
     }
     // Piers under an elevated way, spaced by distance so they do not depend on how many nodes OSM has.
     if (elevated) for (let s = 14, k = 0; s < l.s[last] - 5; s += 24) {

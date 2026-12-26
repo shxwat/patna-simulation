@@ -13,6 +13,7 @@ import { isIOS } from '../core/settings.js';
 import * as C from '../core/config.js';
 import { viewportPoint, viewportSize } from '../core/game-viewport.js';
 import { streetKey, loadOSM } from '../realmap/data.js';
+import { placeName, capitals } from '../realmap/place-names.js';
 
 // compressed z -> a real point on the JP Ganga Path (projected onto the OSM centreline at load)
 const ANCHORS = [
@@ -38,14 +39,6 @@ const LANDMARKS = [
 ];
 // Names mappers typed for themselves or for fun, and names that need one spelling in one script
 const NOT_PLACES = /^(ground|mandir|carpenter shop|alternate ground|82 run bouncer ground|michael's (tt coat|ka jungle)|homeopathy man|chemitry ground|gyan ganga|swimming pool|school grounds|उद्यान|अरविंद रेसीडेंसी|अशोक रेजीडेंसी)$|medical$|stores?$/i;
-const SPELLED = {
-  'गांधी संग्रहालय पटना': 'Gandhi Sangrahalaya', 'दरभंगा हाउस': 'Darbhanga House', 'इन्दिरा गाँधी आकस्मिक सेन्टर': 'Indira Gandhi Emergency Centre',
-  'Patna popular hosp[ital': 'Patna Popular Hospital', 'vijay nuirsing home': 'Vijay Nursing Home', 'agam kuaa thana': 'Agam Kuan Thana', 'Mahavir canser sansathan': 'Mahavir Cancer Sansthan',
-  'hanuman mandir,mithapur': 'Hanuman Mandir, Mithapur', 'Buddha Smirti Museum': 'Buddha Smriti Museum', 'Patliputra Univerity': 'Patliputra University', 'Baapu Sabha ghar': 'Bapu Sabhagar',
-  'Sahid Kargil Chowk': 'Kargil Chowk', 'RAM KRISHNA DWARIKA COLLEGE': 'Ram Krishna Dwarika College', 'RBI staff quarter': 'RBI Staff Quarters',
-};
-const capitals = (t) => t.replace(/(^|\s)([a-z])/g, (m) => m.toUpperCase());
-const placeName = (n) => SPELLED[n] ?? capitals(n);
 
 const ZONE_LABELS = [
   ['DIGHA', 2905, -5060], ['KURJI', 2380, -3720], ['LCT GHAT', 1180, -2120], ['GOLGHAR', -20, -110],
@@ -648,12 +641,14 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
   const sx = (z) => (z - view.cz) * view.k + W / 2, sy = (x) => (view.cx - x) * view.k + H / 2;
   const unX = (py) => view.cx - (py - H / 2) / view.k, unZ = (px) => view.cz + (px - W / 2) / view.k;
   const kMin = () => D ? Math.min(W / (D.Z1 - D.Z0), H / (D.X1 - D.X0)) : .05, K_MAX = 4;
+  // How far past the south-east corner the view may go, so that somebody standing there is not behind the legend.
+  const over = { right: 0, down: 0 };
   function clampView() {
     if (!D) return;
     view.k = Math.max(kMin(), Math.min(K_MAX, view.k));
-    const hz = W / 2 / view.k, hx = H / 2 / view.k;
-    view.cz = (D.Z1 - D.Z0) < hz * 2 ? (D.Z0 + D.Z1) / 2 : Math.max(D.Z0 + hz, Math.min(D.Z1 - hz, view.cz));
-    view.cx = (D.X1 - D.X0) < hx * 2 ? (D.X0 + D.X1) / 2 : Math.max(D.X0 + hx, Math.min(D.X1 - hx, view.cx));
+    const hz = W / 2 / view.k, hx = H / 2 / view.k, oz = over.right / view.k, ox = over.down / view.k;
+    view.cz = (D.Z1 - D.Z0) < hz * 2 ? (D.Z0 + D.Z1) / 2 : Math.max(D.Z0 + hz, Math.min(D.Z1 - hz + oz, view.cz));
+    view.cx = (D.X1 - D.X0) < hx * 2 ? (D.X0 + D.X1) / 2 : Math.max(D.X0 + hx - ox, Math.min(D.X1 - hx, view.cx));
   }
   function zoomAt(f, px = W / 2, py = H / 2) {
     const x = unX(py), z = unZ(px);
@@ -661,7 +656,19 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
     view.cz = z - (px - W / 2) / view.k; view.cx = x + (py - H / 2) / view.k; clampView(); dirty = true;
   }
   function player() { const f = getFocus(); return toReal(f.x, f.z, f.yaw || 0); }
-  function centreOnMe() { const p = player(); view.cx = p.x; view.cz = p.z; clampView(); dirty = true; }
+  function centreOnMe() {
+    const p = player(), legend = $('.fm-legend');
+    over.right = over.down = 0;
+    view.cx = p.x; view.cz = p.z; clampView();
+    if (D && legend.offsetWidth) {
+      const right = sx(p.z) - legend.offsetLeft + 46, down = sy(p.x) - legend.offsetTop + 46;
+      if (right > 0 && down > 0) {
+        if (right < down) over.right = right; else over.down = down;
+        view.cx = p.x; view.cz = p.z; clampView();
+      }
+    }
+    dirty = true;
+  }
   function resize() {
     const { width, height } = viewportSize();
     const scale = Math.min(matchMedia('(pointer: coarse)').matches ? 1.5 : 2, devicePixelRatio || 1);

@@ -268,6 +268,7 @@ export function biscomaunTower(scene, world, game) {
       const edge = walker.y > deck - 0.5 ? dive.edgeAhead() : null;
       if (edge) dive.leap(airCalls, edge.x, edge.z);
       else if (dive.shouldTake()) dive.begin(airCalls);
+      else dive.floatOff();
       if (!dive.phase) { dive.runOut(dt, input); return false; }
       dive.update(dt, input);
       if (dive.phase && (gazeIn -= dt) < 0) { gazeIn = 0.9; game.gaze(walker, world.terrainAt(walker.x, walker.z)); }
@@ -408,6 +409,7 @@ function buildPorch(root, M, solid) {
   for (const [a, b] of [[-0.19, -0.18], [0.19, -0.18], [-0.19, 0.18], [0.19, 0.18]]) k.box(M.painted, 0.035, 0.42, 0.035, 2.1 + a, 0, 0.75 + b, 0x5c3620);
   k.box(M.painted, 0.5, 0.03, 0.34, 2.95, 0.72, 0.72, 0x6b4126); k.box(M.painted, 0.05, 0.72, 0.3, 2.95, 0, 0.72, 0x6b4126);
   k.box(M.painted, 0.3, 0.03, 0.22, 2.95, 0.75, 0.72, 0x274b7a); k.cyl(M.painted, 0.035, 0.035, 0.24, 3.12, 0.75, 0.62, 0x9fc3d8, 10);
+  solid(2.1, 0.75, 0.46, 0.5, 0, 1.3);   // his chair, with him on it
   solid(2.95, 0.72, 0.52, 0.36, 0, 0.8);
   // A-board for the jump
   for (const e of [-1, 1]) k.add(M.poster, new THREE.PlaneGeometry(0.78, 1.12).rotateX(-0.16 * e).rotateY(e < 0 ? Math.PI : 0).translate(-2.1, 0.58, 1.35 + e * 0.1));

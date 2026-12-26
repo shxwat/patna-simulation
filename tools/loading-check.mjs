@@ -106,7 +106,8 @@ for (const [width, height, mobile] of [
     await page.locator('#gateSkip').click({ trial: true, timeout: 2500 });
     assert(await page.locator('#cineBegin').isVisible());
     assert(!(await page.locator('#loadStage').isVisible()));
-    await page.evaluate(() => window.__gpFatal(null, 'load'));
+    // the one retry by itself is behind us (crash-screen-check covers it): the message comes now
+    await page.evaluate(() => { sessionStorage.setItem('patna.retry', Date.now()); window.__gpFatal(null, 'load'); });
     await shot('error');
     await page.locator('#loading button').click({ trial: true, timeout: 2000 });
     assert.deepEqual(errors, []);

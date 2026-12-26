@@ -339,6 +339,13 @@ export function createSkydive(scene, world, { walker, reducedMotion = false, win
     const time = up ? (1 - Math.max(0, left) / rise) * (getup?.duration ?? 1) : Math.min(LAID, out + lain);
     walker.av.move(0, dt, 'idle', 'walk2', 0, { down: [up ? 'getup' : 'knock', time], groundAt: () => walker.y, reaction: phase === 'out' ? { time, recovering: up, vx: 0, vz: 0 } : null });
   }
+  /** The river has risen round somebody standing in it, or the bed fell away: he swims instead of drowning on his feet. */
+  function floatOff() {
+    if (phase || walker.ground === false || !(world.waterDepth?.(walker.x, walker.z, walker.y) > WADE + 0.35)) return false;
+    heading = walker.yaw; pitch = roll = 0; v.set(walker.vx || 0, 0, walker.vz || 0);
+    swim();
+    return true;
+  }
   // Out of his depth: he keeps his head up and makes for the bank, or where the player wants to go.
   const shore = { x: 0, z: 0 };
   function swim() {
@@ -706,6 +713,7 @@ export function createSkydive(scene, world, { walker, reducedMotion = false, win
     get velocity() { return v; },
     get canopyVisible() { return canopy.visible; },
     // An ordinary jump or a step off a kerb stays with the walker.
+    floatOff,
     shouldTake() {
       if (phase || walker.ground || walker.vy > -2.2) return false;
       return walker.y - solidTop(walker.x, walker.z, walker.y + 0.3) > DROP;
