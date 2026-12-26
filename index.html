@@ -35,20 +35,21 @@
   // normal play keeps the console clean; ?debug (and the ?capture test hooks) show the [tagged] diagnostics
   if (!Q.has('debug') && !Q.has('capture')) for (const k of ['log', 'info', 'debug']) console[k] = () => {};
   const el = (tag, text) => { const e = document.createElement(tag); if (text) e.textContent = text; return e; };
-  const card = (title, text, button) => {
+  const card = (title, text, button, detail) => {
     const box = el('div'); box.className = 'fail';
     box.append(el('h2', title), el('p', text));
+    if (detail) { const d = el('small', detail); d.className = 'detail'; box.append(d); }
     if (button) { const b = el('button', button); b.type = 'button'; b.addEventListener('click', () => location.reload()); box.append(b); }
     return box;
   };
   let done = false;
   // one message at a time: on the loading screen while it is up, else as an overlay
-  function show(title, text, button, overlay = false) {
+  function show(title, text, button, overlay = false, detail = '') {
     const loading = !overlay && document.getElementById('loading');
-    if (loading) { loading.dataset.failed = 'true'; loading.replaceChildren(card(title, text, button)); return; }
+    if (loading) { loading.dataset.failed = 'true'; loading.replaceChildren(card(title, text, button, detail)); return; }
     let box = document.getElementById('gpMsg');
     if (!box) { box = el('div'); box.id = 'gpMsg'; box.setAttribute('role', 'alertdialog'); document.body.append(box); }
-    box.replaceChildren(card(title, text, button));
+    box.replaceChildren(card(title, text, button, detail));
     if (document.pointerLockElement) document.exitPointerLock?.();
   }
   const reasons = {
@@ -57,11 +58,29 @@
     load: ['Couldn’t load Patna Simulation', 'Part of the game didn’t download. Check your connection and try again.'],
     crash: ['Something went wrong', 'The drive stopped because of an unexpected error. Reloading the page usually fixes it.'],
   };
+  // A start that crashed is tried once more by itself, and goes on from Play when Play had been pressed.
+  function again() {
+    if (navigator.onLine === false || !document.getElementById('loading')) return false;
+    try {
+      if (Date.now() - Number(sessionStorage.getItem('patna.retry')) < 180000) return false;
+      sessionStorage.setItem('patna.retry', Date.now());
+      if (window.__playAsked || document.getElementById('loading').dataset.entering) sessionStorage.setItem('patna.play', '1');
+    } catch { return false; }   // no storage: it could reload for ever
+    location.reload();
+    return true;
+  }
+  // what went wrong and where, in one line a player can send on
+  const describe = (error) => {
+    if (!error) return '';
+    const at = /([\w-]+\.js)[^\s)]*?:(\d+):\d+/.exec(error.stack || '');
+    return (String(error.message || error).split('\n')[0].slice(0, 140) + (at ? ' (' + at[1] + ':' + at[2] + ')' : ''));
+  };
   window.__gpFatal = (error, kind = 'crash') => {
     if (done) return; done = true;
+    if (error) console.error('[' + kind + ']', error);
+    if (error && kind === 'crash' && again()) return;
     const [title, text] = reasons[kind] || reasons.crash;
-    show(title, text, kind === 'webgl' || kind === 'old' ? null : kind === 'load' ? 'Retry' : 'Reload');
-    if (error && Q.has('debug')) console.error(error);
+    show(title, text, kind === 'webgl' || kind === 'old' ? null : kind === 'load' ? 'Retry' : 'Reload', false, kind === 'crash' ? describe(error) : '');
   };
   window.__gpNotice = (state) => {
     if (done) return;
@@ -73,15 +92,12 @@
   const gl2 = !!window.WebGL2RenderingContext;
   if (!HTMLScriptElement.supports?.('importmap')) { addEventListener('DOMContentLoaded', () => window.__gpFatal(null, 'old')); window.__gpBlocked = true; }
   else if (!gl2) { addEventListener('DOMContentLoaded', () => window.__gpFatal(null, 'webgl')); window.__gpBlocked = true; }
-  // errors while loading: a script that fails to download is fatal at once; any other uncaught error is
-  // fatal if the loading bar then stops moving
-  let loadError = null;
+  // A module of the game that fails to download is fatal at once. Any other stray error is not: browsers, extensions
+  // and resize observers report plenty that the game never notices. Whether the start failed is known from the start
+  // itself, at the end of this page.
   addEventListener('error', (e) => {
-    if (!document.getElementById('loading')) return;
-    if (e.target instanceof HTMLScriptElement) { window.__gpFatal(null, 'load'); return; }
-    if (e.target === window || !e.target) loadError = e.error || e.message || 'error';
+    if (e.target instanceof HTMLScriptElement && e.target.type === 'module' && document.getElementById('loading')) window.__gpFatal(null, 'load');
   }, true);
-  addEventListener('unhandledrejection', (e) => { if (document.getElementById('loading')) loadError = e.reason || 'rejection'; });
   addEventListener('DOMContentLoaded', () => {
     const fill = document.getElementById('loadFill');
     let seen = '', since = performance.now(), slow = null;
@@ -89,9 +105,8 @@
       const loading = document.getElementById('loading');
       if (!loading || done || loading.dataset.failed) { clearInterval(watch); return; }
       const now = performance.now(), value = fill?.style.transform || '';
-      if (loading.dataset.choosing && !loadError) { since = now; return; }
+      if (loading.dataset.choosing) { since = now; return; }
       if (value !== seen) { seen = value; since = now; slow?.remove(); slow = null; return; }
-      if (loadError && now - since > 4000) { clearInterval(watch); window.__gpFatal(loadError, /fetch|import|load/i.test(String(loadError?.message || loadError)) ? 'load' : 'crash'); return; }
       if (!slow && now - since > 45000) {
         slow = el('div', 'This is taking longer than usual. On a slow connection the first visit can take a few minutes.'); slow.className = 'slow';
         const b = el('button', 'Reload'); b.type = 'button'; b.addEventListener('click', () => location.reload()); slow.append(b);
@@ -270,6 +285,7 @@ body:has(#wanted[data-state="Busted"]) :is(#storyBadge,#mapWrap,#zoneBox,#speedo
 #gpMsg h2,#loading .fail h2{margin:0 0 10px;font:600 38px/1 var(--disp);color:#fff}
 #gpMsg p,#loading .fail p{margin:0 0 16px;font:500 14px/1.55 var(--body);color:#aab3bf;letter-spacing:normal;text-transform:none}
 #gpMsg button,#loading .fail button{padding:10px 18px;border:0;background:#fff;color:#0c151c;font:700 14px var(--body);cursor:pointer;border-radius:10px}
+#gpMsg .detail,#loading .fail .detail{display:block;margin:0 0 16px;font:500 12px/1.5 var(--body);color:#7f8a98;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
 #loading .slow{margin-top:14px;font:500 12.5px/1.5 var(--body);letter-spacing:normal;text-transform:none;color:#8a96a6}
 #loading .slow button{margin:0 0 0 8px;padding:4px 10px;font:700 11px var(--body)}
 #rotate{display:none}
@@ -440,6 +456,8 @@ body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:spawnRevea
       if (loading.dataset.choosing || loading.dataset.failed) return;   // the game is ready: src/main.js takes it from here
       window.__playAsked = true; start.classList.add('hidden'); enter();
     });
+    // this page is the second try of a start that crashed after Play
+    try { if (sessionStorage.getItem('patna.play')) { sessionStorage.removeItem('patna.play'); play.click(); } } catch { /* no storage */ }
   }
   // one word in hand: the mouse and the arrow keys move the same focus
   modes.addEventListener('pointermove', (event) => { if (event.pointerType === 'mouse' && (event.movementX || event.movementY)) event.target.closest('button')?.focus({ preventScroll: true }); });
@@ -477,5 +495,10 @@ body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:spawnRevea
 <noscript><div style="position:fixed;inset:0;z-index:70;display:grid;place-items:center;background:#05070b;color:#cfd6df;font:15px system-ui;padding:24px;text-align:center">Patna Simulation needs JavaScript and WebGL 2 to run.</div></noscript>
 <script type="module" src="./src/ui/riverlight.js"></script>
 <script type="module" src="./src/main.js?v=pause-3"></script>
+<script type="module">
+// The same module as above, not a second one: this only learns whether it reached its end.
+import(document.querySelector('script[src*="/main.js"]').src).catch((error) => window.__gpFatal(error,
+  /fetch|load|network|import|404|decod|missing|texture/i.test(String(error?.message ?? error)) ? 'load' : 'crash'));
+</script>
 </body>
 </html>
