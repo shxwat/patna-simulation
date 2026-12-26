@@ -76,7 +76,7 @@ for (const [width, height, mobile] of [
     if (calm || width === 640 || width === 960) assert(!net.files.some(([f]) => f.endsWith('.mp4')));
     else if (status.codec) {
       assert(status.playing);
-      assert(net.files.some(([f]) => f.endsWith(mobile ? 'city-mobile.mp4' : 'city.mp4')));
+      assert(net.files.some(([f]) => (mobile ? /city-mobile\.mp4$/ : /city(-hevc)?\.mp4$/).test(f)));
     }
 
     await page.evaluate(() => {

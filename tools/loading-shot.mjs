@@ -1,5 +1,5 @@
 // Render the menu's still and the link preview with the real scene. Requires ffmpeg.
-// The film of the loading screen is shot in the studio: tools/film/loading.js, put together by tools/film/loading.sh.
+// The film of the loading screen is cut from the trailer's takes by tools/film/loading.sh.
 import { launch, openPage } from './headless.mjs';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';

@@ -40,7 +40,7 @@ export function createLoadingBar() {
     observer.observe(panel, { attributes: true });
     observer.observe(cine, { attributes: true });
     reduced.addEventListener('change', stop, { once: true });
-    film.addEventListener('error', stop, { once: true });
+    film.addEventListener('error', () => { if (film.error) stop(); });   // no error is left when the page has moved on to its other file
     if (film.error) stop();
   }
   const ui = { fill: document.getElementById('loadFill'), stage: document.getElementById('loadStage'), value: 0 };

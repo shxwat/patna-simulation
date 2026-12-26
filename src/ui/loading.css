@@ -31,8 +31,7 @@
 .loadHero img,
 .loadHero video {
   object-fit: cover;
-  object-position: 86% 60%;
-  filter: saturate(1.23) contrast(1.07);
+  object-position: 50% 60%;
 }
 .loadHero video {
   opacity: 0;
@@ -118,7 +117,7 @@
 }
 @keyframes heroClear {
   to {
-    opacity: 0.48;
+    opacity: 0.3;
   }
 }
 .load,
@@ -290,13 +289,13 @@
   }
   .loadHero img,
   .loadHero video {
-    object-position: 86% 50%;
+    object-position: 50% 50%;
   }
 }
 @media (min-aspect-ratio: 2/1), (pointer: coarse) and (max-aspect-ratio: 1/2) and (max-width: 600px) {
   .loadHero img,
   .loadHero video {
-    object-position: 86% 70%;
+    object-position: 50% 70%;
   }
 }
 @media (prefers-reduced-motion: reduce) {
