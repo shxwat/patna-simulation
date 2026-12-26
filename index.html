@@ -383,6 +383,8 @@ body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:spawnRevea
           !film.canPlayType('video/mp4')) return;
         film.muted = true;
         film.addEventListener('playing', () => film.classList.add('playing'), { once: true });
+        // When the line stalls, the part that is already here runs again: the film never stands still.
+        film.addEventListener('waiting', () => { if (film.currentTime > 2 && film.buffered.length && film.buffered.start(0) < .1) film.currentTime = 0; });
         film.src = './assets/ui/loading/' + (matchMedia('(pointer: coarse)').matches ? 'city-mobile.mp4' : 'city.mp4');
         film.play().catch(() => {});
       })();
