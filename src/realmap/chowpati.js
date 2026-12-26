@@ -658,6 +658,23 @@ export function buildChowpati(scene, W, layout, quality = {}) {
 }
 
 // keeper / customer positions of a stall in world space (crowd)
+// What stands on the ground behind the counter, [x, z, half x, half z, height] in the stall's own frame, and where along
+// it the keeper has room to stand. Nobody had been told: keepers and passers-by stood in the crates and the buckets.
+const FLOOR = {
+  golgappa: [[0.4, 0.45, 0.25, 0.2, 0.6]], chai: [[0.45, 0.45, 0.26, 0.2, 0.6], [-1.25, 0, 0.62, 0.17, 0.45]], chaat: [[0.42, -0.72, 0.18, 0.42, 0.6]],
+  momos: [[0.32, -0.45, 0.16, 0.24, 0.6]], chowmein: [[0.38, 0.62, 0.16, 0.3, 0.6]], ganna: [[0.78, 0.65, 0.34, 0.45, 1]],
+  coconut: [[0.25, 0.3, 0.15, 0.45, 0.8]], litti: [[0.48, -0.45, 0.26, 0.24, 0.8]], toys: [[0.2, 0.5, 0.12, 0.24, 0.8]], bhutta: [[0.22, 0.05, 0.16, 0.34, 0.8]],
+};
+const KEEPER = { golgappa: [-0.5, 0], chai: [-0.5, 0], chaat: [-0.05, 0.5], momos: [0, 0.5], chowmein: [-0.5, 0.05], ganna: [-0.5, -0.05], litti: [0.05, 0.5] };
+// A cart fills the depth of its pitch: it stands a little further out and its keeper between it and the railing, clear of the two stools.
+const CART_OUT = 0.4;
+export const keeperSpot = (st, rr) => st.model === 'thela' ? stallLocal(st, 1.2, rr(-0.65, -0.2)) : stallLocal(st, 0.6, rr(...KEEPER[st.model] || [-0.45, 0.45]));
+// Customers stand on either side of the bench that comes out from the tea stall, not in it.
+export const customerSpot = (st, x, z) => stallLocal(st, x, st.model === 'chai' && Math.abs(z) < 0.45 ? (z < 0 ? -1 : 1) * (0.48 + Math.abs(z) * 0.6) : z);
+const addFloor = (W, st) => {
+  const jar = ['kulfi', 'icecream', 'bhutta'].includes(st.model) ? [] : [[0.45, -0.95, 0.2, 0.2, 0.5], [0.5, 0.95, 0.21, 0.21, 0.45]];
+  for (const [x, z, hx, hz, h] of [...FLOOR[st.model] || [], ...jar]) { const q = stallLocal(st, x, z); W.addOBB(q.x, q.z, hx, hz, st.th, st.y, h).floor = true; }
+};
 export const stallLocal = (st, lx, lz) => ({ x: st.x + lx * Math.cos(st.th) + lz * Math.sin(st.th), z: st.z - lx * Math.sin(st.th) + lz * Math.cos(st.th) });
 const yawX = (dx, dz) => Math.atan2(-dz, dx);
 
@@ -680,8 +697,8 @@ export function layoutChowpati(W, prom, F, ctx) {
   const free = (s, half) => prom.runAt(s - half) && prom.runAt(s + half) && prom.runAt(s) && !prom.inOpen(s, half + 1.2)
     && !near(prom.lamps, s, half + 0.35) && !near(prom.planters, s, half + 1.6) && !near(prom.benches, s, half + 1.0);
   const addStall = (s, model, half) => {
-    const p = F.at(s, UC);
-    const st = { x: p.x, z: p.z, y: PY, th: yawX(p.nx, p.nz), s, u: UC, face: p.yaw, kind: 'prom', model, chow: true, half, noBikes: R() > 0.22 };
+    const u = UC - (model === 'thela' ? CART_OUT : 0), p = F.at(s, u);
+    const st = { x: p.x, z: p.z, y: PY, th: yawX(p.nx, p.nz), s, u, face: p.yaw, kind: 'prom', model, chow: true, half, noBikes: R() > 0.22 };
     st.label = model === 'thela' ? pickR(R, THELA_LABELS) : pickR(R, (kitCache[model] ||= KIT[model]()).labels);
     stalls.push(st); return st;
   };
@@ -702,7 +719,9 @@ export function layoutChowpati(W, prom, F, ctx) {
           for (const [ds, du, yy] of [[-0.62, 0, Math.PI / 2], [0.62, 0, -Math.PI / 2], [0, -0.62, 0], [0, 0.62, Math.PI]]) {
             if (du > 0 && R() < 0.5) continue;
             const q = F.at(ts + ds, tu + du);
-            chairs.push({ x: q.x, y: PY, z: q.z, yaw: ty + yy + rr(-0.25, 0.25), s: ts + ds, u: tu + du, face: Math.atan2(tp.x - q.x, tp.z - q.z), seat: true });
+            const turn = ty + yy + rr(-0.25, 0.25);
+            chairs.push({ x: q.x, y: PY, z: q.z, yaw: turn, s: ts + ds, u: tu + du, face: Math.atan2(tp.x - q.x, tp.z - q.z), seat: true });
+            W.addOBB(q.x - Math.sin(turn) * 0.04, q.z - Math.cos(turn) * 0.04, 0.25, 0.28, turn, PY, 0.85).floor = true;   // the outer ones stand beyond the box of the bay
           }
         }
         { const q = F.at(c, BACK - 1.0); W.addOBB(q.x, q.z, 0.6, 2.2, yawX(q.nx, q.nz), PY, 1.2); }
@@ -722,7 +741,7 @@ export function layoutChowpati(W, prom, F, ctx) {
       const half = model === 'thela' ? 1.25 : k.short ? 1.0 : 1.32;
       if (!free(s + half, half)) { s += 1.2; continue; }
       const st = addStall(s + half, model, half);
-      if (model !== 'thela') W.addOBB(...(() => { const q = stallLocal(st, -0.35, 0); return [q.x, q.z]; })(), 0.45, half - 0.05, st.th, st.y, 2.5);
+      if (model !== 'thela') { W.addOBB(...(() => { const q = stallLocal(st, -0.35, 0); return [q.x, q.z]; })(), 0.45, half - 0.05, st.th, st.y, 2.5); addFloor(W, st); }
       else W.addOBB(st.x, st.z, 0.82, 1.22, st.th, st.y, 2.5);
       lastFood = FOOD.includes(model) ? st : lastFood;
       const gap = d >= 1 ? rr(0.25, 1.1) : rr(0.6, 4 / Math.max(0.2, d));
@@ -734,6 +753,7 @@ export function layoutChowpati(W, prom, F, ctx) {
     if (!prom.runAt(s) || prom.inOpen(s, 2) || R() > chowDensity(s) + 0.15) continue;
     const q = F.at(s, PU0 + rr(2.6, 3.4));
     extras.push({ kind: 'balloon', x: q.x, y: PY, z: q.z, yaw: 0, s, u: PU0 + 3.0, seller: true });
+    W.addOBB(q.x, q.z, 0.06, 0.06, 0, PY, 2.2).floor = true;
   }
   // selfie point a little ahead of the Digha start
   if (prom.runAt(selfieS) && !prom.inOpen(selfieS, 4)) {
@@ -754,6 +774,7 @@ export function layoutChowpati(W, prom, F, ctx) {
       const st = { x: p.x, z: p.z, y, th: yawX(-p.nx, -p.nz), s: s + half, u, face: p.yaw + Math.PI, kind: 'band', band: b, model, chow: true, half, noBikes: true, label: pickR(R, k.labels) };
       stalls.push(st);
       W.addOBB(...(() => { const q = stallLocal(st, -0.35, 0); return [q.x, q.z]; })(), 0.45, half - 0.05, st.th, st.y, 2.5);
+      addFloor(W, st);
       s += half * 2 + rr(0.4, 1.6);
     }
     // kids' corner by the first stairs: trampoline, merry-go-round, a shooting stall

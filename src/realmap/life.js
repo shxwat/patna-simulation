@@ -23,7 +23,7 @@ import { boxesOverlap, circleOBB, vehicleBox } from '../core/collision.js';
 import { contactMaterial, vehicleCaster } from '../vehicles/vehicle-shadows.js';
 import { Land, CW_IN, CW_OUT, PARAPET, WATER_Y } from './data.js';
 import { buildPromenade, RoadFrame, PU0, PU1, PY, LEDGE, STAIR_END, STAIR_W } from './promenade.js';
-import { layoutChowpati, buildChowpati, chowDensity, stallLocal } from './chowpati.js';   // digha2
+import { layoutChowpati, buildChowpati, chowDensity, customerSpot, keeperSpot } from './chowpati.js';   // digha2
 import { spotBlocked, reserveLanes, marketRoads, addTextiles, installMarket, inBazaar, pavingLift, levelLift, solidIn, standLevel } from './market.js';
 import { clutterGround } from './street-clutter.js';
 import { streetFootpath, streetWidth } from './network.js';
@@ -785,12 +785,12 @@ export class RealCrowdLayout {
     for (const st of this.P.stalls) {
       if (st.s < s0 || st.s >= s1 || !budget()) continue;
       const P = st.kind === 'prom' ? { ar: 'prom' } : st.kind === 'band' ? { ar: 'band', b: st.band } : { ar: 'ghat', g: st.ghat.g };
-      const kp = st.chow ? stallLocal(st, 0.58, rr(-0.45, 0.45)) : local(st, 1.26, -0.77);
+      const kp = st.chow ? keeperSpot(st, rr) : local(st, 1.26, -0.77);
       const keeper = person({ zone: 'keeper', x: kp.x, z: kp.z, yaw: st.face + Math.PI, face: st.face + Math.PI, act: 'serve', timer: rr(3, 12), mode: 'stand', spd: 0, v: 1.2, path: [], hp: 3, chunk: k, fi: F.near(kp.x, kp.z, -1, this._f).i, tpl: man(), home: { x: kp.x, z: kp.z }, ...P });
       list.push(keeper);
       const nc = st.chow ? 0.3 + 1.1 * (st.kind === 'prom' ? busyAt(st.s) : 0.6) : 1 + 2.5 * (st.kind === 'prom' ? busyAt(st.s) : 0.8);
       for (let j = 0, n = cnt(nc); j < n && budget(); j++) {
-        const q = local(st, -rr(st.chow ? 1.2 : 1.4, st.chow ? 2.2 : 2.5), rr(-1.1, 1.1));
+        const q = (st.chow ? customerSpot : local)(st, -rr(st.chow ? 1.2 : 1.4, st.chow ? 2.2 : 2.5), rr(-1.1, 1.1));
         list.push(person({ zone: 'stall', x: q.x, z: q.z, yaw: st.face + rr(-0.5, 0.5), face: st.face, timer: rr(2, 20), mode: 'stand', spd: 0, v: rr(1.1, 1.5), path: [], hp: 3, chunk: k, fi: keeper.fi, keeper, ...P }));
       }
     }
@@ -863,13 +863,15 @@ export class RealCrowdLayout {
       c.initPerson(p, W);
     }
     const placed = [];
-    for (const p of [...list].sort((a, b) => (a.mode === 'sit' ? 0 : 1) - (b.mode === 'sit' ? 0 : 1))) {
+    const rank = (p) => p.mode === 'sit' ? 0 : p.zone === 'keeper' ? 1 : 2;   // who has only one place comes first
+    for (const p of [...list].sort((a, b) => rank(a) - rank(b))) {
       if (p.mode !== 'sit' && p.zone !== 'follow') {
         const x0 = p.x, z0 = p.z, a = F.at(F.near(x0, z0, p.fi, this._f).s, 0, this._a), tx = a.tx, tz = a.tz;
         for (let j = 0; j < 14; j++) {
           const d = 0.75 * Math.ceil(j / 2) * (j % 2 ? 1 : -1);
           p.x = x0 + tx * d; p.z = z0 + tz * d;
-          if (W.near(p.z).some((w) => circleOBB(p.x, p.z, 0.43, w))) continue;
+          // a stallholder's place between counter and crates has been chosen for them
+          if (W.near(p.z).some((w) => !(w.floor && p.zone === 'keeper') && circleOBB(p.x, p.z, p.zone === 'keeper' ? 0.24 : 0.43, w))) continue;
           if (placed.some((q) => Math.abs(q.y - p.y) < 0.85 && Math.hypot(q.x - p.x, q.z - p.z) < 0.7)) continue;
           break;
         }

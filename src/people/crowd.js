@@ -1070,10 +1070,13 @@ export class Crowd {
       const room = Math.max(0.37, 0.46 * p.s), pad = room * p.slim;
       let walls = null;
       const getWalls = () => walls || (walls = W.walkerWalls ? W.walkerWalls(p.x, p.z) : W.near(p.z));
+      // Stallholders know their way between their own crates, and patrons between the chairs. Kept a full pace off each,
+      // they were squeezed into the next.
+      const own = p.zone === 'keeper' || p.zone === 'chair', berth = (w) => own && w.floor ? .14 : pad;
       const push = this._push ||= {};
       const hard = (x, z) => {
         const ws = getWalls();
-        for (let i = 0; i < ws.length; i++) if (circleOBB(x, z, pad, ws[i], push, p.y)) return true;
+        for (let i = 0; i < ws.length; i++) if (circleOBB(x, z, berth(ws[i]), ws[i], push, p.y)) return true;
         return false;
       };
       if (p.attention) {
@@ -1217,7 +1220,7 @@ export class Crowd {
         if (p.x !== beforeX || p.z !== beforeZ) {
           const ws = getWalls();
           for (let i = 0; i < ws.length; i++) {
-            const hit = circleOBB(p.x, p.z, pad, ws[i], push, p.y);
+            const hit = circleOBB(p.x, p.z, berth(ws[i]), ws[i], push, p.y);
             if (!hit) continue;
             // Out as fast as they walk in and a little more: whoever set off from inside a counter's box was put
             // half a metre away in one tick.
@@ -1229,15 +1232,19 @@ export class Crowd {
           // Someone set down inside a stall, a pole or their own chair finds every way blocked and would never take
           // a step. Walk them to the nearest clear spot.
           // Standing close against a railing or a counter is fine. Standing in it is not.
-          const ws = getWalls(), inside = (x, z, room = .24) => ws.some(w => circleOBB(x, z, room, w, push, p.y));
+          const ws = getWalls(), inside = (x, z, room = .24) => ws.some(w => circleOBB(x, z, room, w, push, p.y)) || mapped && !!W.containsBuilding?.(x, z) && Math.abs(p.y - W.terrainAt(x, z)) < .9;
           p.wallCheck = .6;
           if (inside(p.x, p.z, p.mode === 'stand' && !p.wayOut ? .06 : .24)) {
             let out = p.wayOut;
-            for (let r = .3; !out && r < 2.6; r += .25) for (let k = 0; k < 12 && !out; k++) {
-              const x = p.x + Math.sin(k * Math.PI / 6) * r, z = p.z + Math.cos(k * Math.PI / 6) * r;
+            if (out && Math.hypot(out.x - p.x, out.z - p.z) > 2.8) out = null;   // from another place, long ago
+            // of the clear spots at the same distance, the one on their way
+            const goal = p.path?.[0], ahead = goal && p.mode !== 'stand' ? Math.round(Math.atan2(goal.x - p.x, goal.z - p.z) / (Math.PI / 6)) : 0;
+            for (let r = .3; !out && r < 2.6; r += .25) for (let i = 0; i < 12 && !out; i++) {
+              const k = ahead + (i & 1 ? 1 : -1) * ((i + 1) >> 1), x = p.x + Math.sin(k * Math.PI / 6) * r, z = p.z + Math.cos(k * Math.PI / 6) * r;
               if (!inside(x, z) && !(mapped && W.pedestrianRoadAt(x, z, p.y))) out = { x, z };
             }
             if (out) {
+              if (p.mode === 'walk') { p.x = beforeX; p.z = beforeZ; }   // first out, then on: the two steps undid each other
               const dx = out.x - p.x, dz = out.z - p.z, step = Math.min(1, 1.1 * dt / (Math.hypot(dx, dz) || 1));
               p.x += dx * step; p.z += dz * step;
               p.wayOut = step < 1 ? out : null; p.wallCheck = 0;

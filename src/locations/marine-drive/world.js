@@ -805,8 +805,9 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     if (W.trafficSurfaceAt(x, z, y, margin)) return true;
     if (Math.abs(y - terrain.at(x, z)) > 0.65) return false;
     // where a ramp climbs through body height nobody can walk on the ground below it
-    const ramp = linkIndex.query(x, z, y + 1.5, rampQuery);
-    if (ramp && ramp.d < ramp.hw + .3 && ramp.y - y > .5 && ramp.y - y < 2.3) return true;
+    // The slab of a ramp hangs 1.15 m below its asphalt, the girder of a flyover over two: people stood with their heads in it.
+    const ramp = linkIndex.query(x, z, y + 2.4, rampQuery);
+    if (ramp && ramp.d < ramp.hw + .4 && ramp.y - y > .5 && ramp.y - y < 2.05 + (slipRoads.has(ramp.l) ? 1.15 : ramp.l.depth || 2.4)) return true;
     if (W.dividerAt?.(x, z)) return true;
     const lift = streetLift(x, z);
     return (lift === null || lift < 0.1) && network.streetAt(x, z, margin);
@@ -864,6 +865,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     W.obbs = W.obbs.filter((o) => !gone.has(o));
     for (const k of rows) if (W.grid.has(k)) W.grid.set(k, W.grid.get(k).filter((o) => !gone.has(o)));   // a new row: walkerWalls caches by identity
   };
+  if (trees) { trees.solid.add = W.addOBB; trees.solid.remove = houses.removeSolids; }
   registerPoles(W,...L.meshes,10,L.lampPos,1,L.darken);
   if (RB.streetlights) registerPoles(W,...RB.streetlights,9,RB.lampPos.slice(-RB.streetlights[0].count));
   const maidanRing = maidanOutline(land);

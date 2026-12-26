@@ -881,7 +881,10 @@ export function realHouses(scene, { buildings, groundAt, streets, pois, streetCl
     for (const { x, z, ux, uz, index, prev, rx, rz, lamp, reach, half, bare } of rows) {
       if (!poleClear(x, z)) continue;
       const g = groundAt(x, z) - GROUND;
-      if (!bare) K.box(D, x, g + 4.16, z, .12, 4.28, .12, poleC);
+      if (!bare) {
+        K.box(D, x, g + 4.16, z, .12, 4.28, .12, poleC);
+        K.tile().solids.push([x, z, .13, .13, 0, g + GROUND - .1, 8.4]);   // people and cars went straight through it
+      }
       K.obox(D, x, g + 8.1, z, -uz, ux, .72, .06, .055, tfC);
       for (const w of wires) K.box(D, x - uz * w, g + 8.22, z + ux * w, .06, .095, .06, poleC);
       if (!bare && index % 5 === 2) K.obox(D, x + ux * .24, g + 5.9, z + uz * .24, ux, uz, .15, .28, .23, tfC);
