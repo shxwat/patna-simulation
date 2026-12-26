@@ -983,7 +983,7 @@ const interactions = new VehicleInteractions({
   release(v,pos,side,rider = null,thrown = false) {
     const npc = rider || v.npc;
     const heading = v.yaw - side * Math.PI * .5;
-    crowd.leaveVehicle(npc, pos, heading, v.y, v.type === 'bike' || thrown, { x:v.x, z:v.z, yaw:v.yaw });
+    crowd.leaveVehicle(npc, pos, heading, v.y, thrown || (v.type === 'bike' ? 'stumble' : false), { x:v.x, z:v.z, yaw:v.yaw });
     if (rider) return;
     v.npc = null; v.taken = true;
   },

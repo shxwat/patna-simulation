@@ -154,6 +154,32 @@ function knock(c, v) {
   if (c.parked) loose.add(c);
 }
 
+// Keep a body that has left its lane on its own side of parapets, dividers and houses: nose, middle and tail.
+// Moves it, takes the speed into the wall away and leaves the move in `walls`. False when it stood clear.
+export const walls = { x: 0, z: 0 };
+export function offWalls(v, world) {
+  const sin = Math.sin(v.yaw), cos = Math.cos(v.yaw), r = v.dims.W * .5, reach = Math.max(0, v.dims.L * .5 - r);
+  walls.x = walls.z = 0;
+  for (let pass = 0; pass < 2; pass++) {
+    let hit = false;
+    for (const k of [0, reach, -reach]) {
+      const x = v.x + sin * k, z = v.z + cos * k, push = world.bounds(x, z, r, false, x, v.y);
+      // a kerb is ridden over, not stood off from; a metre and more is no nudge but another road's edge
+      if (!push || push.kerb !== undefined || Math.hypot(push.x, push.z) > 1.6) continue;
+      v.x += push.x; v.z += push.z; walls.x += push.x; walls.z += push.z; hit = true;
+    }
+    if (!hit) break;
+  }
+  const d = Math.hypot(walls.x, walls.z);
+  if (d < 1e-4) return false;
+  const nx = walls.x / d, nz = walls.z / d;
+  for (const body of v.rigid ? [v, v.wreck] : [v.wreck]) if (body) {
+    const into = body.vx * nx + body.vz * nz;
+    if (into < 0) { body.vx -= into * nx; body.vz -= into * nz; }
+  }
+  return true;
+}
+
 // A blast throws a vehicle by its own mass. Lane traffic leaves its controller like any other wreck.
 export function shove(c, ix, iz) {
   const m = massOf(c), x = ix / m, z = iz / m;
@@ -395,6 +421,11 @@ export function resolveVehicles(c, other, events) {
     other.x -= normal.x * correction * (1 - share);
     other.z -= normal.z * correction * (1 - share);
     if (other.rigid) other.y -= normal.y * correction * (1 - share);
+  }
+  // A wall behind the one being shoved holds both of them: it stays on its side and the push comes back.
+  if (ground?.bounds) for (const [v, by] of [[other, c], [c, other]]) {
+    if (!v.wreck || v.parked || !offWalls(v, ground)) continue;
+    if (free(by) && !by.parked) { by.x += walls.x; by.z += walls.z; }
   }
   if (closing <= 0) return false;
   velocity(c, ra, va);

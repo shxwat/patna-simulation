@@ -1,7 +1,7 @@
 import { MathUtils } from 'three';
 import { advanceRigid, releaseCrash } from './rigid-body.js';
 import { sweepFraction } from './sweep.js';
-import { loose, resolveStatic, resolveVehicles } from './vehicle-contact.js';
+import { loose, offWalls, resolveStatic, resolveVehicles } from './vehicle-contact.js';
 
 function updateVelocity(traffic, vehicle, wreck, dt, speed) {
   const decel = 7.5 * (1 - 0.27 * (traffic.living?.env.wetness || 0)) * dt;
@@ -137,6 +137,9 @@ export function stepWreck(traffic, vehicle, dt, focus, obstacles, random) {
   ) {
     if (!vehicle.rigid) vehicle.yaw += wreck.w * dt;
     moveToContact(traffic, vehicle, wreck, dt, parked);
+    // The sweep above is for its middle. Skidding askew, its nose and tail keep off the wall as well.
+    const ground = !parked && speed && traffic.living?.dispatch.police.world;
+    if (ground?.bounds) offWalls(vehicle, ground);
     updateLanePosition(traffic, vehicle, speed);
     if (!vehicle.rigid)
       vehicle.roll = MathUtils.lerp(
@@ -178,7 +181,7 @@ export function stepWreck(traffic, vehicle, dt, focus, obstacles, random) {
   o.z = vehicle.z;
   o.yaw = vehicle.yaw;
   traffic.physics?.block(vehicle, o);
-  if (traffic.living && !speed && wreck.t > 10 && traffic.living.recover(vehicle, focus)) {
+  if (traffic.living && !speed && wreck.t > 2 && traffic.living.recover(vehicle, focus, dt)) {
     traffic.physics?.unblock(vehicle);
     releaseCrash(vehicle);
     return;

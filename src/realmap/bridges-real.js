@@ -467,7 +467,10 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
     if(r.marked||!r.joins?.some(([,t])=>t==="main"))return r;
     let pts=[];for(let i=0;i<r.p.length;i+=2)pts.push({x:r.p[i],z:r.p[i+1],node:r.nodes?.[i/2],old:i/2});
     const last=pts.length-1,q={};
-    const onMain=(x,z)=>{const m=index.query(x,z,40,-1,q);if(!m)return false;const g=m.c.gap[m.i];return m.u<=CW_OUT+0.6&&m.u>=(g>14?CW_IN-0.6:-g);};
+    // It stays level as long as its nearer edge still reaches the carriageway. Let go when only its centre was clear, the
+    // merge had a step of up to 0.65 m down the middle of the asphalt (Golghar): cars stopped at it as at a wall.
+    const beside=(r.w?r.w/2:Math.max(1,r.lanes)*1.75+1.75)+.5;
+    const onMain=(x,z)=>{const m=index.query(x,z,40,-1,q);if(!m)return false;const g=m.c.gap[m.i];return m.u<=CW_OUT+beside&&m.u>=(g>14?CW_IN-beside:-g);};
     let changed=false;
     for(const e of [0,last]){
       if(!r.joins.some(([i,t])=>i===e&&t==='main'))continue;

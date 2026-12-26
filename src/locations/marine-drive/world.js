@@ -352,6 +352,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   // Compile bridges and road links together before placing supports.
   const RB = buildRealBridges({ osm, reserved: inYard, index, cws, terrain, land, quality, concMat, onNight, streets, wet });
   const { links, linkIndex, network } = RB;
+  W.ways = linkIndex.links;   // slip roads, ramps and flyover decks, for tools/slip-road-check.mjs
   { // the river-side stone pitching, pushed under the ramps cut into it (riverside.js buildPitching)
     const pq = {};
     W.pitchLimit = (x, z) => {
@@ -686,7 +687,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     const c = s.c, i = s.i, gap = c.gap[i];
     const hi = (foot ? PARAPET - 0.05 : CW_OUT - 0.15) - r;
     // the concrete wall down the middle of the viaduct, open at its turnings
-    const { bare, face } = viaductDivider(c), { median } = openings.get(c), turning = median[i] || median[Math.max(0, i - 1)];
+    const { bare, face } = viaductDivider(c), { median, outer, inner } = openings.get(c), turning = median[i] || median[Math.max(0, i - 1)];
     const wall = face[i] && !turning;
     // the grille rail along the planted median: solid to cars and to people, unless they are above it in a jump
     const rail = W.medianRail?.holds(c, i) && y < c.elevation(i, s.along) + (foot ? .45 : .8) ? W.medianRail.u : null;
@@ -707,7 +708,15 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     const atEnd = (i === 0 && s.along < 0) || (i === c.n - 1 && s.along > 0);
     if (atEnd) { px -= c.tx[i] * s.along; pz -= c.tz[i] * s.along; kerb = undefined; }
     if (!px && !pz) return null;
-    return { x: px, z: pz, kerb };
+    // No parapet is drawn here: a slip road or a service lane joins on this side.
+    const gate = kerb === undefined && !atEnd && !wall && (s.u > hi ? outer : s.u < lo ? inner : null);
+    return { x: px, z: pz, kerb, open: !!gate?.[s.along < 0 ? Math.max(0, i - 1) : i] };
+  };
+  // Road under both flanks of a body, at its own level
+  const flush = (x, z, r, y, dx, dz) => {
+    const d = Math.hypot(dx, dz) || 1;
+    for (const k of [0, r, -r]) if (Math.abs(W.heightAt(x + dx / d * k, z + dz / d * k, y + .5) - y) > .35) return false;
+    return true;
   };
   // The river: a walker wades in until the water is about waist deep, a car until it reaches the sills. Past that
   // the bed holds them at that depth, pushed back up its slope only by the overshoot of this step. (It used to
@@ -748,6 +757,9 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     let db = main ? deckBounds(x, z, r, foot, y) : null;
     // Between two carriageways the edge of the nearer one must not lift a car over the wall of a ramp in the gap.
     if (db && db.kerb === undefined && walls.between(x, z, x + db.x, z + db.z, y)) db = null;
+    // Merging into the lane alongside across the painted line: the strip between the two belongs to neither, and
+    // held cars like a wall nobody could see.
+    if (db?.open && !foot && flush(x, z, r, y, db.x, db.z)) return null;
     if (main && !db) return null;
     const link = linkIndex.query(x, z, y, lq, foot ? undefined : vehicleLink);
     if (link && link.d < link.hw + 1.5) {
@@ -765,7 +777,8 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
         const k = limit / link.d;
         const push = { x: (x - link.px) * (k - 1), z: (z - link.pz) * (k - 1) };
         // nor over its own wall: a car in the strip beside a ramp was lifted through it onto the ramp
-        if ((!db || Math.hypot(push.x, push.z) < Math.hypot(db.x, db.z)) && !walls.between(x, z, x + push.x, z + push.z, y)) return push;
+        if ((!db || Math.hypot(push.x, push.z) < Math.hypot(db.x, db.z)) && !walls.between(x, z, x + push.x, z + push.z, y))
+          return foot || !flush(x, z, r, y, push.x, push.z) ? push : null;   // no wall, and the next road is level with it: drive on
       }
     }
     if (db) return db;

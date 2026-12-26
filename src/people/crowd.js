@@ -372,7 +372,9 @@ export class Crowd {
       zone:'road', tpl:occupant.who, visualTpl:occupant.who, s:occupant.scale, hp:3, path:[], mode:'stagger', timer:.42,
       v:1.65, spd:0, act:'idle', kx:-Math.sin(heading)*1.4, kz:-Math.cos(heading)*1.4,
       flinch:.78, heavy:true, exDriver:true, tempo:1, phase:0, helmet:occupant.helmet });
-    if (falls) Object.assign(p,{mode:'down',timer:from ? 1.5 : .74,fallClip:'knock',downT:0,fall:0,scram:true});
+    // Pulled off a two-wheeler they never leave their feet: a couple of steps back to catch themselves, then away.
+    if (falls === 'stumble') Object.assign(p,{timer:.45, v:2.1, kx:-Math.sin(heading)*1.9, kz:-Math.cos(heading)*1.9, scram:true});
+    else if (falls) Object.assign(p,{mode:'down',timer:from ? 1.5 : .74,fallClip:'knock',downT:0,fall:0,scram:true});
     // the car he was dragged out of: he runs off along the road away from it, and now and then squares up first
     if (from) { p.from = from; p.fightBack = R() < .3; }
     this.people.push(p);
@@ -380,6 +382,17 @@ export class Crowd {
     this.pool.adopt(p,occupant.avatar);
     if (p.helmet !== undefined) (this.helmeted ||= new Set()).add(p);
     this.panic(x,z,6,p,'drag',!!from);
+  }
+
+  // Robbed of the vehicle: run along the road away from it (not across it). Some square up to the thief first.
+  bolt(p, player) {
+    if (p.scram) { p.scram = false; p.angry = 0; p.timer = rr(4, 6.5); }
+    if (!p.from) return;
+    if (!p.fightBack && !p.service) this.street.gesture(p, 'arms', 1.8);   // hands up as they go
+    const ax = Math.sin(p.from.yaw), az = Math.cos(p.from.yaw), dot = (p.x - p.from.x) * ax + (p.z - p.from.z) * az;
+    const sg = dot >= 0 ? 1 : -1; p.fx = ax * sg; p.fz = az * sg;
+    if (p.fightBack && player && Math.hypot(player.x - p.x, player.z - p.z) < 6) { p.mode = 'fight'; p.timer = rr(5, 8); p.cd = .6; p.angry = 2; }
+    p.fightBack = false;
   }
 
   // A rider who got off keeps their helmet on whichever pooled avatar draws them; the avatar a rider
@@ -961,7 +974,7 @@ export class Crowd {
         case 'stagger':
           p.act = 'idle'; { const gy = W.heightAt(p.x, p.z, p.zone === 'road' || this.layout ? p.y : undefined); if (p.y < gy - 0.1) p.y = gy; }
           p.timer -= dt; want = 0;
-          if (p.timer <= 0) { p.mode = player && p.angry >= 2 && p.zone !== 'kid' ? 'fight' : 'flee'; p.timer = p.mode === 'fight' ? rr(8, 14) : rr(3, 5); p.cd = 0.5; const d = Math.hypot(p.kx, p.kz) || 1; p.fx = p.kx / d; p.fz = p.kz / d; }
+          if (p.timer <= 0) { p.mode = player && p.angry >= 2 && p.zone !== 'kid' ? 'fight' : 'flee'; p.timer = p.mode === 'fight' ? rr(8, 14) : rr(3, 5); p.cd = 0.5; const d = Math.hypot(p.kx, p.kz) || 1; p.fx = p.kx / d; p.fz = p.kz / d; if (p.scram && p.from) this.bolt(p, player); }
           break;
         case 'down':
           p.timer -= dt; p.fall = Math.min(1, (p.fall || 0) + dt * 3.2);
@@ -984,14 +997,7 @@ export class Crowd {
           if (p.fall <= 0) {
             p.downT = 0; p.hp = 3; p.kx = p.kz = 0; p.mode = 'flee'; p.timer = rr(3, 6); p.fx = Math.sin(p.yaw + Math.PI); p.fz = Math.cos(p.yaw + Math.PI);
             if (p.tended) { p.tended = p.nursed = false; p.angry = 0; p.mode = 'stand'; p.act = 'idle'; p.timer = rr(5, 9); p.look = p.yaw; p.sated = t + 40; this.street.gesture(p, 'head', rr(2.4, 4)); }
-            if (p.scram) { p.scram = false; p.angry = 0; p.timer = rr(4, 6.5); }   // dragged out of his car: he legs it, like on the street
-            if (p.from) {
-              // run away along the road from the car (not across it); some square up to the thief first
-              const ax = Math.sin(p.from.yaw), az = Math.cos(p.from.yaw), dot = (p.x - p.from.x) * ax + (p.z - p.from.z) * az;
-              const sg = dot >= 0 ? 1 : -1; p.fx = ax * sg; p.fz = az * sg;
-              if (p.fightBack && player && Math.hypot(player.x - p.x, player.z - p.z) < 6) { p.mode = 'fight'; p.timer = rr(5, 8); p.cd = .6; p.angry = 2; }
-              p.fightBack = false;
-            }
+            if (p.scram || p.from) this.bolt(p, player);
           }
           break;
         }

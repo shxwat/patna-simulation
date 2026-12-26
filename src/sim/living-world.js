@@ -6,6 +6,7 @@ import { priority } from './behaviour.js';
 import { Fares } from './fares.js';
 import { mind, enter, distance, level, excess, Incidents, onDuty } from './minds.js';
 import { Dispatch } from './dispatch.js';
+import { releaseCrash } from '../vehicles/rigid-body.js';
 
 const periods = [0.19, 0.7, 3.6];
 
@@ -132,7 +133,37 @@ export class LivingWorld {
       if (a.lane !== undefined && this.focus && distance(a, this.focus) < 65) this.sound?.crash(closing, point);
     }
   }
-  recover(v, focus) {
+  // A knock that broke nothing. Once whoever got out is back in and there is room, they straighten up and drive
+  // on from where they stand, whoever is watching. A line of cars used to wait behind a scratched bumper for good.
+  driveOn(v, dt) {
+    const m = v.mind, path = this.traffic.paths[v.lane];
+    if (!m || !path || v.vacant || v.jacked || v.mech?.drivable === false || (v.condition && !(v.condition.health > 45)) ||
+        (v.rigid && v.rigid.up < 0.95) || this.roadside.jobs.has(v) || v.condition?.burnUntil > this.t) return false;
+    if (this.t < m.hold || v.wreck.t < 2.2 + 2.6 * m.traits.patience) return false;
+    const around = this.roadside.blocks().filter((o) => o !== v && o !== v.wreck.o);
+    const s = path.nearest(v.x, v.z, v.s, 24), q = path.sample(s, (this.recoveryPose ||= {}));
+    const lat = (v.x - q.x) * Math.cos(q.yaw) - (v.z - q.z) * Math.sin(q.yaw);
+    if (!level(q, v) || Math.abs(lat) > 5 || s < 1 || (path.open && s > path.len - 3)) return false;
+    const off = Math.atan2(Math.sin(q.yaw - v.yaw), Math.cos(q.yaw - v.yaw));
+    if (Math.abs(off) > (v.type === 'bike' ? .5 : 1.15)) {
+      // Facing across the road or back up it. A rider paddles the bike round on their feet, a car shuffles round.
+      if (v.rigid) { releaseCrash(v); v.roll = 0; }
+      const yaw = v.yaw, turn = Math.sign(off) * Math.min(Math.abs(off), dt * (v.type === 'bike' ? 1.1 : .55));
+      v.yaw += turn;
+      if (!this.traffic.roomAt(v, around)) v.yaw = yaw;
+      return false;
+    }
+    if (!this.traffic.roomAt(v, around)) return false;
+    v.s = s; v.lat = lat - (v.latOff || 0);
+    v.wreck = null; v.stuck = 0; v.speed = 0; v.hazard = false; v.roll = 0; v.turnProgress = 0; v.turnEdge = null;
+    v.pyaw = q.yaw; v.pullOut = Math.abs(v.lat) > .6; v.pullFrom = null;
+    m.cap = Infinity; m.hold = this.t; m.caution = this.t + 30;
+    enter(m, 'travel', this.t);
+    this.contacts.recovered++;
+    return true;
+  }
+  recover(v, focus, dt = 1 / 60) {
+    if (this.driveOn(v, dt)) return true;
     if (v.mech?.drivable === false || v.wreck.t < 20 || this.events.closest(v, 18, 'crash') || !focus)
       return false;
     // A cleared vehicle can resume only where its existing body still fits the lane
