@@ -348,4 +348,6 @@ python3 tools/osm/city-coverage.py "$EASTERN_PBF" docs/patna-tiles.csv > docs/pa
 
 Act 1 includes 71 Hindi dialogue clips in `assets/audio/story/`. They were synthesized offline using [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apache 2.0) with the [ONNX release](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX) and Hindi voices hm_omega, hm_psi and hf_beta. The game streams Opus clips on demand. No model or inference service is required for playback.
 
+The title music and the blow under the logo in `assets/audio/ui/` are original to this project. `tools/music/theme.py` computes every sound; no sample, recording or existing tune is used. The logo in `assets/ui/brand/` is original too: `tools/logo/shapes.py` draws it and `tools/logo/logo3d.py` renders it in Blender.
+
 The 41 short street lines of passers-by, drivers, hawkers and police in `assets/audio/street/voices.ogg` were made the same way, offline with Kokoro-82M (Apache 2.0) and the Hindi voices hm_omega, hm_psi, hf_alpha and hf_beta.

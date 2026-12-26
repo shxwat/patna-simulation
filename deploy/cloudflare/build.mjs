@@ -30,7 +30,7 @@ const BUCKET = process.env.R2_BUCKET || 'patna-simulation-media';
 const MEDIA_ORIGIN = process.env.R2_PUBLIC_ORIGIN || 'https://media.patnasimulation.site';
 const PAGES_ORIGIN = { main: 'https://patna-simulation.pages.dev', stage: 'https://stage.patna-simulation.pages.dev' };
 const PAGES_MAX = 25 * 1024 * 1024;
-const LOADING_FILM = /assets\/ui\/loading\/city[^/]*\.mp4$/;
+const LOADING_FILM = /assets\/ui\/loading\/title[^/]*\.mp4$/;
 const MIME = { '.mp4': 'video/mp4', '.webm': 'video/webm', '.glb': 'model/gltf-binary', '.wasm': 'application/wasm',
   '.ktx2': 'image/ktx2', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.json': 'application/json',
   '.gz': 'application/octet-stream', '.bin': 'application/octet-stream', '.ogg': 'audio/ogg', '.wav': 'audio/wav' };

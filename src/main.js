@@ -70,6 +70,8 @@ import { vehicleName, vehicleType } from './vehicles/catalog.js';
 import { specFor } from './vehicles/vehicle-specs.js';
 import { massOf, shove } from './vehicles/vehicle-contact.js';
 import { createLoadingBar, startupFailed } from './ui/loading.js';
+import { theme } from './ui/opening.js';
+import { createArrival } from './render/arrival.js';
 import { importOnline, offline, retryLoad, watchDownloads } from './core/net.js';
 import { sunTransmittance } from './env/sunlight.js';
 import { ChunkManager } from './stream/chunks.js';
@@ -97,6 +99,7 @@ const showCinematic = showTitle && Q.has('debug') && ['1', 'full'].includes(Q.ge
 if (!unified) createLocationPicker({ current: selected, query: Q, remember: rememberSpawn });
 
 let cinematicActive = false;
+let arrival = null;   // the camera on its way down from the sky, see arrive()
 installAtmosphericDepth();
 installLamplight();
 const canvas = document.getElementById('c');
@@ -653,6 +656,7 @@ function applySettings(s) {
   sound.volume = s.volume;
   // the title screen's first click already unlocks audio, so turning it off there has to reach the mixer too
   if (s.sound !== sound.on && (started || sound.on)) sound.toggle(); else sound.wake();
+  theme.level();
 }
 let redraw = false;   // the paused picture is drawn once more after a change of its settings
 const menu = createMenu({ settings, save: saveSettings, apply: (s) => { applySettings(s); redraw = true; }, quality: qualityName, automaticQuality, laptop,
@@ -1842,8 +1846,10 @@ function drawFrame(dt = t - presentedTime, alpha = 1) {
   const live = !cameraInStep;
   if (live) {
     blendSubjects(alpha);
+    arrival?.release();
     // story actors and vehicles are posed every drawn frame; in a cutscene the story also places the camera
     if (!(story?.active && story.present(Math.max(.001, dt), alpha))) { updateCamera(Math.max(.001, dt)); garages?.frame(camera); tower?.frame(camera, camS, Math.max(.001, dt), motionAmount, mode === 'foot'); }
+    if (arrival) { if (gamepad()?.buttons.some((b) => b.pressed)) arrival.skip(); arrival.frame(dt); sky.position.copy(camera.position); }
     // Refresh shadows promptly when camera moves or orbits; throttle completely stationary ambient updates to ~30 Hz.
     const ms = performance.now();
     if (!quality.low && nightShadows) {
@@ -2050,9 +2056,13 @@ function begin(event) {
   started = true; startEl.classList.add('hidden');
   touch.setMode(mode);
   touch.show(!story?.locksInput);
-  document.getElementById('hud').classList.toggle('hidden', !!story?.locksInput);
+  document.getElementById('hud').classList.toggle('hidden', !!story?.locksInput || !!arrival);
   // this runs inside the click or key press that starts the drive, which is when a browser lets audio begin
   if (event?.isTrusted && settings.sound && !sound.on && !Q.has('capture')) sound.toggle();
+  if (!arrival) theme.end();
+  if (!arrival) tellControls();
+}
+function tellControls() {
   if (!storySelected && !Q.has('capture') && !Q.has('autostart')) {
     const controls = mode === 'foot' ? 'WASD walk to the car · F get in · C camera · M map' : 'W/S drive · F get out · C camera · M map · Esc menu';
     const touchHelp = mode === 'foot' ? 'Walk to the car with the left stick · Tap Get in' : 'Hold wheel to drive · turn to steer · release to coast';
@@ -2272,6 +2282,23 @@ async function settle(limit, play = false) {
   } finally { houses.rush = false; }
 }
 let storySelected = false;
+// From the title into the drive: down from the sky to the player (src/render/arrival.js). ?debug does without, ?debug&arrive does not.
+function arrive() {
+  if (!showTitle || showCinematic || storySelected || reducedMotion || Q.has('capture') || (Q.has('debug') && !Q.has('arrive'))) return;
+  const card = document.getElementById('arrive'), actor = () => mode === 'foot' ? walker : car, skip = () => arrival?.skip(), signs = ['keydown', 'pointerdown', 'wheel'];
+  const [place, clock] = card.children;
+  place.textContent = document.getElementById('zone').textContent || LOC.name;
+  clock.textContent = 'Patna, ' + document.getElementById('clockTime').textContent;
+  arrival = createArrival({ camera, subject: actor, card, onEnd() {
+    arrival = null; card.dataset.on = 'false'; setTimeout(() => card.remove(), 900);
+    for (const sign of signs) removeEventListener(sign, skip, true);
+    document.getElementById('hud').classList.toggle('hidden', !!story?.locksInput);
+    touch.show(!story?.locksInput && !menu.open && !fullmap.open);
+    camS.idle = 9; tellControls();
+  } });
+  for (const sign of signs) addEventListener(sign, skip, true);
+  theme.end(arrival.seconds);
+}
 async function runOpening() {
   if (!showTitle) return;
   const loading = document.getElementById('loading');
@@ -2654,6 +2681,7 @@ if (!Q.has('capture')) {
 endConnectionNote();
 loadProgress(1, 'Ready');
 bootMark('ready');
+arrive();
 if (unified || Q.has('autostart') || Q.has('capture')) begin();
 // ?story=arrival[&scene=<id>] plays a chapter straight after loading (testing without the career screen)
 if (Q.has('enterChapter') && !shortCity(Q) && !Q.has('story') && !Q.has('capture')) {

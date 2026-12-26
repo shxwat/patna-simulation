@@ -16,7 +16,8 @@ async function visit(main) {
   page.on('domcontentloaded', () => opened++);
   await page.route(/\/src\/main\.js/, (route) => main === null ? route.fulfill({ status: 404, body: '' }) : route.fulfill({ contentType: 'text/javascript', body: main }));
   await page.goto('http://game.local/', { waitUntil: 'commit' });
-  await page.waitForSelector('#playCity', { state: 'visible', timeout: 10000 }).catch(() => {});
+  await page.waitForSelector('#press, .fail', { state: 'visible', timeout: 10000 });
+  if (main !== null) await page.keyboard.press('Enter');
   return { page, opened: () => opened };
 }
 
@@ -52,7 +53,7 @@ checks.push(['a crash after Play: one more try, then the reason', async () => {
   const { page, opened } = await visit(later(1500, "if (!sessionStorage.getItem('was')) { sessionStorage.setItem('was', 1); throw new Error('once'); }"));
   await page.waitForTimeout(5000);
   assert.equal(opened(), 2); assert.equal(await page.evaluate(card), '');
-  assert.ok(await page.isVisible('#playCity'));
+  assert.equal(await page.locator('#press:visible, #playCity:visible').count(), 1);
 }], ['a module that is not there', async () => {
   const { page, opened } = await visit(null);
   await page.waitForSelector('.fail', { timeout: 5000 });

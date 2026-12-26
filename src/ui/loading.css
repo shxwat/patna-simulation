@@ -43,64 +43,109 @@
 .loadHero:after {
   content: '';
   background:
-    linear-gradient(90deg, #050c12e0 0%, #050c1299 34%, transparent 66%),
-    linear-gradient(0deg, #050c12d9, transparent 34%);
+    linear-gradient(90deg, #050c12e8 0%, #050c12b0 34%, transparent 68%),
+    linear-gradient(0deg, #050c12e6, transparent 40%);
   transition: opacity 0.7s;
 }
-/* The name stands over the words of the title (title.css). With the slides it goes up into the corner. */
+/* The name: letters that hang from their line as Hindi letters do, and the line is a road (tools/logo). It stands in the
+   middle until a key opens the title, then over the words (title.css); with the slides it goes up into the corner. Its
+   place never changes, only its transform, because the page is busy building the city behind it. */
 .loadBrand {
+  --w: min(calc(var(--game-width) * 0.42), calc(var(--game-height) * 0.86));
+  --h: calc(var(--w) * 0.3557);
   position: absolute;
   z-index: 1;
-  bottom: 53%;
-  left: var(--edge);
-  width: min(calc(var(--game-width) * 0.36), calc(var(--game-height) * 0.7));
+  top: calc(var(--game-height) * 0.445 - var(--h));
+  left: calc(var(--edge) - var(--w) * 0.028);
+  width: var(--w);
+  height: var(--h);
   transform-origin: 0 0;
-  color: #fff;
-  animation: brandIn 0.85s ease-out both;
+  transition: transform 0.85s cubic-bezier(0.7, 0, 0.15, 1);
+}
+#loading[data-press] .loadBrand {
+  --k: 1.5;
+  transform: translate(
+      calc(var(--game-width) / 2 - var(--w) * var(--k) / 2 - var(--edge) + var(--w) * 0.028),
+      calc(var(--game-height) * 0.41 - var(--h) * var(--k) / 2 - var(--game-height) * 0.445 + var(--h))
+    )
+    scale(var(--k));
+}
+#loading[data-entering] .loadBrand {
+  transform: translateY(calc(var(--safe-top) + var(--game-height) * 0.05 - var(--game-height) * 0.445 + var(--h))) scale(0.46);
 }
 .loadBrand h1 {
   margin: 0;
-  font-size: inherit;
-  container-type: inline-size;
+  height: 100%;
 }
-.loadBrand h1 svg {
-  width: 100%;
-  display: block;
-  filter: drop-shadow(0 4px 14px #0003);
+/* three strips of one picture: the road, the letters, the word below */
+.loadBrand i {
+  --from: 0;
+  --to: 0.142;
+  position: absolute;
+  left: -4%;
+  right: -4%;
+  top: calc(var(--h) * var(--from));
+  height: calc(var(--h) * (var(--to) - var(--from)) + 0.5px);
+  overflow: hidden;
 }
-.loadBrand h1 span {
-  display: block;
-  margin-top: 2%;
-  font: 300 15cqw/.9 var(--disp);
-  letter-spacing: 1.6cqw;
-  color: var(--gold);
-  padding-left: 1.4%;
+.loadBrand i + i {
+  --from: 0.142;
+  --to: 0.795;
 }
-.loadHindi {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4%;
-  width: 50%;
-  margin: 0 28% 4% 22%;
-  font: 500 clamp(22px, calc(var(--game-height) * 0.05), 56px) / 1.1 var(--disp);
-  color: var(--gold);
+.loadBrand i + i + i {
+  --from: 0.795;
+  --to: 1.02;
 }
-.loadHindi:before,
-.loadHindi:after {
-  content: '';
-  height: 1px;
-  flex: 1;
-  background: linear-gradient(90deg, transparent, currentColor);
+.loadBrand img {
+  position: absolute;
+  left: calc(var(--w) * 0.04);
+  top: calc(var(--h) * var(--from) * -1);
+  width: var(--w);
+  height: var(--h);
 }
-.loadHindi:after {
-  transform: scaleX(-1);
+/* what hangs below the letters must not show while they drop */
+.loadBrand i:nth-child(2) img {
+  clip-path: inset(0 0 20.5% 0);
 }
-@keyframes brandIn {
-  from {
-    opacity: 0;
-    translate: -2% 0;
-  }
+#loading[data-press] .loadHero:after {
+  background: radial-gradient(90% 80% at 50% 42%, transparent, #050c12b8), #050c1273;
+}
+/* the road runs in, the letters drop from it, the word comes up */
+#loading[data-press] .loadHero img:not(.loadBrand img),
+#loading[data-press] .loadHero video {
+  animation: dawnIn 1.6s 0.15s ease-out both;
+}
+#loading[data-press] .loadBrand i:first-child {
+  animation: roadIn 0.75s 0.5s cubic-bezier(0.6, 0, 0.1, 1) both;
+}
+#loading[data-press] .loadBrand i + i img {
+  animation: hangIn 0.7s 1.05s cubic-bezier(0.2, 1.25, 0.4, 1) both;
+}
+#loading[data-press] .loadBrand i + i + i img {
+  animation: wordIn 0.6s 1.6s ease-out both;
+}
+@keyframes dawnIn {
+  from { opacity: 0 }
+}
+@keyframes roadIn {
+  from { clip-path: inset(0 100% 0 0) }
+  to { clip-path: inset(0) }
+}
+@keyframes hangIn {
+  from { transform: translateY(-70%) }
+}
+@keyframes wordIn {
+  from { opacity: 0; transform: translateY(6%) }
+}
+#loading[data-press] .load {
+  opacity: 0;
+}
+.load {
+  transition: opacity 0.6s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .loadBrand { transition: none }
+  #loading[data-press] :is(.loadBrand i, .loadHero img, .loadHero video) { animation: none !important }
 }
 
 /* The slides: five pictures of seven seconds, each in two layers that drift apart. All of it runs on the
@@ -147,11 +192,6 @@
 }
 #loading[data-entering] .loadHero:after {
   background: linear-gradient(0deg, #050c12e6, #050c1266 16%, transparent 36%), linear-gradient(160deg, #050c1299, transparent 30%);
-}
-#loading[data-entering] .loadBrand {
-  bottom: auto;
-  top: calc(var(--safe-top) + var(--game-height) * 0.06);
-  width: min(calc(var(--game-width) * 0.17), calc(var(--game-height) * 0.3));
 }
 
 /* the foot of the screen: a tip, how far it is, and one line along the edge */

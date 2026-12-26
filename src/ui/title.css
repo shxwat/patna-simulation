@@ -12,7 +12,7 @@
 /* over the opening cinematic's last picture there is no loading screen, so the title brings its own name */
 #cinematic:not([hidden]) ~ #start:has(#modes:not([hidden])) { background: linear-gradient(90deg, #050c12e0, transparent 66%) }
 #cinematic:not([hidden]) ~ #start:has(#modes:not([hidden])) h1 { display: block; position: absolute; left: var(--edge); bottom: 53%; margin: 0; font: 700 clamp(84px, min(19vw, 24vh), 220px)/.72 var(--disp); letter-spacing: -.015em }
-#start:has(#modes:not([hidden])) .menu { position: absolute; left: 0; top: 51%; margin: 0; padding: 0; width: auto }
+#start:has(#modes:not([hidden])) .menu { position: absolute; left: 0; top: 52%; margin: 0; padding: 0; width: auto }
 #modes:not([hidden]) { display: flex; flex-direction: column; align-items: flex-start }
 #modes button[hidden] { display: none }
 #modes button {
@@ -32,5 +32,34 @@
   font: 500 clamp(11px, calc(var(--game-height) * 0.016), 14px)/1.45 var(--body); color: rgba(255, 255, 255, .8); text-shadow: 0 1px 6px #000c;
 }
 #legal a { color: #fff; text-underline-offset: 3px }
+/* ---- before the first key: the name in the middle, one line under it ---- */
+#loading[data-press] ~ #start { visibility: hidden }
+#press {
+  position: fixed; inset: 0; z-index: 33; display: grid; place-items: end center; padding: 0 0 calc(var(--safe-bottom) + var(--game-height) * .13); border: 0; outline: 0; cursor: pointer;
+  background: none; color: #fff; font: 500 clamp(22px, calc(var(--game-height) * .042), 42px)/1 var(--disp); letter-spacing: .02em; transition: opacity .5s;
+}
+#press[hidden], #loading[data-failed] ~ #press { display: none }
+#press span { text-shadow: 0 1px 12px #000a; animation: pressIn .6s 2.3s both, pressCall 2.4s 2.9s ease-in-out infinite }
+#press::after { content: ""; position: absolute; inset: 0; background: #ffe9cf; opacity: 0; pointer-events: none }
+#press[data-gone] { opacity: 0; pointer-events: none }
+#press[data-gone]::after { animation: blow .5s ease-out }
+@keyframes pressIn { from { opacity: 0 } }
+@keyframes pressCall { 50% { opacity: .32 } }
+@keyframes blow { from { opacity: .5 } }
+@media (prefers-reduced-motion: no-preference) {
+  #loading[data-opened] ~ #start :is(#modes button, #legal) { animation: wordRun .5s cubic-bezier(.2, .8, .3, 1) backwards; animation-delay: calc(.38s + var(--n, 0) * .07s) }
+  #loading[data-opened] ~ #start #modes button:nth-child(2) { --n: 1 }
+  #loading[data-opened] ~ #start #modes button:nth-child(3) { --n: 2 }
+  #loading[data-opened] ~ #start #modes button:nth-child(4), #loading[data-opened] ~ #start #legal { --n: 3 }
+}
+@keyframes wordRun { from { opacity: 0; transform: translateX(-60px) } }
+@media (prefers-reduced-motion: reduce) { #press span, #press[data-gone]::after { animation: none } }
+
+/* ---- over the city, on the way down to the player ---- */
+#arrive { position: fixed; z-index: 24; left: calc(var(--safe-left) + var(--game-width) * .063); bottom: calc(var(--safe-bottom) + var(--game-height) * .11); color: #fff; pointer-events: none; opacity: 0; transform: translateX(-24px); transition: opacity .6s, transform .9s cubic-bezier(.2, .8, .3, 1); text-shadow: 0 2px 22px #000a }
+#arrive[data-on="true"] { opacity: 1; transform: none }
+#arrive b { display: block; font: 600 clamp(48px, calc(var(--game-height) * .13), 132px)/.8 var(--disp); letter-spacing: -.01em }
+#arrive span { display: block; margin-top: .2em; font: 600 clamp(15px, calc(var(--game-height) * .028), 28px)/1.3 var(--body) }
+
 /* an error takes the whole screen */
 #loading[data-failed] ~ #start { display: none }
