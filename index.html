@@ -391,6 +391,13 @@ body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:spawnRevea
         film.src = './assets/ui/loading/' + (light ? 'city-mobile' : film.canPlayType('video/mp4; codecs="hvc1.1.6.L120.90"') === 'probably' ? 'city-hevc' : 'city') + '.mp4';
         film.addEventListener('error', () => { if (/hevc/.test(film.src)) { film.src = './assets/ui/loading/city.mp4'; film.play().catch(() => {}); } }, { once: true });
         film.play().catch(() => {});
+        // The game's own hundred megabytes wait until seven seconds of film are here, two and a half seconds at most (src/main.js).
+        window.__filmAhead = new Promise((go) => {
+          const from = performance.now(), look = setInterval(() => {
+            if (film.isConnected && !film.error && performance.now() - from < 2500 && !(film.buffered.length && film.buffered.end(0) >= 7)) return;
+            clearInterval(look); go();
+          }, 60);
+        });
       })();
     </script>
     <div class="loadBrand">

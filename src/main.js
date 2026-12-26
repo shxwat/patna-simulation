@@ -208,6 +208,7 @@ async function loadMapSource(entry) {
   const [location, survey] = await Promise.all([loadLocation(entry), entry.preloadData && retryLoad(entry.preloadData)]);
   return { location, data: await location.loadData(survey) };
 }
+await window.__filmAhead;   // the loading film first gets a few seconds of its own (index.html)
 const mapSource = REAL ? loadMapSource(LOC) : null;
 const [{ sky, uniforms: skyU }, lighting, realmap] = await Promise.all([
   makeSky(), retryLoad(loadSkyLighting), mapSource, loadAll(renderer, quality, requestedCar, REAL),
