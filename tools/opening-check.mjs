@@ -47,24 +47,26 @@ const checks = {
     assert.deepEqual(errors, []); await browser.close();
   },
   async dive(skip = false) {
-    const { page, errors, browser, wait } = await visit('?debug&press&arrive&live=0&q=balanced', { game: true });
+    const { page, errors, browser, wait } = await visit('?debug&press&arrive&live=0&q=balanced' + (skip ? '&mobile=1' : ''), { game: true });
     await page.keyboard.press('Enter'); await page.waitForTimeout(600); await page.keyboard.press('Enter');
     await wait(() => window.__boot?.ready || document.querySelector('.fail'), 120000);
     const path = await page.evaluate(async (skip) => {
-      const { camera, car, walker } = window.__game, me = () => (window.__game.mode === 'foot' ? walker : car), hud = document.getElementById('hud'), rows = [], from = performance.now(); let shown = 0, was = null;
+      const { camera, car, walker } = window.__game, me = () => (window.__game.mode === 'foot' ? walker : car), hud = document.getElementById('hud'), rows = [], from = performance.now(), pad = document.getElementById('touch'); let shown = 0, was = null, early = false;
       while (performance.now() - from < 14000 && !(shown && performance.now() - shown > 1200)) {
         await new Promise(requestAnimationFrame);
         const s = me(), p = camera.position, now = performance.now();
         if (!shown && !hud.classList.contains('hidden')) shown = now;
+        if (!shown && pad?.checkVisibility()) early = true;
         rows.push([(now - from) / 1000, p.y - s.y, Math.hypot(p.x - s.x, p.z - s.z), was ? p.distanceTo(was) : 0, !shown]); was = p.clone();
         if (skip && now - from > 1500) { skip = false; dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', key: 'w', bubbles: true })); }
       }
-      return { rows, shown: (shown - from) / 1000 };
+      return { rows, early, buttons: !!pad?.checkVisibility(), shown: (shown - from) / 1000 };
     }, skip);
     const top = Math.max(...path.rows.map((r) => r[1])), low = Math.min(...path.rows.map((r) => r[1])), end = path.rows.at(-1), near = Math.min(...path.rows.map((r) => Math.hypot(r[1], r[2])));
     console.log(skip ? 'skip' : 'dive', 'height', top.toFixed(0), 'lowest', low.toFixed(1), 'nearest', near.toFixed(1), 'drive after', path.shown.toFixed(1), 's, view', end[2].toFixed(1), 'm');
     assert.ok(top > 150, 'it begins over the city'); assert.ok(low > .3, 'never under the road'); assert.ok(near > 1.5, 'never through the player');
     assert.ok(end[2] < 14 && end[1] < 6, 'it ends behind the player'); assert.ok(path.shown > 0 && path.shown < (skip ? 4 : 13), 'the drive begins');
+    assert.equal(path.early, false, 'no touch buttons on the way down'); assert.equal(path.buttons, skip, 'a phone gets its buttons with the drive');
     // the last step of the fall and the first of the drive: no jump
     const cut = path.rows.findIndex((r) => !r[4]); assert.ok(path.rows.slice(cut - 2, cut + 3).every((r) => r[3] < .8), 'no jump into the ordinary view');
     assert.equal(await page.evaluate(() => window.__theme.playing), false);

@@ -75,6 +75,8 @@ export async function makeSky() {
     uSun: { value: new THREE.Vector3() },
     // rx-light: the same haze colour the fog uses, so far ground melts into the horizon
     uHaze: { value: new THREE.Color(0xb7bcbc) }, uHazeAmount: { value: .7 }, uHazeFall: { value: 7.5 }, uSkyGain: { value: 1 },
+    // from high up the far ground ends on the open horizon: how much of the sky just above it takes the ground's haze
+    uRim: { value: 0 },
     // env-core: real sky. uSkyRot turns the baked day/dusk domes so their sun sits at the real solar
     // azimuth; uNightRot turns the stars (sidereal); the baked night moon is masked out and the real
     // moon is drawn at its true position and phase. uCloud dims stars/moon; uFlashDir lights clouds.
@@ -98,7 +100,7 @@ export async function makeSky() {
       }`,
     fragmentShader: `varying vec3 direction;
       uniform sampler2D daySky, duskSky, nightSky;
-      uniform float uDay, uGold, uStorm, uFlash, uHazeAmount, uHazeFall, uSkyGain;
+      uniform float uDay, uGold, uStorm, uFlash, uHazeAmount, uHazeFall, uSkyGain, uRim;
       uniform float uSkyRot, uNightRot, uMoonLit, uMoonCos, uCloud, uStars, uDeck, uRain;
       uniform vec3 uSun, uHaze, uMoon, uFlashDir, uSunDisc, uCloudSun, uCityGlow;
       uniform vec2 uCloudDrift;
@@ -290,6 +292,7 @@ export async function makeSky() {
           float toward = pow(max(0.,dot(ray, uFlashDir)), 3.);
           light += uFlash * vec3(.48,.59,.75) * ((.35+.25*low) + toward * (1.2 + 1.6*cloudy) * (.5+.5*uStorm));
         }
+        light = mix(light, haze, uRim * exp(-max(0., ray.y) * 16.));
         gl_FragColor = vec4(light, 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

@@ -1849,7 +1849,7 @@ function drawFrame(dt = t - presentedTime, alpha = 1) {
     arrival?.release();
     // story actors and vehicles are posed every drawn frame; in a cutscene the story also places the camera
     if (!(story?.active && story.present(Math.max(.001, dt), alpha))) { updateCamera(Math.max(.001, dt)); garages?.frame(camera); tower?.frame(camera, camS, Math.max(.001, dt), motionAmount, mode === 'foot'); }
-    if (arrival) { if (gamepad()?.buttons.some((b) => b.pressed)) arrival.skip(); arrival.frame(dt); sky.position.copy(camera.position); }
+    if (arrival) { if (gamepad()?.buttons.some((b) => b.pressed)) arrival.skip(); arrival.frame(dt); sky.position.copy(camera.position); skyU.uRim.value = arrival ? smoothstep(20, 90, camera.position.y) : 0; }
     // Refresh shadows promptly when camera moves or orbits; throttle completely stationary ambient updates to ~30 Hz.
     const ms = performance.now();
     if (!quality.low && nightShadows) {
@@ -2055,7 +2055,7 @@ function begin(event) {
   if (started && startEl.classList.contains('hidden')) return;
   started = true; startEl.classList.add('hidden');
   touch.setMode(mode);
-  touch.show(!story?.locksInput);
+  touch.show(!story?.locksInput && !arrival);
   document.getElementById('hud').classList.toggle('hidden', !!story?.locksInput || !!arrival);
   // this runs inside the click or key press that starts the drive, which is when a browser lets audio begin
   if (event?.isTrusted && settings.sound && !sound.on && !Q.has('capture')) sound.toggle();
