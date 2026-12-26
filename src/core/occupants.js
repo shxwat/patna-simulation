@@ -144,21 +144,32 @@ function driverSize(who,fit) {
   return {scale,depth:box.depth};
 }
 
-function fitSeat(seat, cabin, fit) {
+// The seated clips hang the legs for a tall chair. In a low car the soles would come out under the floor, so the
+// person is lifted onto it, and made a little smaller where the roof is in the way.
+function aboveFloor(seat, fit) {
+  const box = poseBounds(seatedPerson(seat.who, seat.driver ? 'drive' : 'sitC'));
+  const low = fit.floor - .06, high = fit.roof - .028;
+  if (seat.y + box.min.y * seat.scale >= low) return seat;
+  seat.scale = Math.min(seat.scale, (high - low) / (box.max.y - box.min.y));
+  seat.y = low - box.min.y * seat.scale;
+  return seat;
+}
+
+function fitSeat(seat, cabin, fit, player = false) {
   if (seat.driver && fit) {
     const {scale,depth} = driverSize(seat.who,fit);
     seat.scale = scale;
     seat.x = fit.x;
     seat.y = fit.cushion + depth * seat.scale;
     seat.z = fit.z;
-    return seat;
+    return player ? seat : aboveFloor(seat, fit);
   }
   const box = poseBounds(seatedPerson(seat.who,seat.driver ? 'drive' : 'sitC'));
   const s = seat.scale;
   seat.x = THREE.MathUtils.clamp(seat.x, -cabin.side - box.min.x * s, cabin.side - box.max.x * s);
   seat.y = Math.min(seat.y, cabin.roof - 0.035 - box.max.y * s);
   seat.z = THREE.MathUtils.clamp(seat.z, cabin.aft - box.min.z * s, cabin.fore - box.max.z * s);
-  return seat;
+  return fit ? aboveFloor(seat, fit) : seat;
 }
 
 // A traffic bike's rider is modelled into the bike (near batch and close-up model both draw that mesh), so
@@ -318,5 +329,5 @@ export function occupants(variant, type, dims, seed, player = false) {
     seats.push(seat(w * 0.19, cabin.hip - 0.03, cabin.rear, (seed + 1) % 7, 0.91));
     if (seed % 5 === 2) seats.push(seat(-w * 0.19, cabin.hip - 0.03, cabin.rear, (seed + 3) % 7, 0.89));
   }
-  return seats.map((s) => fitSeat(s, cabin, driverFits[variant]));
+  return seats.map((s) => fitSeat(s, cabin, driverFits[variant], player));
 }

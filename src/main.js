@@ -57,7 +57,7 @@ import { Sound } from './audio/index.js';
 import { createFullMap } from './ui/fullmap.js';
 import { createFastTravel } from './ui/fast-travel.js';
 import { createSourceOverlay } from './ui/source-overlay.js';
-import { loadAll, loadHi, A, VARIANTS, seatedPerson, bikeRider, wearHelmet, streamPedestrians } from './core/assets.js';
+import { loadAll, loadHi, glassMarksAlpha, A, VARIANTS, seatedPerson, bikeRider, wearHelmet, streamPedestrians } from './core/assets.js';
 import { createCityLife, LIGHT } from './env/city-life.js';
 import { clothOf, dressedMaterial } from './pedestrians/clothes.js';
 import { remember, blendIn, blendOut } from './core/interp.js';
@@ -124,6 +124,7 @@ const bootMark = (name) => { boot[name] = Math.round(performance.now()); };
 THREE.DefaultLoadingManager.onProgress = (url, loaded, total) => loadProgress(FILES * loaded / Math.max(total, 90), 'Loading ' + LOC.name);
 // The post pass applies FXAA. Laptop mode avoids a second multisampled HDR buffer.
 const usePost = Q.get('fx') !== '0' && (!quality.low || Q.get('fx') === '1');
+if (usePost) glassMarksAlpha();
 let renderer;
 try {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: !usePost, powerPreference: 'high-performance', preserveDrawingBuffer: Q.has('capture') });
@@ -141,8 +142,8 @@ canvas.addEventListener('webglcontextrestored', () => { contextLost = false; win
 // A pixel budget keeps the same preset usable across laptop and external displays.
 let { width: viewWidth, height: viewHeight } = viewportSize();
 function pixelLimit() {
-  const pixels = quality.ultra ? 11000000 : quality.low ? (mobile ? 750000 : 1050000) : quality.high ? 4500000 : limited ? 1600000 : 2900000;
-  return Math.min(devicePixelRatio, quality.ultra || quality.high ? 2 : quality.low ? 1 : 1.5,
+  const pixels = quality.ultra ? 11000000 : quality.low ? (mobile ? 750000 : 1050000) : quality.high ? 4500000 : limited ? 1900000 : 3400000;
+  return Math.min(devicePixelRatio, quality.ultra || quality.high ? 2 : quality.low ? 1 : 1.65,
     Math.sqrt(pixels / (viewWidth * viewHeight)));
 }
 // Ultra keeps the canvas (HUD, grade, FXAA, grain) at the full display resolution but draws the world into
@@ -155,7 +156,7 @@ const scenePixelRatio = (pixels) => Math.min(pixelLimit(), Math.sqrt(pixels / (v
 // renderScale is the pixel ratio the world is drawn at. With post-processing the canvas stays at the
 // limit and only the scene target shrinks; without it the canvas itself is resized.
 let renderScale = quality.ultra && usePost ? scenePixelRatio(ULTRA_PIXELS)
-  : quality.balanced && usePost ? scenePixelRatio(limited ? 1050000 : 1850000) : pixelLimit();
+  : quality.balanced && usePost ? scenePixelRatio(limited ? 1250000 : 2200000) : pixelLimit();
 function applyRenderScale(resized) {
   const cap = pixelLimit();
   if (!post) renderer.setPixelRatio(renderScale);
@@ -1973,8 +1974,8 @@ function playFrame(now) {
       healthyWindows = missed < .035 ? healthyWindows + 1 : 0;
       const cap = pixelLimit();
       const floor = quality.ultra && post ? Math.min(cap, scenePixelRatio(ULTRA_FLOOR))
-        : limited ? Math.min(cap, Math.max(.7 * cap, scenePixelRatio(580000)))
-        : quality.balanced && post ? Math.min(cap, Math.max(.72 * cap, scenePixelRatio(780000)))
+        : limited ? Math.min(cap, Math.max(.64 * cap, scenePixelRatio(580000)))
+        : quality.balanced && post ? Math.min(cap, Math.max(.65 * cap, scenePixelRatio(780000)))
         : Math.min(cap, quality.low ? cap * .7 : post && quality.budget >= 1 ? .82 * Math.min(1,cap) : 1);
       let next = renderScale;
       const tolerance = quality.balanced ? .08 : .12;

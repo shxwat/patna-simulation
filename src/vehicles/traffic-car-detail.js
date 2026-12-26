@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { streetCoat } from './finish.js';
+import { streetCoat, streetGloss } from './finish.js';
 
 // Coordinates are in the source atlas, normalized to a 512px square. Body and
 // window islands share the albedo atlas, so they need separate surface responses.
@@ -300,18 +300,20 @@ export function glazeTrafficCar(root, bolero = false) {
         depthWrite:false, side:THREE.DoubleSide, forceSinglePass:true, roughness:.055,
         alphaMap:mask(false),envMapIntensity:1.4,
       });
-      masks.set(atlas,{body:mask(true),pane});
+      masks.set(atlas,{body:mask(true),pane:streetGloss(pane)});
     }
     const {body,pane} = masks.get(atlas);
     const paint = mesh.material.clone();
     if (bolero) {
-      paint.roughness = .57;
-      paint.metalness = .22;
+      paint.roughness = .36;
+      paint.metalness = .1;
       paint.onBeforeCompile = shader => {
         shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
           if (!gl_FrontFacing) diffuseColor.rgb = vec3(.022);
         `);
       };
+      paint.customProgramCacheKey = () => 'bolero-shell';
+      streetGloss(paint);
     }
     paint.alphaMap=body;
     paint.alphaTest=.5;

@@ -106,7 +106,7 @@
     const PV = $('PlayerVehicle'), police = o.police, colour = new THREE.Color(hex);
     let v, unit = null;
     if (police) { unit = G.police.createUnit('film'); v = unit.model; }
-    else { v = new PV(G.scene, type, variant, { traffic: !o.hero, contact: true, paint: colour }); if (o.hero) v.setDriven?.(true); else if (type !== 'bike') G.police.seatDriver(v); }
+    else { v = new PV(G.scene, type, variant, { traffic: !o.hero, contact: true, paint: colour }); if (o.hero) v.setDriven?.(true); else if (type !== 'bike') G.police.seatParty(v, F.party = (F.party || 0) + 1); }
     v.group.visible = true;
     const pic = { v, unit, dims: v.dims, pcol: unit ? unit.pcol : colour, distance: 0, speed: 0, accel: 0, steer: 0, type: v.type, variant, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, film: true,
       set(pose) { Object.assign(pic, pose); return pic; },
@@ -260,14 +260,17 @@
       c.lane = lane; c.back = back; c.role = role; c.k = i; c.off = F.near(lane, ...(({ x, z }) => [x, z])(left.sample(s0, {})))[1]; return c;
     });
     const kaf = { cars, s: 0, speed, at: (t) => cars.forEach((c) => {
-      const drift = Math.sin(t * .55 + c.k * 1.9) * .9, s = c.off + c.back + speed * t + drift, side = Math.sin(t * .8 + c.k * 2.7) * .12;
+      const drift = Math.sin(t * .4 + c.k * 1.9) * .3, s = c.off + c.back + speed * t + drift, side = Math.sin(t * .35 + c.k * 2.7) * .035;
       const now = F.on(c.lane, s, side, c.dims.L * .6), next = F.on(c.lane, s + 5, side);
       let turn = next.yaw - now.yaw; turn = Math.atan2(Math.sin(turn), Math.cos(turn));
-      c.set({ ...now, speed, steer: F.clamp(turn * .8, -.3, .3), distance: s, accel: Math.sin(t * 1.3 + c.k) * .8, braking: false });
+      c.set({ ...now, speed, steer: F.clamp(turn * .8, -.3, .3), distance: s, accel: Math.sin(t * .5 + c.k) * .06, braking: false });
     }) };
     kaf.boss = cars.find((c) => c.role === 'boss') || cars[0];
+    // the heading of the road under a car, evened out over 24 m, so that a lens tied to it glides
+    const even = (lane, s) => { let x = 0, z = 0; for (let k = -12; k <= 12; k += 3) { const y = lane.sample(s + k, {}).yaw; x += Math.cos(y); z += Math.sin(y); } return Math.atan2(z, x); };
+    kaf.yaw = (c) => even(c.lane, F.near(c.lane, c.x, c.z)[1]);
     // a point carried along with the convoy: metres ahead of s0, metres to the right, metres up
-    kaf.pt = (t, ahead, side, up) => { const p = left.sample(cars[0].off + speed * t + ahead, {}), yaw = p.yaw; return new F.THREE.Vector3(p.x + Math.cos(yaw) * side, p.y + up, p.z - Math.sin(yaw) * side); };
+    kaf.pt = (t, ahead, side, up) => { const m = cars[0].off + speed * t + ahead, p = left.sample(m, {}), yaw = even(left, m); return new F.THREE.Vector3(p.x + Math.cos(yaw) * side, p.y + up, p.z - Math.sin(yaw) * side); };
     F.act = (t) => { kaf.at(t); };
     kaf.at(0); return kaf;
   };

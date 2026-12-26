@@ -52,6 +52,7 @@ import { buildWaterways, channelMaterial } from '../../realmap/waterways.js';
 import { STREET_WIDTHS, streetWidth, clearOfRoads, clearLanes } from '../../realmap/network.js';
 import { realHouses } from '../../realmap/houses.js';                                         // real-city
 import { facadePatch } from '../../render/house-pbr.js';                                    // rx-houses
+import { BANYAN, keepClear } from '../../realmap/golghar-park.js';
 import { prepareCity, buildCitySide, cityLandmarks, loadCityLandmark, parkLandmarkPaving, addHouseColliders } from '../../realmap/cityside.js';   // real-city
 import { ghatSites, riverRoadOptions, buildRiverside } from '../../realmap/riverside.js';   // [real-river]
 
@@ -839,7 +840,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
       }
       return d;
     };
-    const openGround = (x, z) => Math.hypot(x - 33, z + 53) < 37 || Math.hypot(x + 28.8, z + 91.2) < 19
+    const openGround = (x, z) => keepClear(x, z) || Math.hypot(x + 28.8, z + 91.2) < 19
       || Math.hypot(x - 15.5, z + 154) < 14 || (x < -52 && x > -86 && z > -50 && z < -27);
     const plant = (x, z, k) => {
       if (!inGolgharPark(x, z) || openGround(x, z) || (streetCls && streetCls(x, z, 2.6) >= 0)) return;
@@ -857,8 +858,9 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
       const h = hash(x, z), jx = x + (hash(z, x) - .5) * 5, jz = z + (h - .5) * 5;
       if (h < .58 && wallDist(jx, jz) > 6) plant(jx, jz, x * 7 + z);
     }
+    parkTrees.push([...BANYAN, -1]);   // the old banyan by the court, twice as wide as the others
     for (const [gx, gz, k] of parkTrees) {
-      const r = hash(k, 3.7), scale = .82 + r * .38, sp = r < .5 ? 0 : r < .78 ? 1 : 2;
+      const r = hash(k, 3.7), scale = k === -1 ? 2 : .82 + r * .38, sp = k === -1 ? 1 : r < .5 ? 0 : r < .78 ? 1 : 2;
       const matrix = new THREE.Matrix4().makeRotationY(hash(k, 9.1) * 6.283).scale(new THREE.Vector3(scale, scale, scale)).setPosition(gx, terrain.at(gx, gz) + .02, gz);
       const entry = [sp, ...matrix.elements, .88 + r * .06, .97, .82];
       if (forecourtTrees.has(golKey)) forecourtTrees.get(golKey).push(entry);

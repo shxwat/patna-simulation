@@ -178,7 +178,8 @@ export function screenEffects(renderer, compact, force, options = {}) {
           float dist = -p.z;
           if (aoStrength > .001) {
             float fade = 1. - smoothstep(60., 180., dist);
-            if (fade > 0.) color *= mix(1., occlusion(uv, dist), aoStrength * fade);
+            // Under glass alpha says how much of the cabin shows (glassMarksAlpha): its shade must not dirty the reflection.
+            if (fade > 0.) color *= mix(1., occlusion(uv, dist), aoStrength * fade * min(1., scene.a * scene.a));
           }
           float pud = clamp(scene.a - 2., 0., 1.) * step(.001, wet);
           float mask = max(clamp(scene.a - 1., 0., 1.) * wet, pud);
@@ -277,7 +278,7 @@ export function screenEffects(renderer, compact, force, options = {}) {
         vec3 w = texture2D(source, screenUV + vec2(-pixel.x, 0.)).rgb, e = texture2D(source, screenUV + vec2(pixel.x, 0.)).rgb;
         vec3 mn = min(color, min(min(n, s), min(w, e))), mx = max(color, max(max(n, s), max(w, e)));
         vec3 amp = sqrt(clamp(min(mn, 1. - mx) / max(mx, 1e-4), 0., 1.));
-        vec3 k = -amp * (.04 + .1 * sharpen);
+        vec3 k = -amp * (.045 + .15 * sharpen);
         color = clamp((color + (n + s + w + e) * k) / (1. + 4. * k), 0., 1.);
       }
       if (cineLens.x > 0.) {

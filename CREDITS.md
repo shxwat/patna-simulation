@@ -20,9 +20,6 @@
   - Maruti Suzuki Brezza by BHP3D
   - Ashok Leyland truck by asrafullislamsiam
   - Indian blue city bus by SuitableEar8187
-  - ["Small Van"](https://sketchfab.com/3d-models/small-van-e2427c68f2f14b1aa4abe104cfad6496) by Nirmal.Justin, used for the Maruti Omni
-  - ["MARUTI SUZUKI EECO"](https://sketchfab.com/3d-models/maruti-suzuki-eeco-c213330eb27d472e81fe7afdaf25bebf) by rmihir560
-  - ["PS1-Style Maruti 800 - Game Ready"](https://sketchfab.com/3d-models/ps1-style-maruti-800-game-ready-07af5bfb6f484e3d93d97743ef04dfd0) by PROJEKTSANSSTUDIOS
   - ["Tata Nano"](https://sketchfab.com/3d-models/tata-nano-b40695a12723449dbdc5976700c8f1b6) by BumpkinCZ
   - ["Hindustan Ambassador"](https://sketchfab.com/3d-models/hindustan-ambassador-a84ef7126b2b43adb7b4b28a4d42e5fb) by rSquare, used for the private Ambassador and the yellow taxi
   - ["Honda City 2017"](https://sketchfab.com/3d-models/honda-city-2017-75671276d4da476294202a5dc050a99e) by dewa
@@ -31,7 +28,9 @@
 
   The Fortuner front-door assemblies, inner pulls, hinge pivots and grip anchors were prepared in Blender with the scripts in `tools/blender/`. The Fortuner edits retain David_Holiday’s original asset attribution and CC BY 4.0 terms.
 
-  The Omni, Eeco, 800, Nano, Ambassador and City were rebuilt from the models above by `tools/blender/build_indian_cars.py`. Changes: rescaled to the real dimensions; painted and photographed atlases replaced by cut-out paint, glass, trim and lamp surfaces; maker emblems and original plates removed; new wheels, wheel arches, opening front doors, cabins and fictional "PS" registration plates added; the taxi's yellow paint and roof sign added.
+  The Maruti 800, Omni and Eeco are original to this project: `tools/blender/small_cars.py` models them from published dimensions, and no third-party mesh or texture is bundled for them. Photographs were visual references only.
+
+  The Nano, Ambassador and City were rebuilt from the models above by `tools/blender/build_indian_cars.py`. Changes: rescaled to the real dimensions; painted and photographed atlases replaced by cut-out paint, glass, trim and lamp surfaces; maker emblems and original plates removed; new wheels, wheel arches, opening front doors, cabins and fictional "PS" registration plates added; the taxi's yellow paint and roof sign added.
 
   The Tata Ace is original to this project, modelled by the same script. ["TATA ACE"](https://sketchfab.com/3d-models/tata-ace-a7d929f5c0c74838984fcfb6641c4612) by rmihir560 (CC BY 4.0) was the reference for its proportions; none of its mesh or texture is bundled.
 
@@ -139,7 +138,7 @@ Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright
 
 The [BSRDCL alignment drawings](https://bsrdcl.bihar.gov.in/Document/Drawing_Volume_III_Part1_Stretch_A_B_C.pdf#page=6) informed local destinations and connectors. The blue [J.P. Ganga Path gantry photographed in Patna](https://navbharattimes.indiatimes.com/state/bihar/patna/7-km-ganga-driveway-digha-sabhyata-dwar-patna-become-a-world-class-tourist-hub-know-what-will-be-special/articleshow/129732005.cms) and the included Digha visual reference informed the new sign and island geometry. The signs are original redraws for the simulation. Roundabout dimensions and approach lengths are adapted to its compact layout.
 
-The original Golghar model uses the profile and height described by [Bihar Tourism](https://tourism.bihar.gov.in/in/en/home/destinations/patna/gol-ghar). The real-scale model’s lime and masonry texture incorporates surface samples from [Golghar, Patna 2026](https://commons.wikimedia.org/wiki/File:Golghar,_Patna_2026.jpg) by Shambhavivats (CC0), with the photo’s lighting removed and weathering baked into the dome UVs. The west arch and ground-level cinematic view reference [Sumit Surai’s 2023 photograph](https://commons.wikimedia.org/wiki/File:Golghar_-_Patna_(1).jpg). The authored Sudha booths reference [Bihar State Milk Co-operative Federation](https://comfed.bihar.gov.in/overview) branding.
+The original Golghar model uses the profile and height described by [Bihar Tourism](https://tourism.bihar.gov.in/in/en/home/destinations/patna/gol-ghar). The real-scale model’s lime and masonry texture incorporates surface samples from [Golghar, Patna 2026](https://commons.wikimedia.org/wiki/File:Golghar,_Patna_2026.jpg) by Shambhavivats (CC0), with the photo’s lighting removed and weathering baked into the dome UVs. The building, its two flights, the court and the planted park round it are modelled in code after about 50 photographs of 2016 to 2026 on Wikimedia Commons, used only for reference. The west arch and ground-level cinematic view reference [Sumit Surai’s 2023 photograph](https://commons.wikimedia.org/wiki/File:Golghar_-_Patna_(1).jpg). The authored Sudha booths reference [Bihar State Milk Co-operative Federation](https://comfed.bihar.gov.in/overview) branding.
 
 ## Patna mohalla (city side)
 The houses, the facade atlas (windows, grills, shutters, signboards, brick, tin) and the grill texture are procedural, drawn in code (`src/world/city-atlas.js`, `src/world/city-houses.js`). The ground blends the CC0 Poly Haven mud textures listed above (`src/world/compact/city-ground.js`).

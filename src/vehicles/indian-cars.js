@@ -6,23 +6,23 @@ import { fitRegistrations } from './plates.js';
 import { trafficCabin } from './car-interior.js';
 
 // Maruti Omni, Eeco and 800, Hindustan Ambassador (private and taxi), Tata Nano, Honda City and Tata Ace,
-// built by tools/blender/build_indian_cars.py. Power, speed and mass are in vehicle-specs.js. Metres, vehicle frame: +Z forward, driver at -X.
+// built by tools/blender/build_indian_cars.py (the 800, Omni and Eeco are modelled in small_cars.py there). Power, speed and mass are in vehicle-specs.js. Metres, vehicle frame: +Z forward, driver at -X.
 const cars = {
   // cabin: half-width, latch Z, windscreen foot Z, floor, window sill, roof. fit: see driver-fit.js.
   // rows: Z of the benches behind the driver. plates: front [y, z], rear [y, z], width, height, yellow.
   Omni: {
-    cabin: { body: .665, rear: .46, front: 1.36, sill: .43, belt: 1.09, roof: 1.6 }, rows: [-.17, -.86],
-    fit: [-.31, .76, .72, 1.56, .02, 1.12, 1.1, .16, .5, 1.17], plates: [[.42, 1.712], [.745, -1.632], .42, .1],
+    cabin: { body: .665, rear: .46, front: 1.38, sill: .43, belt: 1.05, roof: 1.58 }, rows: [-.17, -.86],
+    fit: [-.31, .76, .72, 1.56, .02, 1.12, 1.1, .16, .5, 1.17], plates: [[.45, 1.708], [.72, -1.64], .42, .1],
     dyn: { h: .62, front: .56, drive: 'R', mu: .94, roll: .0125, inertia: .95, damp: .42 }, paint: 0xe9e8e2,
   },
   Eeco: {
     cabin: { body: .69, rear: .09, front: 1.1, sill: .46, belt: 1.17, roof: 1.74 }, rows: [-.33, -1],
-    fit: [-.33, .8, .35, 1.7, -.03, 1.13, .78, .165, .52, .88], plates: [[.5, 1.838], [.78, -1.822], .46, .11],
+    fit: [-.33, .8, .35, 1.7, -.03, 1.13, .78, .165, .52, .88], plates: [[.525, 1.812], [.8, -1.805], .46, .11],
     dyn: { h: .64, front: .54, drive: 'R', mu: .95, roll: .012 }, paint: 0xd9dcde,
   },
   M800: {
-    cabin: { body: .66, rear: -.35, front: .62, sill: .33, belt: .93, roof: 1.36 }, rows: [-.8],
-    fit: [-.29, .44, -.1, 1.345, -.08, .84, .3, .145, .26, .41], plates: [[.42, 1.672], [.42, -1.672], .44, .105],
+    cabin: { body: .66, rear: -.35, front: .62, sill: .33, belt: .95, roof: 1.35 }, rows: [-.8],
+    fit: [-.29, .44, -.1, 1.345, -.08, .84, .3, .145, .26, .41], plates: [[.49, 1.696], [.72, -1.606], .42, .1],
     dyn: { h: .52, front: .62, inertia: .95 }, paint: 0x9c1b1b,
   },
   Ambassador: {

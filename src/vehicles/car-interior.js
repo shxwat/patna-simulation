@@ -976,10 +976,8 @@ function shadeCabin(src, half, front) {
     indoors(material); material.needsUpdate = true;
   }
 }
-// Slivers that cross the driver's view: one of the Omni's lining runs from the front of the sill to the pillar behind him,
-// across his window, and the Ambassador's scuttle comes up through the top of the dash.
+// Slivers that cross the driver's view: the Ambassador's scuttle comes up through the top of the dash.
 const slivers = {
-  Omni: ['cabin_lining', ({ x, y, z }) => Math.abs(x) > .55 && y > 1.12 && y < 1.42 && z > .56 && z < 1.2],
   Ambassador: ['black_plastic', ({ x, y, z }) => Math.abs(x) < .2 && y > 1.03 && z > .8 && z < 1],
 };
 slivers.AmbyTaxi = slivers.Ambassador;
@@ -1173,12 +1171,12 @@ function cushion(w, h, l, r) {
 }
 export function trafficCabin(shell, length, short) {
   const pieces = [], tones = [];
-  const dark = 0x29292b, leather = 0x5b544b, piping = 0x3a3632, plastic = 0x3b3c3e, metal = 0x8d9092;
+  const dark = 0x29292b, leather = shell.leather ?? 0x5b544b, piping = 0x3a3632, plastic = 0x3b3c3e, metal = 0x8d9092;
   const put = (g, color) => { pieces.push(g); tones.push(color); };
   const box = (w,h,l,x,y,z,tilt=0,color=dark) => put(new THREE.BoxGeometry(w,h,l).rotateX(tilt).translate(x,y,z), color);
   const soft = (w,h,l,r,x,y,z,tilt=0,color=leather) => put(cushion(w,h,l,r).rotateX(tilt).translate(x,y,z), color);
   const {body,belt,roof,sill,front} = shell;
-  const hip = roof-.83;
+  const hip = shell.hip ?? roof-.83;
   const z = -length*.045;
   const back = short ? z-.32 : -length*.235;
   box(body*1.65,.05,front-back+.35,0,sill,(front+back-.35)/2);
@@ -1203,8 +1201,14 @@ export function trafficCabin(shell, length, short) {
     for (const x of [-1,0,1]) soft(body*.5,.52,.13,.05,x*body*.5,hip+.10,back-.08,-.15);
     soft(body*1.5,.15,.46,.055,0,hip-.12,back+.16);
   }
+  if (shell.third) for (const x of [-1,1]) {   // two seats over the rear axle
+    soft(body*.62,.5,.12,.05,x*body*.38,hip+.12,shell.third-.12,-.17);
+    soft(body*.62,.13,.4,.05,x*body*.38,hip-.08,shell.third+.12);
+    soft(.22,.13,.085,.038,x*body*.38,hip+.435,shell.third-.18);
+  }
+  if (shell.cowl) box(body*1.6,.04,shell.cowl-front+.06,0,belt-.03,(front+shell.cowl)/2);   // the shelf under the windscreen
   // instruments, column and wheel with its hub and spokes, the centre stack and console
-  const wheelX = -body*.49, hub = [wheelX, belt-.095, front-.48];
+  const wheelX = shell.wheel?.[0] ?? -body*.49, hub = shell.wheel ?? [wheelX, belt-.095, front-.48];
   soft(.25,.085,.16,.035,wheelX,belt+.012,front-.27,.1,dark);
   box(.055,.055,.2,wheelX,belt-.12,front-.38,.36,dark);
   pieces.push(new THREE.TorusGeometry(.168,.0145,7,26).rotateX(.36).translate(...hub)); tones.push(0x18181a);
@@ -1229,3 +1233,41 @@ export function trafficCabin(shell, length, short) {
   mesh.name='int_traffic_cabin';
   return mesh;
 }
+// The low level cars carry flat boards for a dark cabin: side walls, door cards and a dash. The shell leans in
+// towards the windows and the boards did not, so they came out through the doors and the bonnet: lean them too.
+const BOARD = /_(lining_wall|lining_dash|door_card)_(driver|passenger)/;
+export function tuckBoards(node) {
+  const v = new THREE.Vector3(), box = new THREE.Box3();
+  node.updateMatrixWorld(true);
+  const back = node.matrixWorld.clone().invert(), at = new THREE.Matrix4(), to = new THREE.Matrix4();
+  node.traverse((o) => {
+    const kind = o.isMesh && BOARD.exec(o.name)?.[1];
+    if (!kind) return;
+    at.multiplyMatrices(back, o.matrixWorld); to.copy(at).invert();
+    const old = o.geometry.attributes.position, pos = new Float32Array(old.count * 3), points = [];
+    box.makeEmpty();
+    for (let i = 0; i < old.count; i++) { points.push(v.fromBufferAttribute(old, i).applyMatrix4(at).clone()); box.expandByPoint(v); }
+    const middle = (box.min.y + box.max.y) / 2, dash = kind === 'lining_dash', ahead = (box.min.z + box.max.z) / 2;
+    points.forEach((q, i) => {
+      const top = q.y > middle, side = Math.sign(q.x);
+      if (dash) {
+        q.x -= side * .07;
+        if (q.z > ahead) q.z -= .14;
+        if (top) q.y -= .07;
+      } else {
+        q.x -= side * (top ? .075 : .02);
+        if (top) q.y -= .07;
+        if (q.z > ahead) q.z -= .06;
+      }
+      q.applyMatrix4(to).toArray(pos, i * 3);
+    });
+    o.geometry = o.geometry.clone();
+    o.geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    o.geometry.computeBoundingBox(); o.geometry.computeBoundingSphere();
+  });
+}
+// Three rows, dash and wheel for a Fortuner in traffic: its shell comes empty. The player's own has CarInterior.
+export const fortunerTrafficCabin = () => trafficCabin({
+  body: .74, belt: 1.2, roof: 1.76, sill: .5, front: .84, cowl: 1.1, hip: FORTUNER_CABIN.hip - .05, seat: .136,
+  third: FORTUNER_CABIN.third, wheel: FORTUNER_CABIN.wheel.center, leather: 0x7d6a54,
+}, 4.8, false);

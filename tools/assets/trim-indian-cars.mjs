@@ -10,7 +10,7 @@ const root = new URL('../../assets/models/cars/', import.meta.url).pathname;
 const amby = [[-.15, 1.36, .54], [.15, 1.51, .6]];
 // loose chrome chips of a broken dash part, lying at the foot of the Ambassador's windscreen
 const chips = [[-.2, 1.04, .8], [.3, 1.16, 1.11]];
-const boxes = { M800: [[-.16, 1.22, .07], [.16, 1.41, .17]], Nano: [[-.17, 1.37, .27], [.14, 1.47, .32]], Ambassador: amby, AmbyTaxi: amby };
+const boxes = { Nano: [[-.17, 1.37, .27], [.14, 1.47, .32]], Ambassador: amby, AmbyTaxi: amby };
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'draco3d.decoder': await draco3d.createDecoderModule() });
 for (const [name, box] of Object.entries(boxes)) for (const dir of ['', 'hi/']) {
   const file = root + dir + name + '.glb', doc = await io.read(file);

@@ -3,7 +3,7 @@ import { rickshawRim } from '../vehicles/local-trim.js';
 import { assignPlates, issuePlate } from '../vehicles/registration.js';
 import { bikes } from '../vehicles/bike-specs.js';
 import { specFor, pull, resistance } from '../vehicles/vehicle-specs.js';
-import { copyFinish } from '../vehicles/finish.js';
+import { copyFinish, streetGloss } from '../vehicles/finish.js';
 import * as THREE from 'three';
 import * as C from '../core/config.js';
 import { TYPES } from '../vehicles/vehicles.js';
@@ -186,10 +186,10 @@ export class PlayerVehicle {
     const src = model.clone(true);
     src.position.set(0, 0, 0); src.rotation.set(0, 0, 0); src.scale.set(1, 1, 1); src.updateMatrixWorld(true);
     // lamp unit by day: clear lens over a chrome reflector, not a flat cream disc
-    this.headMat = new THREE.MeshStandardMaterial(classic
+    this.headMat = streetGloss(new THREE.MeshStandardMaterial(classic
       ? { color: 0xc8cdd3, roughness: .17, metalness: .12, emissive: 0xf2f6ff }
-      : { color: 0x9ea5a8, roughness: .1, metalness: .72, emissive: 0xffe7c8 });
-    this.tailMat = prismLens(new THREE.MeshStandardMaterial({ color: 0x801014, roughness: .21, metalness: .22, emissive: 0xff1c10 }));
+      : { color: 0x9ea5a8, roughness: .1, metalness: .72, emissive: 0xffe7c8 }));
+    this.tailMat = prismLens(new THREE.MeshStandardMaterial({ color: 0x801014, roughness: .21, metalness: .22, emissive: 0xf20a03 }));
     const wheelObjs = [], silhouette = A.shadows.get(variant);
     src.traverse((o) => {
       if (!o.isMesh) return;
@@ -282,7 +282,7 @@ export class PlayerVehicle {
     if ((detailed || /^(Fortuner|Innova|Truck)$/.test(variant)) && !this.trafficOnly) this.interior = buildInterior(variant, src);
     this.hasCabinDoors = (!this.trafficOnly || !!options.patrol) && /^(hatch|sedan|suv|car|bus|truck)$/.test(type);
     if (this.hasCabinDoors) this.shellDoors = rigShellDoors(src, variant);
-    if (vd.clearCabin && this.trafficOnly) src.add(vd.clearCabin.clone());
+    if ((vd.clearCabin || vd.trafficCabin) && this.trafficOnly) src.add((vd.clearCabin || vd.trafficCabin).clone());
     if (vd.clearCabin && !this.trafficOnly) {
       this.interior = new CarInterior(src, {
         id: variant, shell: vd.cabinProfile || shellDoorProfile(variant), hip: occupants(variant, type, vd, 7, true)[0],

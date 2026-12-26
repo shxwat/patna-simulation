@@ -114,7 +114,8 @@ export class TrafficProbe {
         const jump = Math.hypot(v.x - p.x, v.z - p.z, v.y - p.y);
         const moved = v.active && p.active && jump > 1.2;
         if ((v.active !== p.active || moved) && this.t > (this.settled ?? 1.5)) {
-          const was = p.active && p.seen < 220 && (moved || traffic.inView(v)), now = v.active && d < 170 && traffic.inView(v) && !this.hidden(v);
+          const was = p.active && p.seen < 220 && traffic.inView(moved ? { x: p.x, y: p.y, z: p.z, dims: v.dims } : v),   // the place it left, seen from here and now
+            now = v.active && d < 170 && traffic.inView(v) && !this.hidden(v);
           if (was || now) this.note(moved ? 'jump' : v.active ? 'spawn' : 'vanish', v.id + '@' + this.ticks, 220 - d, () => ({ ...this.describe(v), distance: +d.toFixed(1), jump: +jump.toFixed(2) }));
         }
       }

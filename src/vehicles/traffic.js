@@ -15,7 +15,7 @@ import { turn } from '../core/interp.js';
 import * as C from '../core/config.js';
 import { TYPES } from './vehicles.js';
 import { rng } from '../core/geo.js';
-import { A, TYRE_LIFT, variantFor, occupants, bikeRider, seatedPerson, loadHi, hasHighModel, solidPatch, tyrePatch } from '../core/assets.js';
+import { A, TYRE_LIFT, variantFor, occupants, bikeRider, seatedPerson, loadHi, hasHighModel, tyrePatch } from '../core/assets.js';
 import { PlayerVehicle } from '../gameplay/player.js';
 import { boxesOverlap, circleOBB, sameLevel, vehicleBox } from '../core/collision.js';
 import { contactMaterial, vehicleCaster } from './vehicle-shadows.js';
@@ -71,8 +71,8 @@ const _wheelMats = new Map();
 function wheelMat(src) {
   if (_wheelMats.has(src)) return _wheelMats.get(src);
   const m = src.clone();
-  m.onBeforeCompile = (sh) => {
-    if (src.userData.solid) solidPatch(sh);
+  m.onBeforeCompile = (sh, renderer) => {
+    src.onBeforeCompile(sh, renderer);
     tyrePatch(sh);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>

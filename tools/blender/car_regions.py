@@ -4,6 +4,8 @@ import math
 
 import numpy as np
 
+from small_cars import SMALL
+
 
 def arc(points, r):
     """Polygon with rounded corners."""
@@ -42,151 +44,6 @@ def shift(regions, dx=0, dy=0):
 
 def flip(regions, width):
     return [(c, [(width - x, y) for x, y in p][::-1]) for c, p in regions]
-
-
-# ---------------------------------------------------------------- Maruti Omni
-OMNI = {
-    'body': (1400, 'carpaint', [
-        ('underbody', rect(90, 375, 650, 625)), ('underbody', rect(0, 1268, 255, 1400)), ('underbody', rect(0, 1195, 262, 1268)),
-        ('chrome', rect(465, 15, 545, 120)),
-        ('seam', line([(855, 8), (856, 368)], 1.8)), ('seam', line([(1117, 8), (1119, 120), (1121, 368)], 1.8)),
-        ('seam', line([(1385, 92), (1377, 160), (1371, 232)], 1.8)), ('seam', line([(612, 214), (855, 211)], 1.4)),
-        ('black_plastic', rect(1064, 157, 1090, 193, 6)), ('black_plastic', rect(1150, 177, 1190, 192, 5)),
-        ('black_plastic', rect(1117, 304, 1128, 326, 3)),
-        ('black_plastic', rect(775, 1228, 930, 1244)),
-        ('seam', line([(672, 1196), (662, 1318), (1040, 1318), (1028, 1196)], 1.8)),
-    ]),
-    'plastic': (1400, 'black_plastic', [
-        ('stripe_grey', rect(14, 100, 56, 600)), ('stripe_dark', rect(24, 100, 28, 600)), ('stripe_dark', rect(42, 100, 46, 600)),
-        ('tail_lens', rect(92, 26, 193, 118, 8)), ('amber_indicator', rect(209, 26, 290, 118, 6)), ('reflector_red', rect(306, 26, 383, 118, 6)),
-        ('amber_indicator', rect(122, 195, 192, 209, 3)), ('amber_indicator', rect(465, 195, 537, 209, 3)),
-        ('gloss_black', rect(28, 805, 532, 902)), ('grey_metal', line([(40, 822), (520, 822)], 3)), ('grey_metal', line([(110, 833), (450, 833)], 3)),
-    ]),
-    'glass': (1400, 'glass', [
-        ('head_lens', rect(40, 990, 212, 1170)), ('mirror_chrome', rect(205, 875, 368, 972)),
-    ]),
-}
-
-
-def omni(lib, soup, lod):
-    pass
-
-
-# ---------------------------------------------------------------- Maruti Eeco
-def van_side():
-    glass = [arc([(268, 580), (426, 588), (438, 836), (332, 824), (268, 705)], 14),
-             arc([(500, 610), (690, 636), (688, 852), (498, 836)], 14), arc([(747, 628), (902, 650), (896, 852), (744, 846)], 14)]
-    frame = [arc([(222, 562), (424, 570), (442, 590), (450, 888), (335, 888), (292, 858), (222, 690)], 18),
-             arc([(486, 590), (704, 612), (698, 904), (482, 892)], 18), arc([(734, 606), (916, 628), (908, 910), (730, 898)], 18)]
-    return [
-        ('black_plastic', [(270, -20), (745, -20), (738, 42), (278, 42)]),
-        ('black_plastic', [(-20, 0), (96, 14), (92, 112), (72, 122), (66, 284), (12, 288), (-20, 60)]),
-        ('black_plastic', [(900, 88), (990, 88), (990, 330), (944, 330), (944, 150), (905, 136)]),
-        ('photo', [(30, 292), (63, 288), (58, 386), (42, 392), (30, 380)]),
-        ('tail_lens', [(944, 334), (990, 334), (990, 546), (944, 550)]),
-        ('amber_indicator', disc(181, 396, 9, 12)),
-        ('stripe_orange', [(320, 384), (345, 379), (462, 386), (604, 442), (764, 520), (942, 566), (942, 580), (742, 535), (592, 472), (472, 432), (352, 414)]),
-        ('stripe_dark', [(470, 381), (562, 379), (702, 440), (832, 489), (944, 530), (944, 556), (822, 516), (690, 466), (562, 412)]),
-        ('gloss_black', rect(730, 404, 944, 450, 3)),
-        ('seam', line([(205, 246), (205, 420), (208, 562)], 2)), ('seam', line([(468, 92), (467, 400), (464, 918)], 2)),
-        ('seam', line([(468, 98), (708, 103), (724, 112), (730, 150), (731, 404)], 2)), ('seam', line([(728, 450), (720, 918)], 2)),
-        ('seam', line([(404, 92), (408, 205), (430, 250), (464, 254)], 1.8)),
-        ('chrome', arc(rect(402, 392, 452, 494), 14)), ('gloss_black', arc(rect(409, 440, 446, 482), 8)),
-        ('chrome', arc(rect(486, 394, 538, 498), 14)), ('gloss_black', arc(rect(500, 404, 522, 490), 8)),
-        *[('gloss_black', p) for p in frame], *[('glass', p) for p in glass],
-    ]
-
-
-EECO = {
-    'Material': (966, 'carpaint', van_side()),
-    'Material_2': (966, 'carpaint', flip(van_side(), 966)),
-    'Material_1': (966, 'carpaint', [
-        ('black_plastic', [(-20, -20), (986, -20), (986, 299), (738, 297), (724, 287), (246, 287), (228, 297), (-20, 299)]),
-        ('photo', arc([(192, 118), (728, 118), (728, 226), (192, 226)], 10)), ('photo', disc(134, 172, 48)), ('photo', disc(792, 172, 48)),
-        ('photo', arc([(246, 288), (724, 288), (752, 388), (204, 388)], 14)),
-        ('photo', arc([(-6, 308), (226, 298), (216, 365), (160, 428), (-6, 424)], 8)), ('photo', arc([(972, 308), (734, 298), (744, 365), (806, 428), (972, 424)], 8)),
-        ('head_lens', disc(126, 372, 30)), ('head_lens', disc(832, 372, 30)),
-        ('seam', line([(44, 436), (66, 632)], 2)), ('seam', line([(918, 436), (906, 632)], 2)),
-        ('gloss_black', arc([(58, 630), (922, 630), (906, 696), (842, 918), (150, 918), (138, 896), (62, 690)], 16)),
-        ('glass', arc([(88, 662), (890, 662), (822, 896), (172, 896)], 14)),
-    ]),
-    'Material_4': (966, 'carpaint', [
-        ('black_plastic', [(-20, -20), (986, -20), (986, 262), (904, 256), (890, 196), (76, 196), (62, 256), (-20, 262)]),
-        ('photo', arc([(-10, 266), (63, 262), (60, 400), (44, 470), (-10, 498)], 8)), ('photo', arc([(976, 266), (904, 262), (908, 400), (922, 470), (976, 498)], 8)),
-        ('tail_lens', rect(8, 326, 56, 362, 6)), ('tail_lens', rect(908, 326, 960, 362, 6)),
-        ('tail_lens', arc([(4, 428), (52, 428), (40, 468), (4, 488)], 6)), ('tail_lens', arc([(962, 428), (914, 428), (926, 468), (962, 488)], 6)),
-        ('gloss_black', arc([(270, 372), (702, 372), (696, 400), (276, 400)], 6)),
-        ('seam', line([(76, 196), (72, 560)], 2)), ('seam', line([(890, 196), (896, 560)], 2)), ('seam', line([(72, 408), (896, 408)], 2)),
-        ('gloss_black', arc([(94, 582), (862, 582), (894, 624), (846, 898), (130, 898), (76, 624)], 24)),
-        ('glass', arc([(110, 602), (846, 602), (872, 632), (828, 880), (148, 880), (98, 632)], 20)),
-    ]),
-    'Material_3': (1, 'carpaint', []), 'Material_5': (1, 'underbody', []), 'Material_6': (1, 'underbody', []), 'Material_7': (1, 'glass', []),
-}
-
-
-def scrub_eeco(img):
-    """Lay a clean piece of the grille over the maker's emblem (pixel rows run bottom up)."""
-    w, h = img.size
-    px = np.array(img.pixels[:], dtype=np.float32).reshape(h, w, 4)[::-1].copy()
-    k = w / 966
-    y0, y1, x0, x1 = (int(v * k) for v in (292, 372, 436, 520))
-    px[y0:y1, x0:x1] = px[y0:y1, x0 - (x1 - x0) - 8:x1 - (x1 - x0) - 8]
-    img.pixels = px[::-1].ravel()
-    img.update()
-
-
-def eeco(lib, soup, lod):
-    pass
-
-
-# ---------------------------------------------------------------- Maruti 800
-def hatch_side_a():
-    return [
-        ('black_plastic', [(-5, 425), (86, 425), (98, 521), (40, 518), (-5, 518)]), ('black_plastic', [(752, 425), (830, 425), (830, 533), (716, 531), (748, 497)]),
-        ('head_lens', arc([(34, 521), (70, 523), (62, 561), (36, 575)], 5)), ('tail_lens', arc([(782, 535), (816, 534), (808, 580), (780, 580)], 4)),
-        ('amber_indicator', rect(177, 563, 212, 577, 4)),
-        ('black_plastic', rect(400, 558, 445, 574, 6)), ('black_plastic', rect(582, 556, 645, 572, 6)),
-        ('seam', line([(612, 446), (622, 492), (660, 526), (706, 612)], 1.8)),
-        ('stripe_dark', line([(98, 521), (120, 533), (150, 538), (196, 520), (222, 498)], 2)),
-    ]
-
-
-def hatch_side_b():
-    return [
-        ('black_plastic', [(748, 790), (830, 790), (830, 884), (806, 885), (734, 882)]), ('black_plastic', [(10, 812), (86, 812), (118, 889), (10, 892)]),
-        ('head_lens', arc([(768, 882), (812, 884), (812, 936), (776, 924)], 5)), ('tail_lens', arc([(24, 893), (46, 893), (48, 937), (24, 937)], 4)),
-        ('amber_indicator', rect(635, 923, 667, 937, 4)),
-        ('black_plastic', rect(388, 917, 447, 932, 6)), ('black_plastic', rect(183, 919, 242, 934, 6)),
-        ('seam', line([(228, 803), (216, 852), (178, 886), (128, 970)], 1.8)),
-    ]
-
-
-M800 = {
-    'car_texture': (1400, None, [
-        ('carpaint', rect(0, 60, 372, 392)), ('black_plastic', rect(0, 60, 372, 166)),
-        ('tail_lens', arc([(18, 168), (62, 168), (53, 222), (30, 222)], 4)), ('tail_lens', arc([(364, 168), (319, 168), (330, 222), (352, 222)], 4)),
-        ('reverse_glass_lamp', disc(39, 192, 9)), ('reverse_glass_lamp', disc(342, 192, 9)),
-        ('seam', line([(66, 166), (66, 258)], 1.6)), ('seam', line([(316, 166), (316, 258)], 1.6)), ('gloss_black', rect(178, 210, 204, 224, 4)),
-        ('carpaint', rect(440, 60, 810, 398)), ('black_plastic', rect(440, 60, 810, 160)),
-        ('gloss_black', rect(440, 160, 810, 212)),
-        *[('grey_metal', line([(532, y), (722, y)], 2)) for y in (172, 181, 190, 199)],
-        ('head_lens', arc([(452, 166), (522, 166), (526, 204), (456, 206)], 6)), ('head_lens', arc([(798, 166), (730, 166), (726, 204), (796, 206)], 6)),
-        ('amber_indicator', rect(476, 122, 516, 137, 4)), ('amber_indicator', rect(735, 122, 775, 137, 4)),
-        ('seam', line([(462, 214), (790, 214)], 1.8)),
-        ('carpaint', rect(832, 70, 1094, 440)),
-        ('carpaint', [(0, 425), (832, 425), (832, 620), (700, 745), (350, 745), (225, 625), (0, 590)]), *hatch_side_a(),
-        ('carpaint', [(0, 790), (600, 790), (600, 800), (832, 800), (832, 945), (600, 990), (480, 1095), (130, 1095), (0, 980)]), *hatch_side_b(),
-        ('underbody', rect(88, 800, 214, 872)), ('underbody', rect(622, 802, 746, 880)),
-        ('underbody', rect(1100, 0, 1400, 550)),
-    ]),
-    'windows': (1, 'glass', []),
-    'mirrors': (1, lambda p, n, *a: 'mirror_chrome' if n[1] > .8 else 'black_plastic', []),
-}
-
-
-def m800(lib, soup, lod):
-    # drip rail and window surrounds the source leaves out
-    pass
 
 
 # ---------------------------------------------------------------- Hindustan Ambassador
@@ -419,14 +276,6 @@ def ace_wheel(lib, parent):
 
 # door: hinge y, latch y, latch y at the roof, sill, belt, y and z of the frame's top front corner
 CARS = {
-    'Omni': dict(source='omni', turn=180, size=(1.41, 3.37, 1.64), regions=OMNI, unmeasured=('Cube.003',), wheels=[f'Cylinder.00{i}_{m}_0' for i in (1, 2, 3, 4) for m in ('tires', 'body')],
-                 axles=(.272, .155, .622, .622, -1.002, 1.031), bevel=.012, smooth=34, arch=1.13, door=(-1.465, -.455, -.483, .27, 1.02, -1.10, 1.545), wheel=dict(rim=.172, metal='rim_steel', holes=(15, .115, .137, .55), cap=(.34, 'grey_metal'), nuts=4), model=omni),
-    'Eeco': dict(source='eeco', turn=90, size=(1.475, 3.675, 1.80), regions=EECO, wheels=('Object_10', 'Object_11'),
-                 axles=(.29, .165, .652, .652, -1.245, 1.330), weld=.004, bevel=.055, smooth=30, photo={'photo': ('Material_1', 1024, scrub_eeco)},
-                 wheel=dict(rim=.186, metal='rim_steel', holes=(8, .118, .148, .42), cap=(.3, 'black_plastic'), nuts=4), model=eeco, mirrors=(.72, -.98, 1.12), arch=1.3, door=(-1.095, -.083, -.1, .43, 1.32, -.657, 1.69)),
-    'M800': dict(source='m800', turn=90, size=(1.44, 3.335, 1.405), regions=M800, unmeasured=('mirror', 'tire_'), drop=('decor', 'seat', 'steering', 'handle'),
-                 wheels=[f'tire_{k}_wheel_0' for k in ('bl', 'br', 'fl', 'fr')], axles=(.268, .15, .615, .615, -1.037, 1.231), weld=.003, bevel=.03, smooth=30,
-                 wheel=dict(rim=.168, metal='rim_steel', holes=(12, .112, .136, .5), cap=(.5, 'grey_metal')), model=m800, arch=1.2, door=(-.56, .36, .345, .245, .96, -.09, 1.36)),
     'Ambassador': dict(source='amby', turn=-90, size=(1.90, 4.325, 1.593), regions={'blinn2': (1, 'glass', [])}, colour=ambassador_colour,
                        wheels=[k + '_blinn1_0' for k in ('FrontWheelR', 'FrontWheelL', 'RearWheelR', 'RearWheelL')], axles=(.316, .165, .735, .735, -1.452, 1.077), smooth=42,
                        wheel=dict(rim=.205, metal='rim_steel', holes=(12, .15, .165, .5), cap=(.62, 'chrome'), dish=.05), arch=1.17, door=(-.93, .05, .05, .34, 1.05, -.62, 1.465), shut_lines=[(.056, .66, .60, .34, 1.05, .056, 1.465)], decimate={'lo': {'blinn1': .8}}),
@@ -443,6 +292,10 @@ CARS = {
 
 
 CARS['AmbyTaxi'] = {**CARS['Ambassador'], 'model': taxi}
+
+
+# the Maruti 800, Omni and Eeco are modelled, not traced (small_cars.py)
+CARS.update(SMALL)
 
 
 def regions_for(name, mat):

@@ -14,10 +14,10 @@ import { rng, merge, box, paint, cyl } from '../core/geo.js';
 import { splatMaterial, soilWeights } from '../render/ground-pbr.js';   // [rx-ground]
 import { shrubGeometry, foliageMaterial } from './trees.js';   // [rx-ground]
 import { addGolghar } from '../world/patna-props.js';
-import { smoothShell, weatherDome, domeLawn, openRing } from './golghar-finish.js';
+import { arcade, golgharCourt, onCourt } from './golghar-park.js';
+import { rebuildGolghar, PLINTH_R } from './golghar-build.js';
 import { maidanOutline, patchLandmarks, dropParkDetections, GOLGHAR_PARK } from './landmark-patch.js';
 import { signTexture } from '../core/tex.js';
-import { grillTexture } from '../world/city-atlas.js';
 import { EMB, GROUND, PARAPET } from './data.js';
 import { streetClear } from './network.js';
 import { specFor, centroid, areaOf } from './houses.js';
@@ -39,7 +39,7 @@ const LANDMARKS = [
 const GOLGHAR = { x: 33, z: -53 };
 const STUPA = { x: -1482, z: -401 };
 export function parkLandmarkPaving(x, z) {
-  return (x-GOLGHAR.x)**2 + (z-GOLGHAR.z)**2 < 34.8**2
+  return onCourt(x, z, 1.6)
     || (x-STUPA.x)**2 + (z-STUPA.z)**2 < 44.5**2;
 }
 
@@ -327,21 +327,10 @@ export function cityLandmarks(scene, W, { allB, index, land, terrain, courtModel
   if (golgharModel) {
     const { x, z } = GOLGHAR;
     placeLandmark(golgharModel, x, z, .045);
-    const gy = terrain.at(x, z) + .045;
-    golgharModel.traverse(o => {
-      if (o.isMesh && o.material?.name?.startsWith('park_lamp_glow')) {
-        const m = o.material;
-        W.nightSet.push(n => { m.emissiveIntensity = 0.2 + n * 2.4; });
-      }
-    });
-    for (let k = 0; k < 8; k++) {
-      const a = k * Math.PI * 2 / 8 + .25;
-      W.lampPos.push([x + 22.8 * Math.cos(a), gy + 3.85, z + 22.8 * Math.sin(a), 1.0, gy]);
-    }
     // The round plinth as a fan of eight boxes, a sixteen-sided figure. One square box stood 4 m clear of it at the corners.
-    for (let k = 0; k < 8; k++) W.addOBB(x, z, 18.05 * Math.cos(Math.PI / 16), 18.05 * Math.sin(Math.PI / 16), k * Math.PI / 8);
-    openRing(golgharModel, W, x, z, gy);
+    for (let k = 0; k < 8; k++) W.addOBB(x, z, PLINTH_R * Math.cos(Math.PI / 16), PLINTH_R * Math.sin(Math.PI / 16), k * Math.PI / 8);
   } else addGolghar(scene, W, GOLGHAR, terrain.at(GOLGHAR.x, GOLGHAR.z) + .045);
+  stats.golghar = golgharCourt(scene, W, terrain, { low });
   golgharPark(scene, W, terrain);
   gandhiMaidan(scene, W, terrain, low);
   gandhiStatue(scene, W, terrain);
@@ -392,7 +381,7 @@ function minRect(pts) {
   return best;
 }
 
-// Golghar Park (OSM way 207748176): the walled garden round the dome. A low brick wall with green railings on
+// Golghar Park (OSM way 207748176): the walled garden round the dome. A white wall with red blind arches on
 // the mapped outline, open where the mapped paths cross it, the main gate by the ticket counter on the
 // Golghar Road side, and the fountain pool where OSM has it. Its trees are planted with the district foliage
 // (marine-drive/world.js) so they share the impostor and near-LOD pools.
@@ -410,12 +399,12 @@ function golgharPark(scene, W, terrain) {
       const mx = (p[0] + q[0]) / 2, mz = (p[1] + q[1]) / 2, l = L / n, y = terrain.at(mx, mz);
       if (Math.hypot(mx - GOLGHAR_GATE[0], mz - GOLGHAR_GATE[1]) < 4) { if (!gate) gate = { x: mx, z: mz, yaw }; continue; }
       if (onStreet(mx, mz) || onStreet(p[0], p[1]) || onStreet(q[0], q[1])) continue;   // a mapped path or road crosses here
-      brick.push(paint(box(0.38, 0.7, l, mx, y + 0.35, mz, yaw), 0x9a6a50));
-      if (i % 2 === 0) brick.push(paint(box(0.55, 1.75, 0.55, p[0], y + 0.87, p[1]), 0xc4b393));
-      const nx = Math.cos(yaw), nz = -Math.sin(yaw), i0 = rp.length / 3;
-      rp.push(p[0], y + 0.7, p[1], q[0], y + 0.7, q[1], q[0], y + 1.65, q[1], p[0], y + 1.65, p[1]);
-      for (let c = 0; c < 4; c++) rn.push(nx, 0, nz);
-      ru.push(0, 0, l, 0, l, 1, 0, 1); ri.push(i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3);
+      brick.push(paint(box(0.28, 1.9, l, mx, y + 0.95, mz, yaw), 0x8e3d30), paint(box(0.44, 0.1, l + .02, mx, y + 1.95, mz, yaw), 0xb7a895));
+      for (const side of [-1, 1]) {   // the printed bays on both faces
+        const nx = Math.cos(yaw) * side, nz = -Math.sin(yaw) * side, i0 = rp.length / 3, [u, v] = side > 0 ? [q, p] : [p, q];
+        for (const [e, h] of [[u, .02], [v, .02], [v, 1.9], [u, 1.9]]) { rp.push(e[0] + nx * .15, y + h, e[1] + nz * .15); rn.push(nx, 0, nz); }
+        ru.push(0, 0, 1, 0, 1, 1, 0, 1); ri.push(i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3);
+      }
       W.addOBB(mx, mz, 0.22, l / 2, yaw);
     }
   }
@@ -437,10 +426,9 @@ function golgharPark(scene, W, terrain) {
   brick.push(paint(box(3.2, 2.7, 2.4, tx, ty + 1.35, tz, 0.55), 0xe3d6bb), paint(box(3.8, 0.18, 3.0, tx, ty + 2.78, tz, 0.55), 0x7a3b2a));
   W.addOBB(tx, tz, 1.6, 1.2, 0.55);
   const m1 = new THREE.Mesh(merge(brick), mas); m1.receiveShadow = m1.castShadow = true; m1.name = 'Golghar Park wall'; scene.add(m1);
-  const railMat = new THREE.MeshStandardMaterial({ map: grillTexture(), alphaTest: 0.45, side: THREE.DoubleSide, color: 0x2f5a3c, roughness: 0.6, metalness: 0.3 });
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(rp, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(rn, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(ru, 2)); g.setIndex(ri);
-  scene.add(new THREE.Mesh(g, railMat));
+  const faces = new THREE.Mesh(g, arcade()); faces.receiveShadow = true; faces.name = 'Golghar Park wall bays'; scene.add(faces);
   if (gate) {   // gate pillars and the name board over the opening
     const gy = terrain.at(gate.x, gate.z), sx = Math.sin(gate.yaw), sz = Math.cos(gate.yaw), gp = [];
     for (const s of [-1, 1]) gp.push(paint(box(0.8, 3.6, 0.8, gate.x + sx * s * 2.6, gy + 1.8, gate.z + sz * s * 2.6), 0xd8c7a3));
@@ -686,14 +674,8 @@ export async function loadCityLandmark(file, name) {
           o.material.roughness = .91;
         }
       }
-      if (isGolghar && o.material.name === 'weathered_lime') {
-        const shell = smoothShell(o.geometry);
-        o.geometry.dispose(); o.geometry = shell;
-        o.material.vertexColors = false;
-        weatherDome(o.material);
-      }
-      if (isGolghar && o.material.name === 'park_grass') { o.material.dispose(); o.material = domeLawn(); }
     });
+    if (isGolghar) rebuildGolghar(scene);
     return scene;
   } catch (error) {
     console.warn(name + ' model unavailable', error);

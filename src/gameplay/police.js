@@ -236,6 +236,17 @@ export class Police {
     return seat;
   }
 
+  // A full car: driver, front passenger and two behind. party picks who they are (0, 1, 2 …).
+  seatParty(model, party = 0) {
+    return occupants(model.variant,model.type,model.dims,party * 5 + 2).map(person => {
+      const seat = new THREE.Group();
+      seat.position.set(person.x,person.y,person.z); seat.scale.setScalar(person.scale);
+      for (const mesh of seatedPerson(person.who,person.driver ? 'drive' : 'sitC')) seat.add(mesh.clone());
+      model.body.add(seat);
+      return seat;
+    });
+  }
+
   createUnit(service='player') {
     const pcol = new THREE.Color(0xe3e6e6);
     const medical = service === 'medical';

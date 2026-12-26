@@ -1,4 +1,4 @@
-"""Rebuild CC-BY Indian cars as game vehicles (Omni, Eeco, M800, Ambassador, Nano, City) and model the Ace.
+"""Rebuild CC-BY Indian cars as game vehicles (Ambassador, Nano, City) and model the Ace, Omni, Eeco and M800.
 
 blender -b --factory-startup --disable-autoexec --python build_indian_cars.py -- <sources> <out dir> <Name> <hi|lo>
 
@@ -439,7 +439,7 @@ def mirror(soup, x, y, z, side, w=.09, h=.075):
         soup.add('mirror_chrome', p, n)
 
 
-def lining(soup, zmin, inset=.014):
+def lining(soup, zmin, inset=.014, most=2400):
     """Dark inner skin, so an open door or a window never looks through the far side of the shell."""
     s = Soup()
     for cls in ('carpaint', 'black_plastic', 'gloss_black', 'seam', 'photo') + tuple(k for k in soup.t if k.startswith('stripe')):
@@ -461,7 +461,7 @@ def lining(soup, zmin, inset=.014):
     bmesh.ops.triangulate(b, faces=b.faces[:]); b.normal_update()
     b.to_mesh(me); b.free()
     o = bpy.data.objects.new('lining', me); bpy.context.scene.collection.objects.link(o)
-    if len(me.polygons) > 2400: apply(o, 'DECIMATE', ratio=2400 / len(me.polygons), use_collapse_triangulate=True)
+    if len(me.polygons) > most: apply(o, 'DECIMATE', ratio=most / len(me.polygons), use_collapse_triangulate=True)
     b = bmesh.new(); b.from_mesh(o.data); bmesh.ops.triangulate(b, faces=b.faces[:]); b.normal_update()
     bpy.data.objects.remove(o)
     s = Soup()
@@ -595,7 +595,7 @@ def build(sources, out, name, lod):
     for k, cls in (('head', 'head_lens'), ('tail', 'tail_lens')):
         for part in (cls, k + '_photo'): lamps[k].t[part] = soup.t.pop(part, [])
     if spec.get('lining', True):
-        soup.extend(lining(soup, spec.get('lining_from', .42)))
+        soup.extend(lining(soup, spec.get('lining_from', .42), most=1100 if lod == 'lo' and not spec.get('source') and name != 'Ace' else 2400))
     for lines in spec.get('shut_lines', ()):      # panel gaps the source leaves out
         planes = door_planes(lines)
         for side in (-1, 1):

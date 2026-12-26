@@ -1,5 +1,5 @@
 import { localTrim } from '../vehicles/local-trim.js';
-import { trafficCabin } from '../vehicles/car-interior.js';
+import { trafficCabin, fortunerTrafficCabin, tuckBoards } from '../vehicles/car-interior.js';
 import { shellDoorProfile } from '../vehicles/shell-doors.js';
 import { debadge } from '../vehicles/debadge.js';
 import { A } from './asset-registry.js';
@@ -17,7 +17,7 @@ import { INDIAN_CARS, dressIndianCar, fitIndianCabin } from '../vehicles/indian-
 import { roadBike } from '../vehicles/road-bike.js';
 import { commuterBike } from '../vehicles/commuter.js';
 import { dressUsedBike } from '../vehicles/used-bike.js';
-import { roadPaint, crackedGlass } from '../vehicles/finish.js';
+import { roadPaint, crackedGlass, streetCoat, streetGloss, machineWheel } from '../vehicles/finish.js';
 import { tyreSurface, mendTyres } from '../vehicles/tyre-surface.js';
 import * as THREE from 'three';
 import { gltfLoader, initAssetCache, texture as sharedTexture } from './asset-cache.js';
@@ -93,6 +93,7 @@ export function solidPatch(sh) {
   sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vRM;')
     .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vRM.x;')
     .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vRM.y;');
+  streetCoat(sh);
 }
 // Wheel parts carry their hub (wc.xyz) and outer radius (tyre). Everything past ~0.69 r from the hub
 // is the tyre (rims end at ~0.6 r): rubber black and matte whatever the source atlas painted there
@@ -106,7 +107,7 @@ const _tyreMats = new Map();
 export function tyreMat(src) {
   if (!_tyreMats.has(src)) {
     const m = src.clone();
-    m.onBeforeCompile = (sh) => { if (src.userData.solid) solidPatch(sh); tyrePatch(sh); };
+    m.onBeforeCompile = (sh, renderer) => { src.onBeforeCompile(sh, renderer); tyrePatch(sh); };
     m.customProgramCacheKey = () => 'tyre-' + (src.customProgramCacheKey?.() || '');
     _tyreMats.set(src, m);
   }
@@ -114,21 +115,32 @@ export function tyreMat(src) {
 }
 const SOLID = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, envMapIntensity: 1, userData: { solid: true } });
 SOLID.onBeforeCompile = solidPatch;
-SOLID.customProgramCacheKey = () => 'solid-rm';
+SOLID.customProgramCacheKey = () => 'solid-rm-street';
 // Car glass: dark smoked tint. Real glass transmits most light head-on and turns into a mirror at
 // grazing angles (Fresnel), so the opacity rises toward the silhouette of every pane.
 const glassOptions = { color: 0x151b1f, roughness: 0.06, metalness: 0, transparent: true, opacity: 0.6, depthWrite: false, envMapIntensity: 1.45, forceSinglePass: true };
 function glassPatch(sh) {
-  sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `float gF = 1.0 - abs(dot(normalize(normal), normalize(vViewPosition)));
+  streetCoat(sh);
+  // Laminated glass mirrors a little more than one bare surface would: both faces and the film count.
+  sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', `material.specularColor = max(material.specularColor, vec3(.075));
+#include <lights_fragment_begin>`).replace('#include <opaque_fragment>', `float gF = 1.0 - abs(dot(normalize(normal), normalize(vViewPosition)));
 // Slight blue-green laminated edges, with stronger grazing reflections.
 float edgeGlass = gF * gF * gF;
 outgoingLight *= mix(vec3(.98,1.,1.),vec3(.79,.94,.97),edgeGlass);
-diffuseColor.a = mix(diffuseColor.a, 0.93, edgeGlass);
+// The sky is only up there: a pane that mirrors downwards or along the street shows road, walls and trees,
+// and its cabin side mirrors a dark cabin.
+float upGlass = (vec4(reflect(-normalize(vViewPosition), normalize(normal)), 0.) * viewMatrix).y;
+float skyGlass = mix(.1, 1., smoothstep(-.06, .55, upGlass)) * (gl_FrontFacing ? 1. : .3);
+outgoingLight *= skyGlass; totalSpecular *= skyGlass;
+// The tint hides what is behind it, the reflection lies on top at full strength whatever the tint.
+float tintGlass = diffuseColor.a, mirrorGlass = clamp(dot(totalSpecular, vec3(.3333)) * .9, 0., .6);
+diffuseColor.a = max(mix(tintGlass, .93, edgeGlass), 1. - (1. - tintGlass) * (1. - mirrorGlass));
+outgoingLight = min(outgoingLight / max(diffuseColor.a, .2), vec3(1.5));
 #include <opaque_fragment>`);
   crackedGlass(sh);
 }
 const GLASS = new THREE.MeshStandardMaterial({ ...glassOptions, name: 'Vehicle glazing' });
-GLASS.onBeforeCompile = glassPatch; GLASS.customProgramCacheKey = () => 'car-glass';
+GLASS.onBeforeCompile = glassPatch; GLASS.customProgramCacheKey = () => 'car-glass-3';
 // Source models (mostly Sketchfab exports) carry nonsense PBR values: half-metallic tyres, leather and
 // trims, and lamp lenses with roughness 1. Put each surface back to what it is physically.
 const RUBBER = /(tire|tyre|rubber|sidewall|tread)/i, INTERIOR_NAME = /(^|_)int(_|\d|$)|interior|seat|lether|leather/i;
@@ -195,6 +207,7 @@ function prepVehicle(node, fix = {}) {
     const m = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
     let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
     g.applyMatrix4(m);
+    const baked = o.material.vertexColors ? g.attributes.color : null;
     for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
     if (!g.attributes.normal) g.computeVertexNormals();
     if (!g.attributes.uv) ensureBoxUV(g);
@@ -214,7 +227,7 @@ function prepVehicle(node, fix = {}) {
       const c = mat.color.clone(); if (mat.map?.image) c.multiply(avgColor(mat.map.image));
       const n = g.attributes.position.count, col = new Float32Array(n * 3), rm = new Float32Array(n * 2);
       const rough = THREE.MathUtils.clamp(mat.roughness ?? 0.6, 0.04, 1), metal = mat.metalnessMap ? 0.3 : (mat.metalness ?? 0);
-      for (let i = 0; i < n; i++) { col.set([c.r, c.g, c.b], i * 3); rm[i * 2] = rough; rm[i * 2 + 1] = metal; }
+      for (let i = 0; i < n; i++) { if (baked) col.set([c.r * baked.getX(i), c.g * baked.getY(i), c.b * baked.getZ(i)], i * 3); else col.set([c.r, c.g, c.b], i * 3); rm[i * 2] = rough; rm[i * 2 + 1] = metal; }
       g.setAttribute('color', new THREE.BufferAttribute(col, 3));
       g.setAttribute('rm', new THREE.BufferAttribute(rm, 2));
       mat = SOLID;
@@ -419,9 +432,9 @@ const CAR_FIX = {
 const HI = [...INDIAN_CARS, SCORPIO_S11, 'Thar', 'Roxx', 'Fortuner', 'Creta', 'Scorpio', 'Baleno', 'Swift', 'Innova', 'Alto', 'Ertiga', 'Brezza', 'Truck', 'Bus', 'Motorbike_02'];
 // Real car materials: clear-coated paint on the biggest painted surface, proper tinted glass, env reflections.
 const HI_GLASS = new THREE.MeshPhysicalMaterial({
-  ...glassOptions, name: 'Vehicle glazing', clearcoat: 0.46, clearcoatRoughness: 0.16,
+  ...glassOptions, name: 'Vehicle glazing', clearcoat: 0.46, clearcoatRoughness: 0.06,
 });
-HI_GLASS.onBeforeCompile = glassPatch; HI_GLASS.customProgramCacheKey = () => 'car-glass-hi';
+HI_GLASS.onBeforeCompile = glassPatch; HI_GLASS.customProgramCacheKey = () => 'car-glass-hi-3';
 // Front panes are often a single outward-facing surface. The open leaf also
 // exposes the cabin side of that same surface.
 const DOOR_GLASS = GLASS.clone();
@@ -431,12 +444,12 @@ const HI_DOOR_GLASS = HI_GLASS.clone();
 HI_DOOR_GLASS.name = DOOR_GLASS.name; HI_DOOR_GLASS.side = THREE.DoubleSide;
 HI_DOOR_GLASS.onBeforeCompile = glassPatch; HI_DOOR_GLASS.customProgramCacheKey = HI_GLASS.customProgramCacheKey;
 const FORTUNER_GLASS = new THREE.MeshPhysicalMaterial({
-  ...glassOptions, name: 'Fortuner laminated glass', color: 0x212b32, opacity: .48,
+  ...glassOptions, name: 'Fortuner laminated glass', color: 0x141b20, opacity: .42,
   roughness: .11, envMapIntensity: 1.2, clearcoat: .55, clearcoatRoughness: .09,
   side: THREE.DoubleSide,
 });
 FORTUNER_GLASS.onBeforeCompile = glassPatch;
-FORTUNER_GLASS.customProgramCacheKey = () => 'fortuner-glazing';
+FORTUNER_GLASS.customProgramCacheKey = () => 'fortuner-glazing-3';
 const S11_GLASS = new THREE.MeshPhysicalMaterial({
   ...glassOptions, name: 'glass_tint', color: 0x0f1419, opacity: .92, roughness: .06, specularIntensity: .55,
   envMapIntensity: 1.6, clearcoat: .2, clearcoatRoughness: .04,
@@ -446,12 +459,20 @@ const filmPatch = (sh) => {
   glassPatch(sh);
   sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', 'if (!gl_FrontFacing) diffuseColor.a *= .5;\n#include <opaque_fragment>');
 };
-S11_GLASS.onBeforeCompile = filmPatch; S11_GLASS.customProgramCacheKey = () => 'car-glass-s11';
+S11_GLASS.onBeforeCompile = filmPatch; S11_GLASS.customProgramCacheKey = () => 'car-glass-s11-3';
 // Keep both sides of the hinged windows visible while matching the fixed panes.
 const S11_DOOR_GLASS = S11_GLASS.clone();
 S11_DOOR_GLASS.side = THREE.DoubleSide;
 S11_DOOR_GLASS.onBeforeCompile = filmPatch;
 S11_DOOR_GLASS.customProgramCacheKey = S11_GLASS.customProgramCacheKey;
+// With the post chain on, a pane leaves in the alpha channel how much of the cabin shows through it, so the
+// occlusion found on the seats and people behind is not laid over the reflection. Without the chain the
+// canvas itself would turn see-through, so the usual blending stays. Call it before any car is built.
+export function glassMarksAlpha() {
+  for (const m of [GLASS, HI_GLASS, DOOR_GLASS, HI_DOOR_GLASS, FORTUNER_GLASS, S11_GLASS, S11_DOOR_GLASS])
+    Object.assign(m, { blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+      blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor });
+}
 // Some exports leave tread blocks in the body's rubber mesh along with
 // the spare. Split by hub in model space before either LOD builds its batches.
 function separateTread(root) {
@@ -495,16 +516,39 @@ function separateTread(root) {
     mesh.removeFromParent();
   }
 }
+// Two-tone alloys: the outermost plane of each wheel is the machined face.
+function machineWheels(node, faces, swap) {
+  if (!faces.length) return;
+  node.updateMatrixWorld(true);
+  const back = new THREE.Matrix4().copy(node.matrixWorld).invert(), edge = new Map(), box = new THREE.Box3();
+  const place = faces.map(([o, wheel]) => {
+    const m = new THREE.Matrix4().multiplyMatrices(back, o.matrixWorld);
+    o.geometry.computeBoundingBox(); box.copy(o.geometry.boundingBox).applyMatrix4(m);
+    edge.set(wheel, Math.max(edge.get(wheel) || 0, Math.abs(box.min.x), Math.abs(box.max.x)));
+    return m;
+  });
+  faces.forEach(([o, wheel], i) => {
+    const m = o.material, steel = /steel/i.test(m.name);
+    if (!swap.has(m)) {
+      const alloy = m.clone();
+      alloy.color.setScalar(1); alloy.vertexColors = true; alloy.metalness = steel ? .7 : .92; alloy.roughness = steel ? .36 : .24;
+      alloy.userData = { ...m.userData, real: true, alloy: true };
+      swap.set(m, streetGloss(alloy));
+    }
+    o.geometry = machineWheel(o.geometry, place[i], edge.get(wheel), steel ? .7 : 1);
+    o.material = swap.get(m);
+  });
+}
 function polishCar(node, hi = false) {
   if (/^veh_(Thar|Roxx)$/.test(node.name) || (!hi && /^veh_(Fortuner|Truck)$/.test(node.name))) separateTread(node);
   const noPaint = /veh_(Auto|Erick|Truck|Bus)/.test(node.name);   // these keep their own livery
   // Known paint slots in the authored GLBs. Avoid scanning every triangle when a car streams in.
   const bodyPaint = /^(primary(?:\.\d+)?|carpaint|body_paint)$/i;
   const tharPaint = /^aiStandardSurface(?:1|2|3|21|33|37|43|44)SG$/;
-  const importedPaint = /(?:Legender_parts16SG|Attitude_Black_pbr_shader7)$/;
+  const importedPaint = /Legender_parts16SG$/;   // the Innova stays black: its only other lacquer is the strip in the shut lines
   const classic = node.name === 'veh_' + SCORPIO_S11;
   const thar = node.name === 'veh_Thar' || node.name === 'veh_Roxx';
-  const swap = new Map();
+  const swap = new Map(), faces = [], iron = {};
   node.traverse((o) => {
     if (!o.isMesh) return;
     const m = o.material;
@@ -531,10 +575,17 @@ function polishCar(node, hi = false) {
     // The Dzire's sidewall texture is a white lettering mask: tyres read as toy wheels. Darken it to rubber.
     if (/^sidewall/i.test(m.name) && !m.userData.rubber) { m.userData.rubber = m.userData.real = true; m.color.setScalar(.11); m.roughness = .9; m.metalness = 0; }
     realMaterial(m);
-    // Bare wheel faces came through as chalky white paint: they are machined alloy.
-    if (!m.map && !m.userData.alloy && m.metalness < .3 && /^wheel\d/.test(vehiclePartName(o, node)) && m.color.getHSL({}).l > .5) {
-      m.userData.alloy = true; m.metalness = .82; m.roughness = .3; m.color.multiplyScalar(.74);
+    // Bare wheel faces came through as chalky white paint, brake discs as grey card.
+    const wheel = vehiclePartName(o, node);
+    if (/^wheel\d/.test(wheel) && !RUBBER.test(m.name) && !m.transparent) {
+      // a caliper in body colour would go round with the wheel as a coloured patch
+      if (bodyPaint.test(m.name)) { if (!swap.has(iron)) swap.set(iron, Object.assign(m.clone(), { color: new THREE.Color(.05, .05, .052), roughness: .5, metalness: .4 })); o.material = swap.get(iron); return; }
+      if (m.map) streetGloss(m, true);
+      else if (/brake|disk|disc/i.test(m.name)) { if (!swap.has(m)) swap.set(m, streetGloss(Object.assign(m.clone(), { metalness: .85, roughness: .34, color: new THREE.Color(.24, .235, .23) }))); o.material = swap.get(m); return; }
+      else if ((Math.max(m.color.r, m.color.g, m.color.b) > .28 || /^veh_Innova$/.test(node.name) && /shader59$/.test(m.name) || /Legender_group43_polySurface1379SG$/.test(m.name)) && !/brake|cal/i.test(m.name)) { faces.push([o, wheel]); return; }
     }
+    // The bowl behind a lens is vapour-coated, not beige card.
+    if (/reflectorSG$|^reflector$/i.test(m.name) && !m.map && !/^wheel/.test(wheel) && m.metalness < .5) { m.metalness = .92; m.roughness = .16; m.color.setRGB(.78, .79, .81); }
     // Real-time transmission redraws the entire opaque world. Coloured lenses and
     // trim use their alpha, roughness and environment reflections in the driving view.
     if (m.transmission > 0) { m.transmission = 0; m.needsUpdate = true; }
@@ -549,17 +600,20 @@ function polishCar(node, hi = false) {
           roughnessMap: m.roughnessMap, metalness: thar ? .03 : threeWheelerPaint ? .18 : .12, clearcoat: thar ? .81 : threeWheelerPaint ? .72 : 1,
           clearcoatRoughness: thar ? .115 : threeWheelerPaint ? .18 : .045, specularIntensity: thar ? .39 : .5, envMapIntensity: thar ? .81 : threeWheelerPaint ? .88 : 1, side: m.side,
         });
+        if (/Legender_parts16SG$/.test(m.name)) p.color.setRGB(.86, .865, .87);
         if (thar && m.map) p.color.setRGB(.63, .73, .77);
         if (/^erk_body$/i.test(m.name)) paintParkedRickshaws(p);
         swap.set(m, threeWheelerPaint ? p : roadPaint(p));
       }
       o.material = swap.get(m);
     } else if (m.envMapIntensity !== undefined && !/^(auto|erk)_(canvas|roof|seat|floor|black|tyre)/i.test(m.name)) m.envMapIntensity = Math.max(m.envMapIntensity, 1);
+    if (!m.transparent && !m.userData.paint && !INTERIOR_NAME.test(m.name + ' ' + o.name)) streetGloss(m);
   });
+  machineWheels(node, faces, swap);
 }
 // Share original full-detail assets between player cars and nearby traffic.
 const _hiLoading = {};
-const highSource = (name) => ROOT + `assets/models/cars/hi/${name}.glb` + ({ Auto: '?v=7', ScorpioS11: '?v=3' }[name] || '');
+const highSource = (name) => ROOT + `assets/models/cars/hi/${name}.glb` + ({ Auto: '?v=7', ScorpioS11: '?v=3', M800: '?v=2', Omni: '?v=2', Eeco: '?v=2', Alto: '?v=2', Ertiga: '?v=2', Scorpio: '?v=2' }[name] || '');
 export const hasHighModel = (name) => HI.includes(name);
 export function loadHi(name) {
   if (!hasHighModel(name) || !A.veh[name]) return Promise.resolve();
@@ -626,6 +680,7 @@ async function loadVehicles(quality, requested) {
     polishCar(node);
     fitRegistrations(node, CARS[i]);
     dressIndianCar(node, CARS[i]);
+    tuckBoards(node);
     mendTyres(node, CARS[i], vehiclePartName);
     const bolero = CARS[i] === 'Bolero' && glazeTrafficCar(node, true);
     if (bolero) {
@@ -649,6 +704,10 @@ async function loadVehicles(quality, requested) {
       car.parts.push({geo:car.clearCabin.geometry,mat:car.clearCabin.material});
     }
     fitIndianCabin(car, CARS[i]);
+    if (CARS[i] === 'Fortuner') {
+      car.trafficCabin = fortunerTrafficCabin();
+      car.parts.push({geo:car.trafficCabin.geometry,mat:car.trafficCabin.material});
+    }
     if (CARS[i] === SCORPIO_S11) A.veh[SCORPIO_S11].paint = Z_BLACK;
     if (CARS[i] === 'Erick') car.paint = rickshawPaint;
   });
@@ -924,7 +983,7 @@ export async function loadAll(renderer, quality = { high: true }, hero, real = f
   const roadside = loadTextures(Math.min(renderer.capabilities.getMaxAnisotropy(), quality.high ? 16 : quality.low ? 4 : 8), real);
   progress('Loading Patna');
   const people = loadPeople();
-  const shadows = loader.loadAsync(ROOT + 'assets/models/traffic-shadows.glb?v=9').then(({ scene }) => {
+  const shadows = loader.loadAsync(ROOT + 'assets/models/traffic-shadows.glb?v=10').then(({ scene }) => {
     A.shadows = new Map();
     scene.traverse((mesh) => {
       if (!mesh.isMesh) return;

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { streetGloss } from './finish.js';
 import { LAMP_PLAN } from './lamp-plan.js';
 
 // Vehicle lamps. Every light a vehicle gives comes from its own lens: a patch cut out of the model's lamp
@@ -268,7 +269,7 @@ export function auxLampMat(instanced) {
 // emissiveIntensity on a drivable car.
 export function lampLensMat(tail, instanced) {
   const m = new THREE.MeshStandardMaterial(tail
-    ? { color: 0x801014, roughness: 0.21, metalness: 0.22, emissive: 0xff1c10, emissiveIntensity: 0 }
+    ? { color: 0x801014, roughness: 0.21, metalness: 0.22, emissive: 0xf20a03, emissiveIntensity: 0 }
     : { color: 0x9ea5a8, roughness: 0.1, metalness: 0.72, emissive: 0xffe7c8, emissiveIntensity: 0 });
   if (instanced) {
     m.onBeforeCompile = (sh) => {
@@ -279,7 +280,7 @@ export function lampLensMat(tail, instanced) {
     m.emissiveIntensity = 1;
     m.customProgramCacheKey = () => 'lamp-lens2-' + tail;
   }
-  return m;
+  return streetGloss(m);
 }
 
 // A lit tail lens is moulded in small prisms, each brightest in its middle. Seen from further off they blend into
@@ -295,7 +296,7 @@ export function prismLens(m) {
         totalEmissiveRadiance *= mix(1., .42 + 1.3 * sqrt(cell.x * cell.y), near);`);
   };
   m.customProgramCacheKey = () => 'prism-lens';
-  return m;
+  return streetGloss(m);
 }
 
 // Low beam on the road: the light of both lamps, dark right under the bumper, brightest a few metres ahead,

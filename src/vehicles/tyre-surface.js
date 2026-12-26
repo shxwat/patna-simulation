@@ -173,7 +173,7 @@ export function mendTyres(node, id, partName) {
     if (!/^wheel\d/.test(key)) return;
     if (o.material.name === 'tyre_rubber') turnOut(o);
     // the Innova's alloys are finished like its rubber
-    if (id === 'Innova' && /shader59$/.test(o.material.name)) {
+    if (id === 'Innova' && /shader59$/.test(o.material.name) && !o.material.userData.alloy) {
       if (!alloys.has(o.material)) alloys.set(o.material, Object.assign(o.material.clone(), { roughness: .32, metalness: .55, color: new THREE.Color(0x85888b) }));
       o.material = alloys.get(o.material);
     }

@@ -9,10 +9,10 @@ const DOME = { x: 33, z: -53 }, GATE = { x: 84.4, z: -119.2 };
 export function golgharSlots(W) {
   const slots = [];
   const add = (x, z, dx, dz) => {
-    if (!inGolgharPark(x, z) || slots.some((s) => Math.hypot(s.x - x, s.z - z) < 4)) return;
+    if (!inGolgharPark(x, z) || W.bounds?.(x, z, .6, true, x, W.terrainAt(x, z)) || slots.some((s) => Math.hypot(s.x - x, s.z - z) < 4)) return;
     slots.push({ x, z, dx, dz, side: 1, yaw: Math.atan2(dx, dz), busy: .96 });
   };
-  for (const [r, n] of [[21, 16], [27, 14], [34, 12]]) for (let k = 0; k < n; k++) {
+  for (const [r, n] of [[24.4, 16], [27.8, 14], [33, 9]]) for (let k = 0; k < n; k++) {
     const a = (k + r % 2 * .5) / n * Math.PI * 2;
     add(DOME.x + Math.cos(a) * r, DOME.z + Math.sin(a) * r, -Math.sin(a), Math.cos(a));
   }

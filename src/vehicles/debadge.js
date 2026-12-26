@@ -113,7 +113,10 @@ function fitHubs(root, groups) {
 
 // Debossed hatch and trim lettering separate from the central badge.
 const lettering = {
-  Fortuner: [[1.02, -2.27, 0.134, 0.042, 0.128, 0.525]],
+  Fortuner: [
+    [1.02, -2.27, 0.134, 0.042, 0.128, 0.525],
+    [1.204, -2.32, 0.33, 0.014, 0.03],   // the name in raised letters along the garnish
+  ],
   Scorpio: [
     [1.11, -2.21, 0.173, 0.068, 0.139, 0.475],
     [1.11, -2.21, 0.151, 0.068, 0.139, -0.47],
@@ -134,6 +137,8 @@ const lettering = {
   Innova: [
     [0.813, -2.3, 0.117, 0.046, 0.146, -0.565],
     [0.85, -2.3, 0.135, 0.046, 0.146, 0.545],
+    [1.046, 0.855, 0.016, 0.024, 0.09, 0.847],
+    [1.046, 0.855, 0.016, 0.024, 0.09, -0.847],
   ],
 };
 // Some logos are embossed directly into the grille. A flush unbranded

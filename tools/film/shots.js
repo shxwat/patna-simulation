@@ -32,10 +32,20 @@
     F.lens = move([[2690, 4, -3310], [2625, 26, -3285], [2520, 50, -3262]], [[2360, 4, -3015], [2200, 10, -2790]], 4, { mm: 19 });
     F.act = (t) => F.sky({ hour: 5.98 + t * .035 });
   } };
+  // the city's name stands in the sky behind the dome
+  F.word = async (text, height) => {
+    if (!F.font) { F.font = await new FontFace('FilmTeko', 'url(/.captures/film/fonts/Teko.ttf)', { weight: '300 700' }).load(); document.fonts.add(F.font); }
+    const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = 2048; c.height = 900; g.font = '700 760px FilmTeko'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.shadowColor = 'rgba(14,34,64,.6)'; g.shadowBlur = 70; g.fillStyle = '#fff'; g.fillText(text, 1024, 500); g.shadowBlur = 24; g.fillText(text, 1024, 500);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(height * 2048 / 900, height), new THREE.MeshBasicMaterial({ map: t, transparent: true, fog: false, toneMapped: false, depthWrite: false, side: THREE.DoubleSide })); m.renderOrder = 3; G.scene.add(m); return m;
+  };
   S.golghar = { t: 3.6, set: async () => {
-    at('gold', 9.3, { cloud: .1 }, 1.05);
-    F.focus(12, -52);
-    F.lens = move([[-5, -7.9, -71], [-2.5, -7.7, -69], [0, -7.4, -67]], [[33, 7.6, -53.6], [33, 8.6, -53.6]], 3.6, { mm: 17 });
+    at('gold', 11.2, { cloud: .1 }, 1.05);   // the banyan's shadow stays off the dome
+    F.focus(6, -60);
+    const w = await F.word('पटना', 68); F.undo = () => { w.removeFromParent(); w.geometry.dispose(); w.material.map.dispose(); w.material.dispose(); };
+    w.position.set(78, 58, -35); w.material.opacity = 0;
+    F.lens = move([[-17.5, -8.4, -74.6], [-15, -8.2, -73.4], [-12, -7.9, -72]], [[33, 9, -53.6], [33, 10.4, -53.6]], 3.6, { mm: 18 });
+    F.act = (t) => { w.lookAt(G.camera.position.x, 20, G.camera.position.z); w.material.opacity = smooth(t, .4, 1); w.position.y = 55 + 5 * smooth(t, .3, 1.7) + t * .6; };
   } };
   // ---------- the city wakes up ----------
   // The lens looks back at the flow: the carriageway is one-way and its asphalt runs from 2.3 m left of the lane (the kerb,
@@ -192,13 +202,13 @@
   // where it was: the cut puts the slam on black between the two halves, and they are suddenly there.
   S.k_far = { t: 5.2, set: async () => { const K = convoy(6900, 17.0, 1.35, { speed: 21, fog: .10, lamps: 1.6, on: 0 }), f = 330, go = F.act, skip = (t) => (t < 2.6 ? t : t + 8.5);
     F.act = (t) => { go(skip(t)); const e = K.pt(0, f - 75, 0, 0); for (const v of G.traffic.near(e.x, e.z, 110, [])) G.traffic.hide(v); };
-    F.lens = (t) => ({ p: K.pt(0, f, 1.8, .9), look: K.pt(0, f - 60, 1.7, 1.75), mm: 120, shake: .4 }); } };
+    F.lens = (t) => ({ p: K.pt(0, f, 1.8, .9), look: K.pt(0, f - 60, 1.7, 1.75), mm: 120, shake: .08 }); } };
   // they thunder over a lens lying on the road
   S.k_over = { t: 2, take: { sub: 24 }, set: async () => { const K = convoy(7000, 16.9, 1.35, { speed: 23, on: 4 });
-    F.lens = (t) => ({ p: K.pt(0, 13.5, 1.85, .22), look: K.pt(0, -20, 1.85, 2.3), mm: 20, shake: .5 + 2.4 * Math.exp(-(((t - .75) / .35) ** 2)) + 1.5 * smooth(t, .8, 1.2) }); } };
+    F.lens = (t) => ({ p: K.pt(0, 13.5, 1.85, .22), look: K.pt(0, -20, 1.85, 2.3), mm: 20, shake: .1 + .5 * Math.exp(-(((t - .75) / .35) ** 2)) }); } };
   // black grilles filling the frame, two abreast
   S.k_front = { t: 2.4, take: { sub: 14 }, set: async () => { const K = convoy(7060, 16.8, 1.35, { on: 4 });
-    F.lens = (t) => ({ p: K.pt(t, -5.6 + t * .7, 1.9, .62), look: K.pt(t, -34, 1.8, 1.5), mm: 38, shake: .7, focus: 11 }); } };
+    F.lens = (t) => ({ p: K.pt(t, -5.6 + t * .7, 1.9, .62), look: K.pt(t, -34, 1.8, 1.5), mm: 38, shake: .08, focus: 11 }); } };
   // drone: from the lead car back over the whole line, the Ganga beside it
   S.k_drone = { t: 4, set: async () => { const K = convoy(7075, 16.75, 1.3, { on: 6 });
     F.lens = (t) => { const u = ease(t / 4); return { p: K.pt(t, lerp(6, 46, u), lerp(-5, 24, u), lerp(3.4, 27, u)), look: K.pt(t, lerp(-22, -40, u), lerp(1.8, 1.8, u), lerp(1, 0, u)), mm: lerp(26, 23, u) }; }; } };
@@ -207,38 +217,38 @@
     F.lens = (t) => ({ p: K.pt(t, -34 - t * 6, 2.2, 32), look: K.pt(t, -33.9 - t * 6, 2.2, 0), mm: 26, roll: Math.PI / 2 + .12 - t * .1 }); } };
   // wheel height along the boss's white Fortuner
   S.k_boss = { t: 2.4, set: async () => { const K = convoy(7100, 16.7, 1.35, { on: 6 });
-    F.lens = (t) => { const b = K.boss, d = lerp(6.4, 2.7, smooth(t / 2.4)), c = Math.cos(b.yaw), n = Math.sin(b.yaw), sd = -1.95; return { p: [b.x + n * d + c * sd, b.y + .55, b.z + c * d - n * sd], look: [b.x - n * .8, b.y + .95, b.z - c * .8], mm: 32, shake: .8, focus: 5.2 }; }; } };
+    F.lens = (t) => { const b = K.boss, d = lerp(6.4, 2.7, smooth(t / 2.4)), c = Math.cos(K.yaw(b)), n = Math.sin(K.yaw(b)), sd = -1.95; return { p: [b.x + n * d + c * sd, b.y + .55, b.z + c * d - n * sd], look: [b.x - n * .8, b.y + .95, b.z - c * .8], mm: 32, shake: .08, focus: 5.2 }; }; } };
   // beacon in the foreground, the line behind it
   S.k_beacon = { t: 1.4, set: async () => { const K = convoy(6500, 17.25, 1.5, { look: 'night', on: 1, lamps: 1.5 });
-    F.lens = (t) => { const b = K.cars[1], c = Math.cos(b.yaw), n = Math.sin(b.yaw), d = 3.4 - t * .5, sd = 1.7; return { p: [b.x + n * d + c * sd, b.y + 2.25, b.z + c * d - n * sd], look: [b.x - n * 9 - c * 1.7, b.y + 1.5, b.z - c * 9 + n * 1.7], mm: 32, shake: .9, focus: 5 }; }; } };
+    F.lens = (t) => { const b = K.cars[1], c = Math.cos(K.yaw(b)), n = Math.sin(K.yaw(b)), d = 3.4 - t * .5, sd = 1.7; return { p: [b.x + n * d + c * sd, b.y + 2.25, b.z + c * d - n * sd], look: [b.x - n * 9 - c * 1.7, b.y + 1.5, b.z - c * 9 + n * 1.7], mm: 32, shake: .08, focus: 5 }; }; } };
   // the last word: the whole line against the river and the low sun
   S.k_wide = { t: 3.6, set: async () => { const K = convoy(7000, 16.95, 1.35, { on: 8, fog: .06 });
     F.lens = (t) => ({ p: K.pt(t * .7, 30, 62 - t * 4, 7 + t * 2.2), look: K.pt(t * .85, -58, 0, 3), mm: 32 }); } };
   // through the line against its run: two rows of black cars tear past on either hand
   S.k_through = { t: 3.6, take: { sub: 28 }, set: async () => { const K = convoy(7150, 16.8, 1.35, { on: 6, speed: 22 });
-    F.lens = (t) => { const u = t / 3.6, d = lerp(9, -92, u * u * (1.6 - .6 * u)); return { p: K.pt(t, d, 1.85, 1.25 + .5 * u), look: K.pt(t, d - 16, 1.85, 1.25), mm: 22, shake: .6 }; }; } };
+    F.lens = (t) => { const u = t / 3.6, d = lerp(9, -92, u * u * (1.6 - .6 * u)); return { p: K.pt(t, d, 1.85, 1.25 + .5 * u), look: K.pt(t, d - 16, 1.85, 1.25), mm: 22, shake: .08 }; }; } };
   // a wheel in the ear of the lens, the road a blur below it
   S.k_wheel = { t: 1.8, take: { sub: 20 }, set: async () => { const K = convoy(7060, 16.7, 1.35, { on: 6, speed: 23 });
-    F.lens = (t) => { const b = K.cars[4], c = Math.cos(b.yaw), n = Math.sin(b.yaw), d = -2.7 + t * .5, sd = -1.6; return { p: [b.x + n * d + c * sd, b.y + .5, b.z + c * d - n * sd], look: [b.x + n * 5 - c * .95, b.y + .62, b.z + c * 5 + n * .95], mm: 22, shake: .9 }; }; } };
+    F.lens = (t) => { const b = K.cars[4], c = Math.cos(K.yaw(b)), n = Math.sin(K.yaw(b)), d = -2.7 + t * .5, sd = -1.6; return { p: [b.x + n * d + c * sd, b.y + .5, b.z + c * d - n * sd], look: [b.x + n * 5 - c * .95, b.y + .62, b.z + c * 5 + n * .95], mm: 22, shake: .08 }; }; } };
   // standing at the kerb, the head whips round with the boss's car
   S.k_whip = { t: 2.4, take: { sub: 24 }, set: async () => { const K = convoy(7060, 16.85, 1.35, { on: 6, speed: 26 });
-    F.lens = (t) => { const b = K.boss, l = K.pt(1.2, -33, 5.5, .85); return { p: l, look: [b.x, b.y + .95, b.z], mm: 30, shake: .5 + 2 * Math.exp(-(((t - 1.25) / .3) ** 2)) }; }; } };
+    F.lens = (t) => { const b = K.boss, l = K.pt(1.2, -33, 5.5, .85); return { p: l, look: [b.x, b.y + .95, b.z], mm: 30, shake: .1 }; }; } };
   // round the boss from the tail lamps to the grille
   S.k_orbit = { t: 3.6, take: { sub: 12 }, set: async () => { const K = convoy(7100, 16.9, 1.35, { on: 6 });
-    F.lens = (t) => { const b = K.boss, a = b.yaw + lerp(Math.PI * 1.12, Math.PI * 1.9, ease(t / 3.6)), r = 6.2; return { p: [b.x + Math.sin(a) * r, b.y + lerp(2.5, 1.75, t / 3.6), b.z + Math.cos(a) * r], look: [b.x, b.y + .95, b.z], mm: 24, shake: .6 }; }; } };
+    F.lens = (t) => { const b = K.boss, a = K.yaw(b) + lerp(Math.PI * 1.12, Math.PI * 1.9, ease(t / 3.6)), r = 6.2; return { p: [b.x + Math.sin(a) * r, b.y + 2.6 + .6 * Math.sin(Math.PI * t / 3.6) - .8 * t / 3.6, b.z + Math.cos(a) * r], look: [b.x, b.y + .95, b.z], mm: 24, shake: .08 }; }; } };
   // the whole force stacked up through a very long lens, the low sun behind it
   S.k_stack = { t: 3, set: async () => { const K = convoy(7000, 17.05, 1.3, { speed: 21, fog: .07, lamps: 1.6, on: 2 });
-    F.lens = (t) => ({ p: K.pt(t * .55, 92, 1.85, 4.2 - t * .5), look: K.pt(t, -34, 1.85, 1.6), mm: 150, shake: .35 }); } };
+    F.lens = (t) => ({ p: K.pt(t * .55, 92, 1.85, 4.2 - t * .5), look: K.pt(t, -34, 1.85, 1.6), mm: 150, shake: .08 }); } };
   // blue hour: only lamps, beacons and wet road
   const blue = (s0, o = {}) => { const K = convoy(s0, 18.05, 1.75, { look: 'night', lamps: 1.7, ...o }); F.sky({ hour: 18.05, cloud: .45, fog: .05, wet: .9, puddle: .3 }); return K; };
   S.k_blue = { t: 3, set: async () => { const K = blue(7060, { on: 2 });
-    F.lens = (t) => ({ p: K.pt(t, 11 - t * 1.1, 1.85, .42), look: K.pt(t, -20, 1.85, 1.5), mm: 32, shake: .7 }); } };
+    F.lens = (t) => ({ p: K.pt(t, 11 - t * 1.1, 1.85, .42), look: K.pt(t, -20, 1.85, 1.5), mm: 32, shake: .08 }); } };
   S.k_bluetop = { t: 2.4, set: async () => { const K = blue(7060, { on: 6 });
     F.lens = (t) => ({ p: K.pt(t, -30 + t * 9, 2.2, 30 - t * 2), look: K.pt(t, -29.9 + t * 9, 2.2, 0), mm: 24, roll: Math.PI / 2 - .15 + t * .12 }); } };
   S.k_blueboss = { t: 2.4, set: async () => { const K = blue(7100, { on: 6 });
-    F.lens = (t) => { const b = K.boss, c = Math.cos(b.yaw), n = Math.sin(b.yaw), d = lerp(4.6, 6.4, t / 2.4), sd = -.9; return { p: [b.x + n * d + c * sd, b.y + .5, b.z + c * d - n * sd], look: [b.x, b.y + 1.0, b.z], mm: 34, shake: .8, focus: 4.4 }; }; } };
+    F.lens = (t) => { const b = K.boss, c = Math.cos(K.yaw(b)), n = Math.sin(K.yaw(b)), d = lerp(4.6, 6.4, t / 2.4), sd = -.9; return { p: [b.x + n * d + c * sd, b.y + .5, b.z + c * d - n * sd], look: [b.x, b.y + 1.0, b.z], mm: 34, shake: .08, focus: 4.4 }; }; } };
   S.k_bluewide = { t: 3.6, set: async () => { const K = blue(7000, { on: 8 });
-    F.lens = (t) => { const u = ease(t / 3.6); return { p: K.pt(t, lerp(2, 40, u), lerp(1.8, -20, u), lerp(1.6, 22, u)), look: K.pt(t, lerp(-24, -46, u), 1.8, lerp(1.2, 0, u)), mm: 24, shake: .3 }; }; } };
+    F.lens = (t) => { const u = ease(t / 3.6); return { p: K.pt(t, lerp(2, 40, u), lerp(1.8, -20, u), lerp(1.6, 22, u)), look: K.pt(t, lerp(-24, -46, u), 1.8, lerp(1.2, 0, u)), mm: 24, shake: .08 }; }; } };
   // over the river on the Setu, the truss flying past overhead
   S.k_setu = { t: 3, settle: 8, take: { sub: 14 }, set: async () => {
     at('gold', 16.95, { cloud: .3, fog: .05 }, 1.35); const l = F.lanes(/^jp/i, 2000), a = l[F.setuLane || 0], q = a.sample(a.len * .5, {}), b = l.filter((x) => x !== a).map((x) => { const n = F.near(x, q.x, q.z), y = x.sample(n[1], {}); return [x, n[0], Math.cos(y.yaw - q.yaw)]; }).filter((x) => x[2] > .9).sort((x, y) => x[1] - y[1])[0];
@@ -319,7 +329,8 @@
     F.act = (t) => { base(t); const c = C.pol[0], u = Math.max(0, t - T0), y = Math.max(0, 6.4 * u - 4.9 * u * u);
       C.put(c, 1000 - 8 + 21 * T0 * 0 + (t < T0 ? 21 * t : 21 * T0 + 15 * u), .1 + .5 * u, 0); c.y += y; c.tumble = [-u * .9, u * .9, u * 5.2];
       C.put(C.hero, 1000 + 4 + 24 * t, -2.2, .02); if (u > .05 && u < 1.35 && y < .5) F.sparks(c.x, c.y + .3, c.z, Math.sin(c.yaw) * 10, Math.cos(c.yaw) * 10, 4, 5); C.pol[1] && C.put(C.pol[1], 1000 - 26 + 15 * t, -2.4, Math.sin(t * 3) * .10); C.pol[2] && C.put(C.pol[2], 1000 - 36 + 15 * t, .8, -.03); };
-    F.lens = (t) => ({ p: off(C.l, 1016.5 + t, 3.7, .7), look: off(C.l, 1000 + 7 * t, .1, 1.6 + .9 * smooth(t, 0, .7)), mm: 29, shake: .8 }); } };
+    // out on the open road: along the kerb the lens stood inside a parked auto
+    F.lens = (t) => ({ p: off(C.l, 1021 + t, 1.7, .7), look: off(C.l, 1000 + 8 * t, -.3, 1.7 + .9 * smooth(t, 0, .7)), mm: 34, shake: .8 }); } };
   // the fireball behind, the red Scorpio in front
   S.c_boom = { t: 3.2, settle: 5, take: { speed: (t) => (t < .5 ? .9 : .4), sub: 8 }, set: async () => { const C = chase(980, 20, 3, { gap: 26, rain: .35 }), plume = $('plume'); let blown = false; const after = C.pol.slice();
     const wreck = F.car('Bolero', 'suv', 0xf1f1ee, { police: true }); wreck.parked = true;
