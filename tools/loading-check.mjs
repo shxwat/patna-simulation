@@ -19,8 +19,18 @@ for (const [width, height, mobile] of [
       Object.defineProperty(navigator, 'deviceMemory', { value: w === 640 ? 2 : 8 });
       Object.defineProperty(navigator, 'connection', { value: { saveData: w === 960, effectiveType: '4g' } });
     }, width);
-    const { page, errors, net } = await openPage(context, '?debug&intro=1', { shellOnly: true });
-    if (calm) await page.emulateMedia({ reducedMotion: 'reduce' });
+    const { page, errors, net } = await openPage(context, '?debug', { shellOnly: true });
+    if (calm) {
+      // the film stops when the wish for less motion comes, and does not start when it was there before
+      if (await page.evaluate(() => document.querySelector('video').canPlayType('video/mp4'))) {
+        await page.evaluate(async () => (await import('./src/ui/loading.js')).createLoadingBar());
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await page.waitForFunction(() => !document.querySelector('#loadFilm'), null, { timeout: 3000 });
+      }
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      net.files.length = 0;
+      await page.reload();
+    }
     await page.evaluate(async () => {
       const { createLoadingBar } = await import('./src/ui/loading.js');
       const progress = (window.testProgress = createLoadingBar());
@@ -51,7 +61,7 @@ for (const [width, height, mobile] of [
     const status = await page.evaluate(() => {
       const film = document.querySelector('video');
       const bounds = (sel) => document.querySelector(sel).getBoundingClientRect();
-      const clip = ['.loadBrand', '#loadTip', '.loadLocation', '#loadPercent'].filter((sel) => {
+      const clip = ['.loadBrand', '#loadTip', '#loadPercent'].filter((sel) => {
         const r = bounds(sel);
         return r.left < 0 || r.top < 0 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1;
       });
@@ -66,7 +76,7 @@ for (const [width, height, mobile] of [
     if (calm || width === 640 || width === 960) assert(!net.files.some(([f]) => f.endsWith('.mp4')));
     else if (status.codec) {
       assert(status.playing);
-      assert(net.files.some(([f]) => f.endsWith(mobile ? 'kurji-mobile.mp4' : 'kurji.mp4')));
+      assert(net.files.some(([f]) => f.endsWith(mobile ? 'city-mobile.mp4' : 'city.mp4')));
     }
 
     await page.evaluate(() => {

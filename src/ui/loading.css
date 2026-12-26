@@ -1,4 +1,4 @@
-/* The still, film and start prompt share a single composition through shader warmup. */
+/* The still is the film's first frame. Once the film runs, the name moves to the corner and the picture gets lighter. */
 #loading,
 #cineGate {
   --gold: #fff;
@@ -31,7 +31,7 @@
 .loadHero img,
 .loadHero video {
   object-fit: cover;
-  object-position: 96% 62%;
+  object-position: 86% 60%;
   filter: saturate(1.23) contrast(1.07);
 }
 .loadHero video {
@@ -103,25 +103,23 @@
     transform: translate(-2%, -50%);
   }
 }
-.loadLocation {
-  position: absolute;
-  top: calc(var(--safe-top) + var(--game-height) * 0.065);
-  right: var(--end);
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font: 600 clamp(13px, calc(var(--game-width) * 0.012), 18px) var(--body);
-  text-shadow: 0 1px 5px #17120c;
+.loadHero:has(video.playing) .loadBrand {
+  animation: brandIn 0.85s ease-out both, brandAside 1.1s cubic-bezier(0.6, 0, 0.2, 1) 2.2s both;
 }
-.loadLocation svg {
-  color: var(--gold);
-  filter: drop-shadow(0 1px 3px #0007);
+.loadHero:has(video.playing):after {
+  animation: heroClear 1.1s ease 2.2s both;
 }
-.loadLocation span {
-  border-left: 1px solid #ffffff85;
-  padding-left: 12px;
-  font-weight: 500;
+@keyframes brandAside {
+  to {
+    top: calc(var(--safe-top) + var(--game-height) * 0.065);
+    width: min(calc(var(--game-width) * 0.2), calc(var(--game-height) * 0.36));
+    transform: none;
+  }
+}
+@keyframes heroClear {
+  to {
+    opacity: 0.48;
+  }
 }
 .load,
 #cineGate {
@@ -275,10 +273,6 @@
     padding: 12px 24px;
     font-size: 12px;
   }
-  .loadLocation {
-    gap: 7px;
-    font-size: 12px;
-  }
   .loadHindi {
     margin-bottom: 2%;
   }
@@ -296,13 +290,13 @@
   }
   .loadHero img,
   .loadHero video {
-    object-position: 92% 50%;
+    object-position: 86% 50%;
   }
 }
 @media (min-aspect-ratio: 2/1), (pointer: coarse) and (max-aspect-ratio: 1/2) and (max-width: 600px) {
   .loadHero img,
   .loadHero video {
-    object-position: 95% 82%;
+    object-position: 86% 70%;
   }
 }
 @media (prefers-reduced-motion: reduce) {

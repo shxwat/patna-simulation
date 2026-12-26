@@ -40,7 +40,7 @@ await page.route('http://game.local/__film/**', async (route) => {
   await route.fulfill({ status: 200, body: 'ok' });
 });
 const kit = path.join(ROOT, 'tools/film/kit.js');
-const load = async () => { for (const f of [kit, ...['shots.js', 'placement-check.js'].map((n) => path.join(ROOT, 'tools/film', n))]) await page.evaluate(fs.readFileSync(f, 'utf8')); };
+const load = async () => { for (const f of [kit, ...['shots.js', 'loading.js', 'placement-check.js'].map((n) => path.join(ROOT, 'tools/film', n))]) await page.evaluate(fs.readFileSync(f, 'utf8')); };
 await load();
 http.createServer((q, s) => {
   const parts = []; q.on('data', (d) => parts.push(d)); q.on('end', async () => {

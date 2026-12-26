@@ -371,8 +371,22 @@ body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:spawnRevea
 </section>
 <div id="loading">
   <div class="loadHero">
-    <img src="./assets/ui/loading/kurji.webp" alt="" fetchpriority="high">
-    <video id="loadFilm" aria-hidden="true" muted playsinline preload="none" disablepictureinpicture></video>
+    <img src="./assets/ui/loading/city.webp" alt="" fetchpriority="high">
+    <video id="loadFilm" aria-hidden="true" muted loop playsinline preload="none" disablepictureinpicture disableremoteplayback></video>
+    <script>
+      // The film runs from the first moment of loading until the menu or the game is there (src/ui/loading.js stops it).
+      // The still is its first frame: it stays for slow lines, weak devices and reduced motion.
+      (() => {
+        const film = document.getElementById('loadFilm'), line = navigator.connection;
+        if (new URLSearchParams(location.search).has('capture') || matchMedia('(prefers-reduced-motion: reduce)').matches ||
+          line?.saveData || /2g|3g/.test(line?.effectiveType ?? '') || navigator.deviceMemory < 4 || navigator.hardwareConcurrency < 4 ||
+          !film.canPlayType('video/mp4')) return;
+        film.muted = true;
+        film.addEventListener('playing', () => film.classList.add('playing'), { once: true });
+        film.src = './assets/ui/loading/' + (matchMedia('(pointer: coarse)').matches ? 'city-mobile.mp4' : 'city.mp4');
+        film.play().catch(() => {});
+      })();
+    </script>
     <div class="loadBrand">
       <div class="loadHindi" lang="hi" aria-hidden="true">पटना</div>
       <h1 aria-label="Patna Simulation">
@@ -388,7 +402,6 @@ body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:spawnRevea
         <span aria-hidden="true">Simulation</span>
       </h1>
     </div>
-    <div class="loadLocation"><svg width="15" height="18" viewBox="0 0 16 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M8 19C6 16 1 11 1 8a7 7 0 1 1 14 0c0 3-5 8-7 11Z"/><circle cx="8" cy="8" r="2.4"/></svg> JP Ganga Path <span>Kurji</span></div>
   </div>
   <div class="load">
     <div class="loadRow">

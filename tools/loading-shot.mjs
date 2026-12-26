@@ -1,8 +1,7 @@
-// Render the title still, the loading loop and the link preview with the real scene. Requires ffmpeg with libx264.
-// --stills leaves the loop alone.
+// Render the menu's still and the link preview with the real scene. Requires ffmpeg.
+// The film of the loading screen is shot in the studio: tools/film/loading.js, put together by tools/film/loading.sh.
 import { launch, openPage } from './headless.mjs';
-import { spawn, execFileSync } from 'node:child_process';
-import { once } from 'node:events';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 const out = 'assets/ui/loading/';
 const { browser, context } = await launch({ width: 1600, height: 900 });
@@ -39,72 +38,7 @@ try {
   execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-i', '-', '-vf', 'crop=1600:840:0:50,scale=1200:630', '-q:v', '3', 'og-image.jpg'], {
     input: Buffer.from(await page.evaluate(() => window.shot(0.35, false, 130)), 'base64'),
   });
-  if (process.argv.includes('--stills')) process.exitCode = errors.length ? 1 : 0;
-  else await loop(page, errors);
+  process.exitCode = errors.length ? 1 : 0;
 } finally {
   await browser.close();
-}
-
-async function loop(page, errors) {
-  const enc = spawn(
-    'ffmpeg',
-    [
-      '-loglevel',
-      'error',
-      '-y',
-      '-f',
-      'image2pipe',
-      '-framerate',
-      '24',
-      '-i',
-      '-',
-      '-vf',
-      'scale=1280:720',
-      '-pix_fmt',
-      'yuv420p',
-      '-c:v',
-      'libx264',
-      '-threads',
-      '4',
-      '-crf',
-      '23',
-      '-movflags',
-      '+faststart',
-      '-an',
-      out + 'kurji.mp4',
-    ],
-    { stdio: ['pipe', 'inherit', 'inherit'] },
-  );
-  const done = once(enc, 'close');
-  try {
-    for (let i = 0; i < 240; i++) {
-      const data = await page.evaluate((i) => {
-        __step(1 / 60, [], false);
-        return window.shot(i / 240, false);
-      }, i);
-      if (!enc.stdin.write(Buffer.from(data, 'base64'))) await once(enc.stdin, 'drain');
-    }
-  } finally {
-    enc.stdin.end();
-  }
-  if ((await done)[0] || errors.length) throw Error(errors.join('\n') || 'Encoding failed');
-  execFileSync('ffmpeg', [
-    '-loglevel',
-    'error',
-    '-y',
-    '-i',
-    out + 'kurji.mp4',
-    '-an',
-    '-vf',
-    'scale=768:432',
-    '-c:v',
-    'libx264',
-    '-crf',
-    '24',
-    '-movflags',
-    '+faststart',
-    '-threads',
-    '4',
-    out + 'kurji-mobile.mp4',
-  ]);
 }

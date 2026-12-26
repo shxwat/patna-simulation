@@ -16,7 +16,7 @@ try {
     assert.equal(await page.locator('#cinematic').isVisible(), false);
     assert.equal(await resume.isVisible(), choice !== 'new');
     assert.equal(await start.locator('strong').textContent(), 'New Game');
-    assert.equal(net.files.some(([f]) => f.endsWith('.mp4') || f.endsWith('/director.js')), false);
+    assert.equal(net.files.some(([f]) => (f.endsWith('.mp4') && !f.includes('ui/loading/')) || f.endsWith('/director.js')), false);
     await page.screenshot({ path: '/tmp/patna-title-' + choice + '.jpg' });
     if (choice === 'new') {
       pose = await page.evaluate(() => {

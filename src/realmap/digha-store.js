@@ -11,7 +11,8 @@ import * as THREE from 'three';
 import { rng } from '../core/geo.js';
 import { LandmarkKit, frame, holdFrontage, placeLandmark, placeParts, printSheet, takeGround } from './kurji-kit.js';
 
-export const STORE = { x: 2799.6, z: -4408.6, ox: .9738, oz: .2274, hw: 9.75 };   // middle of the front, the way it looks
+// `narrow`: the model is 19.5 m wide, the plot between the drive and the lane takes a little less
+export const STORE = { narrow: .92, x: 2800.24, z: -4411.35, ox: .9738, oz: .2274, hw: 9.75 };   // middle of the front, the way it looks
 const HW = STORE.hw, D = 36.4, FLOOR = 1.53, TOP = 13.35, STEPS = 9, RISE = FLOOR / STEPS, RUN = .29, FOOT = 2.2;
 const BANDS = [[4.2, 1.2], [8.1, 1.1], [11.9, 1.45]], RIBBONS = [[5.4, 2.7], [9.2, 2.7]], WIN0 = -9.1, WIN1 = 7.05;
 const DARK = 0x4a4d53, DEEP = 0x34373b, SEAM = 0x2e3135, STEP = 0x3b3d42, GREEN = 0x79bf2e, ALU = 0xb8bcbd, SIDE = 0xa9a79f, BASE = 0x8f9ba4;
@@ -211,16 +212,17 @@ function farView(R) {
 }
 
 export function dighaStore(scene, W, terrain, solid) {
-  const F = frame(STORE.x, STORE.z, STORE.ox, STORE.oz), y = terrain.at(F.x, F.z), P = sheet(), print = P.material;
+  const plain = frame(STORE.x, STORE.z, STORE.ox, STORE.oz), K = STORE.narrow, F = { ...plain, at: (a, d = 0) => plain.at(a * K, d) }, y = terrain.at(F.x, F.z), P = sheet(), print = P.material;
   // the shop is lit inside by day too; the letters stand free
   print.alphaTest = .5; print.emissive.set(0xffffff); print.emissiveMap = P.map; print.emissiveIntensity = .22;
   W.nightSet?.push((n) => { print.emissiveIntensity = .22 + .46 * n; });
-  placeLandmark(scene, { solid, print, glass: solid }, 'Clothes store, Gate No. 93', building(P.regions), farView(P.regions), F, y, { swap: 260, range: 2600 });
+  const slim = (lod) => { lod.scale.x = K; };
+  slim(placeLandmark(scene, { solid, print, glass: solid }, 'Clothes store, Gate No. 93', building(P.regions), farView(P.regions), F, y, { swap: 260, range: 2600 }));
   const clear = new THREE.MeshStandardMaterial({ color: 0xbfd3d8, roughness: .05, metalness: .1, transparent: true, opacity: .16, depthWrite: false, envMapIntensity: 1.4 });
   const pane = (a0, a1, y0, h, d) => new THREE.PlaneGeometry(a1 - a0, h).translate((a0 + a1) / 2, y0 + h / 2, d);
-  placeParts(scene, { name: 'Clothes store, glass', F, y, groups: [[[...RIBBONS.map(([b, h]) => pane(WIN0, WIN1, b, h, .01)), pane(-8.75, -5.4, 2.04, 2.16, -.03), pane(-4.35, -1.88, FLOOR, 2.67, -.88), pane(.12, 3.06, FLOOR, 2.6, -1.21), pane(4.23, 7.05, FLOOR, 2.67, -.03)], clear]], range: 140 });
+  slim(placeParts(scene, { name: 'Clothes store, glass', F, y, groups: [[[...RIBBONS.map(([b, h]) => pane(WIN0, WIN1, b, h, .01)), pane(-8.75, -5.4, 2.04, 2.16, -.03), pane(-4.35, -1.88, FLOOR, 2.67, -.88), pane(.12, 3.06, FLOOR, 2.6, -1.21), pane(4.23, 7.05, FLOOR, 2.67, -.03)], clear]], range: 140 }));
 
-  const box = (a, d, hw, hl, h) => { const [x, z] = F.at(a, d); W.addOBB(x, z, hw, hl, F.yaw, y - .3, h + .3); };
+  const box = (a, d, hw, hl, h) => { const [x, z] = F.at(a, d); W.addOBB(x, z, hw * K, hl, F.yaw, y - .3, h + .3); };
   box(0, -(D + 1.15) / 2, HW, (D - 1.15) / 2, TOP);
   box(-7.55, -.55, 2.2, .62, 4.2); box(6.63, -.55, 3.2, .62, 4.2); box(8.5, -.1, 1.3, .75, TOP); box(-4.85, -.5, .55, .66, 4.2);
   for (const a of [-5.26, 3.3]) box(a, 1, .05, 1.2, 2.6);
@@ -228,10 +230,10 @@ export function dighaStore(scene, W, terrain, solid) {
   const s = Math.sin(F.yaw), c = Math.cos(F.yaw), before = W.chaurahaGround;
   W.chaurahaGround = (x, z) => {
     const dx = x - F.x, dz = z - F.z;
-    if (dx * dx + dz * dz < 60) { const a = dx * c - dz * s, d = dx * s + dz * c; if (a > -5.3 && a < 3.35 && d < FOOT && d > -1.5) return y + RISE * Math.min(STEPS, Math.floor((FOOT - d) / RUN) + 1); }
+    if (dx * dx + dz * dz < 60) { const a = (dx * c - dz * s) / K, d = dx * s + dz * c; if (a > -5.3 && a < 3.35 && d < FOOT && d > -1.5) return y + RISE * Math.min(STEPS, Math.floor((FOOT - d) / RUN) + 1); }
     return before?.(x, z) ?? null;
   };
-  takeGround(W, F, 0, -D / 2 + .6, HW, D / 2 + .7, .1);
+  takeGround(W, plain, 0, -D / 2 + .6, HW * K, D / 2 + .7, .1);
   for (let a = -5; a <= 3.4; a += 1.2) for (const d of [2.6, 4]) holdFrontage(W, ...F.at(a, d));   // the way to the steps stays free
   return { at: F.at(1.1, FOOT + 1).map((v) => Math.round(v * 100) / 100), y };
 }

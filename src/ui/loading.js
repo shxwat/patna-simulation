@@ -15,23 +15,11 @@ export function createLoadingBar() {
       .catch(() => {});
   const panel = document.getElementById('loading');
   const film = document.getElementById('loadFilm');
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  const connection = navigator.connection;
-  const constrained = navigator.deviceMemory < 4 || navigator.hardwareConcurrency < 4;
-  const query = new URLSearchParams(location.search);
-  // The first frame is a separate still. Playback is optional and never blocks boot.
-  if (
-    film &&
-    !query.has('capture') &&
-    query.has('debug') && ['1', 'full'].includes(query.get('intro')) &&
-    !query.has('autostart') &&
-    !reduced.matches &&
-    !connection?.saveData &&
-    !/2g|3g/.test(connection?.effectiveType ?? '') &&
-    !constrained &&
-    film.canPlayType('video/mp4')
-  ) {
+  // index.html starts the film before this module is there. It ends with the loading screen: at once when the menu or
+  // an error takes over, and with the last frame left standing while the screen fades out over the game.
+  if (film?.hasAttribute('src')) {
     const cine = document.getElementById('cinematic');
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
     const stop = () => {
       if (!film.hasAttribute('src')) return;
       observer.disconnect();
@@ -42,32 +30,18 @@ export function createLoadingBar() {
       film.remove();
     };
     const observer = new MutationObserver(() => {
-      if (
-        panel.dataset.failed ||
-        panel.dataset.leaving ||
-        (panel.dataset.choosing && (cine.hidden || cine.dataset.mode !== 'gate'))
-      )
-        stop();
+      if (panel.dataset.failed || (panel.dataset.choosing && (cine.hidden || cine.dataset.mode !== 'gate'))) stop();
+      else if (panel.dataset.leaving) {
+        observer.disconnect();
+        film.pause();
+        setTimeout(stop, 1500);
+      }
     });
     observer.observe(panel, { attributes: true });
     observer.observe(cine, { attributes: true });
     reduced.addEventListener('change', stop, { once: true });
     film.addEventListener('error', stop, { once: true });
-    film.addEventListener('playing', () => film.classList.add('playing'), { once: true });
-    film.addEventListener(
-      'ended',
-      () => {
-        film.classList.remove('playing');
-        film.addEventListener('transitionend', stop, { once: true });
-      },
-      { once: true },
-    );
-    film.muted = true;
-    film.src = new URL(
-      touch ? '../../assets/ui/loading/kurji-mobile.mp4' : '../../assets/ui/loading/kurji.mp4',
-      import.meta.url,
-    ).href;
-    film.play().catch(stop);
+    if (film.error) stop();
   }
   const ui = { fill: document.getElementById('loadFill'), stage: document.getElementById('loadStage'), value: 0 };
   // note(text): a line about the connection in place of the stage, until note(null)
