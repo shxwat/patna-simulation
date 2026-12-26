@@ -1,4 +1,4 @@
-/* The still is the film's first frame. Once the film runs, the name moves to the corner and the picture gets lighter. */
+/* Behind the title: a still, the film's first frame, and then the film. After Play: the slides. */
 #loading,
 #cineGate {
   --gold: #fff;
@@ -43,19 +43,19 @@
 .loadHero:after {
   content: '';
   background:
-    linear-gradient(0deg, #05090ff7, rgba(6, 11, 19, 0.81) 12%, transparent 37%),
-    linear-gradient(90deg, #061321ea 0%, #0b152690 32%, transparent 64%),
-    linear-gradient(180deg, #070f1c88, transparent 23%),
-    linear-gradient(20deg, #14243855, transparent 58%, #7fd6ff14);
+    linear-gradient(90deg, #050c12e0 0%, #050c1299 34%, transparent 66%),
+    linear-gradient(0deg, #050c12d9, transparent 34%);
+  transition: opacity 0.7s;
 }
+/* The name stands over the words of the title (title.css). With the slides it goes up into the corner. */
 .loadBrand {
   position: absolute;
   z-index: 1;
-  top: 44%;
+  bottom: 53%;
   left: var(--edge);
-  width: min(calc(var(--game-width) * 0.366), calc(var(--game-height) * 0.74));
-  transform: translateY(-50%);
-  color: #fff6e5;
+  width: min(calc(var(--game-width) * 0.36), calc(var(--game-height) * 0.7));
+  transform-origin: 0 0;
+  color: #fff;
   animation: brandIn 0.85s ease-out both;
 }
 .loadBrand h1 {
@@ -98,105 +98,125 @@
 }
 @keyframes brandIn {
   from {
-    opacity: 0.2;
-    transform: translate(-2%, -50%);
+    opacity: 0;
+    translate: -2% 0;
   }
 }
-.loadHero:has(video.playing) .loadBrand {
-  animation: brandIn 0.85s ease-out both, brandAside 1.1s cubic-bezier(0.6, 0, 0.2, 1) 2.2s both;
+
+/* The slides: five pictures of seven seconds, each in two layers that drift apart. All of it runs on the
+   compositor, because the page itself is busy building the city. */
+.slides {
+  display: none;
 }
-.loadHero:has(video.playing):after {
-  animation: heroClear 1.1s ease 2.2s both;
+#loading[data-entering] .slides {
+  display: block;
 }
-@keyframes brandAside {
-  to {
-    top: calc(var(--safe-top) + var(--game-height) * 0.065);
-    width: min(calc(var(--game-width) * 0.2), calc(var(--game-height) * 0.36));
-    transform: none;
-  }
-}
-@keyframes heroClear {
-  to {
-    opacity: 0.3;
-  }
-}
-.load,
-#cineGate {
+.slides,
+.slides div,
+.slides img {
   position: absolute;
-  left: var(--edge);
-  right: var(--end);
-  bottom: var(--base);
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.slides div {
+  overflow: hidden;
+  animation: slide 35s linear calc(var(--i) * 7s) infinite both;
+}
+.slides img {
+  transform-origin: 60% 82%;
+  animation: driftBehind 35s linear calc(var(--i) * 7s) infinite both;
+}
+.slides img + img {
+  animation-name: driftFront;
+}
+.slides div:nth-child(even) img {
+  --way: -1;
+}
+@keyframes slide {
+  0%, 22.6%, 100% { opacity: 0 }
+  2.6%, 20% { opacity: 1 }
+}
+@keyframes driftBehind {
+  0% { transform: translate3d(calc(var(--way, 1) * 1.5%), 0, 0) scale(1.06) }
+  22.6%, 100% { transform: translate3d(calc(var(--way, 1) * -1.5%), 0, 0) scale(1.08) }
+}
+@keyframes driftFront {
+  0% { transform: translate3d(calc(var(--way, 1) * 2.1%), 0, 0) scale(1.06) }
+  22.6%, 100% { transform: translate3d(calc(var(--way, 1) * -2.7%), 0, 0) scale(1.13) }
+}
+#loading[data-entering] .loadHero:after {
+  background: linear-gradient(0deg, #050c12e6, #050c1266 16%, transparent 36%), linear-gradient(160deg, #050c1299, transparent 30%);
+}
+#loading[data-entering] .loadBrand {
+  bottom: auto;
+  top: calc(var(--safe-top) + var(--game-height) * 0.06);
+  width: min(calc(var(--game-width) * 0.17), calc(var(--game-height) * 0.3));
+}
+
+/* the foot of the screen: a tip, how far it is, and one line along the edge */
+.load {
+  position: absolute;
+  inset: auto 0 0;
   z-index: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0 40px;
+  padding: 0 var(--end) calc(var(--safe-bottom) + var(--game-height) * 0.045) var(--edge);
+  text-shadow: 0 1px 8px #000a;
 }
-.loadRow,
-#cineGate,
-.loadSignal {
+.loadNow {
+  grid-column: 2;
   display: flex;
-  align-items: center;
-}
-.loadRow {
+  align-items: baseline;
   gap: 14px;
-}
-.loadSignal {
-  gap: 3px;
-  transform: skew(-18deg);
-}
-.loadSignal i {
-  height: 13px;
-  width: 5px;
-  background: var(--gold);
-  animation: signal 1.25s ease infinite;
-}
-.loadSignal i:nth-child(2) {
-  animation-delay: 0.16s;
-}
-.loadSignal i:nth-child(3) {
-  animation-delay: 0.32s;
-}
-@keyframes signal {
-  0%,
-  100% {
-    opacity: 0.3;
-  }
-  45% {
-    opacity: 1;
-  }
+  margin: 0;
 }
 #loadStage {
-  font: 600 clamp(13px, calc(var(--game-width) * 0.012), 18px) / 1.3 var(--body);
+  font: 600 clamp(13px, calc(var(--game-height) * 0.018), 18px) / 1.3 var(--body);
 }
 #loadPercent {
-  margin-left: auto;
-  font: 500 clamp(34px, calc(var(--game-height) * 0.066), 78px) / .8 var(--disp);
+  min-width: 1.7em;
+  text-align: right;
+  font: 600 clamp(28px, calc(var(--game-height) * 0.058), 64px) / 0.8 var(--disp);
   font-variant-numeric: tabular-nums;
 }
+#loadTip {
+  grid-column: 1;
+  max-width: 34em;
+  font: 600 clamp(15px, calc(var(--game-height) * 0.026), 25px) / 1.35 var(--body);
+  text-wrap: balance;
+}
+#loading:not([data-entering]) #loadTip,
+#loading:has(.slow) #loadTip,
+#loading[data-choosing] .load {
+  display: none;
+}
+/* the legal line has the room beside the figure while the title stands */
+@media (max-width: 1000px), (pointer: coarse) {
+  #loading[data-landing] #loadStage {
+    display: none;
+  }
+}
 #loading .bar {
-  height: 6px;
-  border-radius: 3px;
-  overflow: hidden;
-  background: #ffffff2e;
-  margin: clamp(9px, calc(var(--game-height) * 0.017), 20px) 0;
+  position: absolute;
+  inset: auto 0 0;
+  height: clamp(4px, calc(var(--game-height) * 0.007), 7px);
+  background: #ffffff33;
 }
 #loadFill {
   display: block;
   height: 100%;
   transform-origin: left;
   transform: scaleX(0);
-  background: linear-gradient(90deg, #7fd6ff, #fff);
-  box-shadow: 0 0 14px #7fd6ff80;
+  background: #fff;
   transition: transform 0.32s ease-out;
 }
-#loadTip {
-  font: 500 clamp(12px, calc(var(--game-width) * 0.0106), 17px) / 1.5 var(--body);
-  color: #e2e3e6;
-  text-shadow: 0 1px 4px #000;
-}
-#loadTip:before {
-  content: 'Tip';
-  font-weight: 700;
-  margin-right: 10px;
-}
 #loading .slow {
+  grid-area: 1 / 1;
+  max-width: 40em;
+  margin: 0;
   color: #fff;
 }
 #loading[data-failed] {
@@ -206,26 +226,26 @@
   padding: 6%;
   z-index: 40;
 }
-#loading[data-entering]:not([data-failed]) {
-  background: linear-gradient(0deg, #05090ff5, transparent 46%);
-}
-#loading[data-entering] .loadHero,
-#loading[data-entering] #loadTip {
-  display: none;
-}
 #cinematic[data-mode='gate']:not([hidden]) {
   z-index: 31;
 }
 #cinematic[data-mode='gate'] #cineBlack {
   display: none;
 }
-#cinematic[data-mode='gate']:not([hidden]) ~ #loading[data-choosing]:not([data-failed]) {
-  display: block;
+#cinematic:not([data-mode='gate'], [hidden]) ~ #loading:not([data-entering], [data-failed]) {
+  display: none;
 }
 #cinematic[data-mode='gate']:not([hidden]) ~ #loading .load {
   display: none;
 }
 #cineGate {
+  position: absolute;
+  left: var(--edge);
+  right: var(--end);
+  bottom: var(--base);
+  z-index: 2;
+  display: flex;
+  align-items: center;
   gap: 20px;
   animation: spawnReveal 0.35s ease-out;
 }
@@ -275,16 +295,9 @@
   .loadHindi {
     margin-bottom: 2%;
   }
-  #loading .slow {
-    margin-top: 5px;
-  }
-  #loading:has(.slow) #loadTip {
-    display: none;
-  }
 }
 @media (max-aspect-ratio: 7/5) and (pointer: fine), (min-width: 601px) and (max-aspect-ratio: 7/5) {
   .loadBrand {
-    top: 26%;
     width: 45%;
   }
   .loadHero img,
@@ -300,7 +313,6 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .loadBrand,
-  .loadSignal i,
   #cineGate {
     animation: none;
   }
@@ -310,5 +322,8 @@
   }
   .loadHero video {
     display: none;
+  }
+  .slides img {
+    animation: none;
   }
 }

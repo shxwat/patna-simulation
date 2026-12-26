@@ -1,22 +1,26 @@
-// The loading screen: a progress bar that only ever moves forward, and the failure panel.
+// The loading screen: the film behind the title, the tips under the slides (index.html), a progress bar that only ever
+// moves forward, and the failure panel.
 
 // Returns progress(fraction, label): the bar fills to `fraction` (0..1) and shows `label` as the stage.
 export function createLoadingBar() {
   const tip = document.getElementById('loadTip');
   const touch = matchMedia('(pointer: coarse)').matches;
-  if (touch && tip) tip.textContent = 'Drag on the right to look around. Tap the camera button to change your view.';
-  if (!touch && tip)
+  if (tip)
     fetch(new URL('../../assets/ui/loading/slides.json', import.meta.url))
       .then((response) => (response.ok ? response.json() : null))
       .then((data) => {
-        if (!data?.tips?.length || !tip.isConnected) return;
-        tip.textContent = data.tips[Math.floor(Math.random() * data.tips.length)];
+        const tips = data?.[touch ? 'touchTips' : 'tips'];
+        if (!tips?.length) return;
+        let at = Math.floor(Math.random() * tips.length);
+        const next = () => { if (!tip.isConnected) clearInterval(turn); else tip.textContent = tips[at++ % tips.length]; };
+        const turn = setInterval(next, 7000);   // as long as a slide stands
+        next();
       })
       .catch(() => {});
   const panel = document.getElementById('loading');
   const film = document.getElementById('loadFilm');
-  // index.html starts the film before this module is there. It ends with the loading screen: at once when the menu or
-  // an error takes over, and with the last frame left standing while the screen fades out over the game.
+  // index.html starts the film before this module is there. It runs behind the title and ends when Play brings the
+  // slides, when the opening cinematic begins, or with an error.
   if (film?.hasAttribute('src')) {
     const cine = document.getElementById('cinematic');
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -29,19 +33,16 @@ export function createLoadingBar() {
       film.load();
       film.remove();
     };
-    const observer = new MutationObserver(() => {
-      if (panel.dataset.failed || (panel.dataset.choosing && (cine.hidden || cine.dataset.mode !== 'gate'))) stop();
-      else if (panel.dataset.leaving) {
-        observer.disconnect();
-        film.pause();
-        setTimeout(stop, 1500);
-      }
-    });
+    const look = () => {
+      if (panel.dataset.failed || (!cine.hidden && cine.dataset.mode !== 'gate')) stop();
+      else if (panel.dataset.entering || panel.dataset.leaving) { observer.disconnect(); setTimeout(stop, 1200); }   // under the first slide
+    };
+    const observer = new MutationObserver(look);
     observer.observe(panel, { attributes: true });
     observer.observe(cine, { attributes: true });
     reduced.addEventListener('change', stop, { once: true });
     film.addEventListener('error', () => { if (film.error) stop(); });   // no error is left when the page has moved on to its other file
-    if (film.error) stop();
+    if (film.error) stop(); else look();
   }
   const ui = { fill: document.getElementById('loadFill'), stage: document.getElementById('loadStage'), value: 0 };
   // note(text): a line about the connection in place of the stage, until note(null)

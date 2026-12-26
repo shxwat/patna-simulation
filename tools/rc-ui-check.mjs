@@ -37,7 +37,7 @@ const areas = {
     const { browser, context: ctx } = await launch({ width: 1000, height: 600 });
     try {
       const { page, errors } = await openPage(ctx, '?' + VISIT, options);
-      await until(page, () => document.getElementById('modes')?.hidden === false, null, 180000);
+      await until(page, () => document.getElementById('loading')?.dataset.choosing, null, 180000);
       await check('a lost graphics context clears from the title once restored', async () => {
         await context(page, 'loseContext');
         await until(page, () => /Graphics paused/.test(document.body.innerText));
@@ -50,6 +50,7 @@ const areas = {
       });
       await page.click('#titleSettings', { timeout: 5000 });
       await check('Tab stays inside the title settings', async () => assert.deepEqual(await tabStops(page, '#pause', 24), []));
+      await page.locator('#pause nav [data-tab="sound"]').click();
       await page.locator('[data-key="sound"]').uncheck();
       await page.keyboard.press('Escape');
       await page.click('#playCity');
@@ -113,6 +114,42 @@ const areas = {
       await page.evaluate(() => window.__env.panel.toggle(false));
       if (!await paused(page)) await page.keyboard.press('Escape');
       await check('Tab stays inside the pause menu', async () => assert.deepEqual(await tabStops(page, '#pause', 24), []));
+      await check('the arrow keys and Enter work every page of the pause menu', async () => {
+        const menu = () => page.evaluate(() => [document.getElementById('pause').dataset.page, document.activeElement.textContent || document.activeElement.dataset.key].join(' '));
+        const type = async (...codes) => { for (const code of codes) await page.keyboard.press(code); };
+        await type('Escape', 'Escape');
+        assert.equal(await menu(), 'home Resume');
+        await type('ArrowDown', 'ArrowDown', 'ArrowDown', 'Enter');
+        assert.equal(await menu(), 'settings Graphics');
+        const before = await page.evaluate(() => JSON.parse(localStorage.getItem('gangapath.settings.v1') || '{}').shake ?? 1);
+        await type('ArrowDown', 'ArrowRight', 'ArrowDown', 'ArrowLeft');
+        assert.equal(await menu(), 'settings shake');
+        assert.ok(Math.abs(await page.evaluate(() => JSON.parse(localStorage.getItem('gangapath.settings.v1')).shake) - before + .05) < 1e-6);
+        await type('ArrowRight', 'Escape');
+        assert.equal(await menu(), 'settings Camera');
+        await type('Escape', 'ArrowDown', 'Enter');
+        assert.equal(await menu(), 'controls Driving');
+        await type('Escape', 'ArrowUp', 'ArrowUp', 'ArrowUp', 'ArrowUp', 'ArrowUp', 'Enter');
+        assert.equal(await menu(), 'leave Stay in the city');
+        await type('Enter');
+        assert.equal(await menu(), 'home Main menu');
+      });
+      await check('a gamepad moves, chooses and goes back', async () => {
+        await page.evaluate(() => { window.pads[0] = { index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) }; });
+        const tap = async (i) => {
+          for (const pressed of [true, false]) {
+            await page.evaluate(([i, pressed]) => { window.pads[0].buttons[i].pressed = pressed; return new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done)))); }, [i, pressed]);
+          }
+        };
+        await page.locator('#pause nav [data-act="controls"]').focus();
+        await tap(12); await tap(0);
+        assert.equal(await page.evaluate(() => document.getElementById('pause').dataset.page), 'settings');
+        await tap(1); await tap(1);
+        assert.equal(await paused(page), false);
+        await tap(9);
+        assert.equal(await paused(page), true);
+        await page.evaluate(() => { window.pads[0] = null; });
+      });
       await page.locator('[data-act="progress"]').click();
       await check('Tab stays inside the garage', async () => assert.deepEqual(await tabStops(page, '#career', 6), []));
       await page.keyboard.press('Escape');

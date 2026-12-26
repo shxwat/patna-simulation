@@ -13,7 +13,9 @@ try {
     () => window.__game && !document.getElementById('loading'), null, {timeout:120000});
   await ready();
   const laptop = page.locator('#pause input[data-key="laptop"]');
+  const settings = page.locator('#pause nav [data-act="settings"]');
   await page.keyboard.press('Escape');
+  await settings.click();
   await laptop.waitFor({state:'visible'});
   assert.ok(!await laptop.isChecked());
   await page.locator('#pause [data-value="high"]').click();
@@ -30,6 +32,7 @@ try {
   assert.deepEqual(state,{laptop:true,shadows:1024,post:true,preset:'balanced'});
   if (process.env.LAPTOP_SCREEN) await page.screenshot({path:process.env.LAPTOP_SCREEN});
   await page.keyboard.press('Escape');
+  await settings.click();
   assert.ok(await laptop.isChecked());
   await laptop.uncheck();
   assert.ok(await reload.isVisible());

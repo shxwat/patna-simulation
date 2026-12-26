@@ -1,0 +1,36 @@
+/* The title: the name of the game and its words over the film (loading.css). The words and the white bar that runs in
+   from the edge of the screen are those of the pause menu (menu.css). */
+#start:has(#modes:not([hidden])) {
+  --edge: calc(var(--safe-left) + var(--game-width) * 0.063);
+  --word: clamp(44px, calc(var(--game-height) * 0.074), 76px);
+  z-index: 32; padding: 0; overflow: hidden; background: none; color: #fff; pointer-events: none;
+}
+#start:has(#modes:not([hidden])) :is(#modes button, #legal a) { pointer-events: auto }
+/* a slow line has something to say and a button (index.html): it gets the place of the legal line */
+#loading:has(.slow) ~ #start #legal { display: none }
+#start:has(#modes:not([hidden])) h1 { display: none }
+/* over the opening cinematic's last picture there is no loading screen, so the title brings its own name */
+#cinematic:not([hidden]) ~ #start:has(#modes:not([hidden])) { background: linear-gradient(90deg, #050c12e0, transparent 66%) }
+#cinematic:not([hidden]) ~ #start:has(#modes:not([hidden])) h1 { display: block; position: absolute; left: var(--edge); bottom: 53%; margin: 0; font: 700 clamp(84px, min(19vw, 24vh), 220px)/.72 var(--disp); letter-spacing: -.015em }
+#start:has(#modes:not([hidden])) .menu { position: absolute; left: 0; top: 51%; margin: 0; padding: 0; width: auto }
+#modes:not([hidden]) { display: flex; flex-direction: column; align-items: flex-start }
+#modes button[hidden] { display: none }
+#modes button {
+  position: relative; display: flex; align-items: baseline; gap: 18px; height: var(--word); min-width: calc(var(--edge) + var(--word) * 4.4); padding: .1em calc(var(--word) * .8) 0 var(--edge); isolation: isolate;
+  border: 0; outline: 0; background: none; color: #fff; font: 500 calc(var(--word) * .76)/1.24 var(--disp); text-align: left; white-space: nowrap; text-shadow: 0 1px 12px #0008; cursor: pointer; touch-action: manipulation;
+}
+#modes button::before { content: ""; position: absolute; inset: 0; z-index: -1; background: #fff; clip-path: polygon(0 0, 100% 0, calc(100% - var(--word) * .36) 100%, 0 100%); transform: scaleX(0); transform-origin: left }
+#modes strong { font-weight: inherit }
+#modes small { font: 600 clamp(13px, calc(var(--word) * .25), 17px)/1 var(--body) }
+#modes small:empty { display: none }
+#modes button:focus, #modes:not(:focus-within) button:first-child:not([hidden]) { color: #0a141b; font-weight: 600; text-shadow: none }
+#modes button:focus::before, #modes:not(:focus-within) button:first-child::before { transform: none }
+@media (prefers-reduced-motion: no-preference) { #modes button:focus::before { transition: transform .14s cubic-bezier(.2, .8, .3, 1) } }
+
+#legal {
+  position: absolute; left: calc(var(--safe-left) + var(--game-width) * 0.063); bottom: calc(var(--safe-bottom) + var(--game-height) * 0.045); max-width: min(620px, 62%); margin: 0;
+  font: 500 clamp(11px, calc(var(--game-height) * 0.016), 14px)/1.45 var(--body); color: rgba(255, 255, 255, .8); text-shadow: 0 1px 6px #000c;
+}
+#legal a { color: #fff; text-underline-offset: 3px }
+/* an error takes the whole screen */
+#loading[data-failed] ~ #start { display: none }

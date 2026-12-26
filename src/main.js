@@ -208,7 +208,7 @@ async function loadMapSource(entry) {
   const [location, survey] = await Promise.all([loadLocation(entry), entry.preloadData && retryLoad(entry.preloadData)]);
   return { location, data: await location.loadData(survey) };
 }
-await Promise.all([window.__filmAhead, window.__nearAsked]);   // a few seconds of loading film, and which server is nearer (index.html)
+await Promise.all([window.__filmAhead, window.__nearAsked]);   // a few seconds of the title's film, and which server is nearer (index.html)
 const mapSource = REAL ? loadMapSource(LOC) : null;
 const [{ sky, uniforms: skyU }, lighting, realmap] = await Promise.all([
   makeSky(), retryLoad(loadSkyLighting), mapSource, loadAll(renderer, quality, requestedCar, REAL),
@@ -654,11 +654,15 @@ function applySettings(s) {
   // the title screen's first click already unlocks audio, so turning it off there has to reach the mixer too
   if (s.sound !== sound.on && (started || sound.on)) sound.toggle(); else sound.wake();
 }
-const menu = createMenu({ settings, save: saveSettings, apply: applySettings, quality: qualityName, automaticQuality, laptop,
+let redraw = false;   // the paused picture is drawn once more after a change of its settings
+const menu = createMenu({ settings, save: saveSettings, apply: (s) => { applySettings(s); redraw = true; }, quality: qualityName, automaticQuality, laptop,
   actions: {
     canProgress: () => !!career && !story?.active && !interactions.active && !wasted && !police?.detained,
     canReset: () => mode === 'car' && !garages?.busy && !interactions.active && !police?.detained && !wasted,
+    map: () => fullmap.toggle(),
     progress: () => career.toggle(),
+    status: () => ({ place: zoneName, vehicle: mode === 'car' ? vehicleName(car.variant) || carName(car.type) : 'On foot',
+      time: hud.lastClock }),
     reset: () => resetCar(), restart: () => location.reload(),
     // the saved choice applies after the reload; without storage (private mode, blocked cookies) the URL carries it
     reload: (chosePreset) => {
@@ -682,7 +686,9 @@ const menu = createMenu({ settings, save: saveSettings, apply: applySettings, qu
       if (!open) document.getElementById('titleSettings')?.focus();
     } else if (!open && !touch.state.active) {
       // A pause action can open the garage in the same click. Leave its cursor free.
-      queueMicrotask(() => { if (!career?.open && !menu.open) lockPointer(); });
+      queueMicrotask(() => { if (!career?.open && !menu.open && !fullmap.open) lockPointer(); });
+      // A on the pad closed the menu: it is not a jump as well
+      inputCache.jumpHeld = true;
     }
   } });
 const touch = createTouch({
@@ -716,7 +722,7 @@ addEventListener('keydown', (e) => {
     if (!e.repeat && e.code==='Escape') { e.preventDefault(); career.toggle(); }
     return;
   }
-  if (menu.open) { if (e.code === 'Escape') { e.preventDefault(); menu.toggle(false); } return; }
+  if (menu.open) { if (e.code === 'Escape') { e.preventDefault(); menu.back(); } return; }
   if (e.code === 'Escape' && envPanel.open && !fullmap.open) { envPanel.toggle(false); return; }
   if (e.code === 'Escape' && started && !fullmap.open && !interactions.active && !Q.has('capture')) { menu.toggle(true); return; }
   if (!started && (e.code === 'Tab' || e.target.closest?.('#start select, #start button'))) return;
@@ -1963,6 +1969,8 @@ function playFrame(now) {
   const start = !!gamepad()?.buttons[9]?.pressed;
   if (start && !padStart && !career?.open && started && !fullmap.open) menu.toggle();
   padStart = start;
+  menu.pad(gamepad(), now);
+  if (redraw) { redraw = false; if (menu.open && started && !contextLost) drawFrame(0); }
   // paused: the last frame stays on screen and nothing is simulated or drawn
   if (!started || raw === 0 || career?.open || menu.open || contextLost) { requestAnimationFrame(frame); return; }
   // Present on every available refresh. Simulation stays fixed at 60 Hz
@@ -2434,9 +2442,9 @@ async function runOpening() {
   const compatible = typeof entry?.canContinue === 'boolean' && typeof career.enterStory === 'function';
   storyButton.hidden = !compatible || !storyMode;
   resumeButton.hidden = compatible && !entry.canContinue;
-  resumeButton.querySelector('small').textContent = compatible ? entry.detail : '';
-  if (compatible) resumeButton.querySelector('strong').textContent = entry.title;
-  if (!compatible) resumeButton.querySelector('strong').textContent = 'Enter Patna';
+  resumeButton.querySelector('small').textContent = compatible && storyMode ? entry.detail : '';
+  resumeButton.querySelector('strong').textContent = compatible ? entry.title : 'Play';
+  document.getElementById('titleSettings').hidden = false;
   modes.hidden = false;
   await new Promise(resolve => {
     function choose(event) {
@@ -2455,14 +2463,15 @@ async function runOpening() {
       resolve();
     }
     modes.addEventListener('click', choose);
-    (resumeButton.hidden ? storyButton : resumeButton).focus({ preventScroll: true });
+    if (window.__playAsked) resumeButton.click();   // Play was pressed while the game was loading (index.html)
+    else if (!modes.contains(document.activeElement) && !document.querySelector('dialog[open]')) (resumeButton.hidden ? storyButton : resumeButton).focus({ preventScroll: true });
   }).then(async () => {
     cinema?.end();
     cinematicActive = false;
     startEl.classList.add('hidden');
     delete loading.dataset.choosing;
     bootMark('chosen');
-    loading.dataset.entering = 'true';
+    window.__showSlides?.();
     // Build Junction behind the title loader, before the train starts moving.
     // Leave free roam and later checkpoints on their usual streaming path.
     if (storySelected && !career.state.run?.scene && world.prepareStationSpawn && world.streetTiles) {

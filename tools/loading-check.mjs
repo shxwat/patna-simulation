@@ -55,6 +55,8 @@ for (const [width, height, mobile] of [
       await page.locator('.slow').waitFor({ state: 'detached', timeout: 3000 });
     }
     await shot('load');
+    assert(await page.locator('#playCity').isVisible(), 'Play is there before the game');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'playCity');
     assert.equal(await page.locator('#loadPercent').innerText(), '47%');
     assert.equal(await page.locator('.bar').getAttribute('aria-valuenow'), '47');
     assert.equal(await page.locator('#loadStage').textContent(), 'Building the road');
@@ -79,8 +81,24 @@ for (const [width, height, mobile] of [
       assert(net.files.some(([f]) => (mobile ? /city-mobile\.mp4$/ : /city(-hevc)?\.mp4$/).test(f)));
     }
 
+    // Play before the game is ready: the slides, a tip, and no more film
+    if (mobile) await page.locator('#playCity').tap(); else await page.keyboard.press('Enter');
+    await page.waitForFunction(() => !document.querySelector('#loadFilm') || !document.querySelector('#loadFilm').hasAttribute('src'), null, { timeout: 3000 });
+    await page.waitForFunction(() => +getComputedStyle(document.querySelector('.slides div')).opacity > .9, null, { timeout: 3000 });
+    const slides = await page.evaluate(async () => {
+      const pictures = [...document.querySelectorAll('.slides img')];
+      await Promise.all(pictures.map((img) => img.decode()));
+      const tip = document.querySelector('#loadTip').getBoundingClientRect(), now = document.querySelector('.loadNow').getBoundingClientRect();
+      return { asked: window.__playAsked, start: document.querySelector('#start').checkVisibility(), pictures: pictures.length, flat: pictures.every((img) => img.naturalWidth === 1280),
+        seen: [...document.querySelectorAll('.slides div')].filter((div) => +getComputedStyle(div).opacity > .5).length, tip: tip.width > 0 && tip.bottom <= innerHeight && (innerHeight > innerWidth || tip.right <= now.left) };
+    });
+    assert.deepEqual(slides, { asked: true, start: false, pictures: mobile ? 5 : 10, flat: mobile, seen: 1, tip: true });
+    await shot('slides');
+    // the opening cinematic's gate (?intro=1) stands over the still
     await page.evaluate(() => {
-      document.querySelector('#loading').dataset.choosing = 'true';
+      const loading = document.querySelector('#loading');
+      delete loading.dataset.entering;
+      loading.dataset.choosing = 'true';
       document.querySelector('#cinematic').hidden = false;
     });
     await page.waitForTimeout(450);

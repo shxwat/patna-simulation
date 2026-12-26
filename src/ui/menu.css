@@ -1,0 +1,132 @@
+/* The pause menu. The frozen game stays sharp behind it and darkens only under the words. One thing is loud: the
+   white bar that runs in from the edge of the screen to the word in hand. Sizes follow the menu's own box (cqw,
+   cqh), so a portrait phone, whose page is turned on its side, gets the landscape layout. */
+#pause {
+  position: fixed; inset: 0; z-index: 40; outline: 0; container-type: size; color: #fff; font: 600 17px/1.3 var(--body);
+  --night: 5, 12, 18; --dark: #0a141b;
+  background: linear-gradient(90deg, rgba(var(--night), .92), rgba(var(--night), .7) 26%, rgba(var(--night), .12) 62%, transparent), linear-gradient(0deg, rgba(var(--night), .62), transparent 30%);
+}
+#pause:is([data-page="settings"], [data-page="controls"]) { background: linear-gradient(90deg, rgba(var(--night), .92), rgba(var(--night), .74) 30%, rgba(var(--night), .5) 70%, rgba(var(--night), .22)) }
+/* the picture alone: no instruments behind the words, and no title under the settings */
+body:has(#pause:not(.hidden)) :is(#hud, #help, .envPanel, #storyBadge, #start > *, .loadBrand, .load) { visibility: hidden }
+
+#pause .sheet {
+  --edge: calc(max(4.6cqw, 18px) + var(--safe-left)); --end: calc(max(3.4cqw, 18px) + var(--safe-right)); --word: clamp(44px, 6.7cqh, 68px);
+  position: absolute; inset: 0; display: grid; grid-template: auto minmax(0, 1fr) auto / clamp(210px, 25cqw, 400px) minmax(0, 1fr);
+  column-gap: clamp(18px, 4cqw, 70px); padding: calc(5.4cqh + var(--safe-top)) var(--end) calc(3.4cqh + var(--safe-bottom)) var(--edge);
+}
+#pause header { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; padding-bottom: 4cqh }
+#pause h2 { margin: 0; font: 600 clamp(38px, 13cqh, 128px)/.8 var(--disp); letter-spacing: -.01em; translate: 0 .07em }
+#pause .when { margin: 0 0 0 auto; align-self: start; font: 600 clamp(20px, 3.6cqh, 34px)/1 var(--disp); white-space: pre; font-variant-numeric: tabular-nums; text-shadow: var(--shade) }
+#pause button { appearance: none; border: 0; border-radius: 0; padding: 0; margin: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; touch-action: manipulation }
+#pause [hidden] { display: none !important }
+#pause .back { display: none; flex: none; width: 48px; height: 48px; margin-left: -14px }
+#pause .back::before { content: ""; display: block; width: 13px; height: 13px; margin: auto; border: solid; border-width: 0 0 3px 3px; transform: translateX(3px) rotate(45deg) }
+
+/* the words */
+#pause nav { display: none; grid-area: 2 / 1; flex-direction: column; min-height: 0; overflow-y: auto; scrollbar-width: none; margin-left: calc(-1 * var(--edge)) }
+#pause[data-page="home"] nav[data-for="home"], #pause[data-page="settings"] nav[data-for="settings"],
+#pause[data-page="controls"] nav[data-for="controls"], #pause[data-page="leave"] nav[data-for="leave"] { display: flex }
+#pause nav button {
+  position: relative; flex: none; height: var(--word); padding: .1em 34px 0 var(--edge); isolation: isolate; outline: 0; white-space: nowrap;
+  font: 500 calc(var(--word) * .76)/1 var(--disp); text-shadow: 0 1px 10px rgba(0, 0, 0, .35);
+}
+#pause nav button::before { content: ""; position: absolute; inset: 0; z-index: -1; background: #fff; clip-path: polygon(0 0, 100% 0, calc(100% - var(--word) * .36) 100%, 0 100%); transform: scaleX(0); transform-origin: left }
+#pause nav button.at { color: var(--dark); text-shadow: none; font-weight: 600 }
+#pause nav button.at::before { transform: none }
+/* the focus has gone on into the list */
+#pause:has(.pane :focus) nav button.at { color: #fff }
+#pause:has(.pane :focus) nav button.at::before { background: rgba(255, 255, 255, .2) }
+#pause nav button:not(.at):hover { background: linear-gradient(90deg, rgba(255, 255, 255, .16), transparent) }
+@media (prefers-reduced-motion: no-preference) { #pause nav button.at::before { transition: transform .14s cubic-bezier(.2, .8, .3, 1) } }
+
+/* the lists */
+#pause .pane { display: none; grid-area: 2 / 2; width: 100%; max-width: 860px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; scrollbar-width: thin; scrollbar-color: #ffffff66 transparent }
+#pause[data-page="settings"] [data-pane="settings"], #pause[data-page="controls"] [data-pane="controls"] { display: block }
+#pause .rows { display: grid; gap: 3px }
+#pause .row {
+  display: flex; align-items: center; gap: 18px; width: 100%; min-height: max(44px, min(7cqh, 58px)); padding: 5px 12px 5px 22px;
+  background: rgba(var(--night), .74); color: #fff; cursor: pointer;
+}
+#pause .row > span:first-child { flex: 1; padding-top: .16em }
+#pause [data-pane="controls"] .row { cursor: default }
+#pause .row:focus-within, #pause button.row:focus { background: #fff; color: var(--dark); outline: 0 }
+#pause .row :focus { outline: 0 }
+#pause .row:has(input:disabled) { cursor: default }
+#pause .row:has(input:disabled) > * { opacity: .42 }
+#pause button.apply { background: var(--acc); color: var(--dark); font-size: 18px }
+#pause .row output { width: 3.2em; text-align: right; padding: .16em 8px 0 0; font-variant-numeric: tabular-nums }
+
+/* one shape for every choice: the chosen part is filled */
+#pause :is(.seg, .switch) { position: relative; display: flex; flex: none }
+#pause :is(.seg button, .switch i) { min-width: 62px; padding: 9px 13px 6px; font: 600 15px/1.25 var(--body); text-align: center; background: color-mix(in srgb, currentColor 11%, transparent) }
+#pause .switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit }
+#pause :is(.seg button.on, .switch input:not(:checked) + i, .switch input:checked ~ i:last-child) { background: #fff; color: var(--dark) }
+#pause .row:focus-within :is(.seg button.on, .switch input:not(:checked) + i, .switch input:checked ~ i:last-child) { background: var(--dark); color: #fff }
+#pause .seg button:not(.on):hover { background: color-mix(in srgb, currentColor 26%, transparent) }
+
+#pause input[type="range"] { appearance: none; -webkit-appearance: none; flex: none; width: clamp(130px, 27cqw, 300px); height: 34px; margin: 0; background: none; color: inherit; cursor: pointer }
+#pause input[type="range"]::-webkit-slider-runnable-track { height: 6px; background: linear-gradient(currentColor 0 0) 0 / calc(var(--at) * 100%) 100% no-repeat, color-mix(in srgb, currentColor 26%, transparent) }
+#pause input[type="range"]::-moz-range-track { height: 6px; background: linear-gradient(currentColor 0 0) 0 / calc(var(--at) * 100%) 100% no-repeat, color-mix(in srgb, currentColor 26%, transparent) }
+#pause input[type="range"]::-webkit-slider-thumb { appearance: none; -webkit-appearance: none; width: 10px; height: 24px; margin-top: -9px; border: 0; border-radius: 0; background: currentColor }
+#pause input[type="range"]::-moz-range-thumb { width: 10px; height: 24px; border: 0; border-radius: 0; background: currentColor }
+
+#pause .about { margin: 0; padding: 16px 22px 8px; min-height: 3.2em; font: 500 16px/1.45 var(--body); text-shadow: var(--shade) }
+#pause kbd { display: inline-block; min-width: 28px; padding: 6px 7px 2px; border-radius: 4px; background: #fff; color: #0c151c; box-shadow: 0 2px 0 #97a3ad; font: 600 18px/1 var(--disp); text-align: center; white-space: nowrap }
+#pause .caps { display: flex; gap: 5px; padding: 0 8px 2px 0 }
+
+/* where the game stands still */
+#pause .here { display: none; grid-area: 2 / 2; align-self: end; justify-self: end; max-width: 100%; padding-bottom: 2cqh; text-align: right; text-wrap: balance; text-shadow: var(--shade) }
+#pause[data-page="home"] .here { display: grid }
+#pause .here strong { font: 600 clamp(30px, 8.4cqh, 84px)/.84 var(--disp) }
+#pause .here span { font-size: clamp(14px, 2.2cqh, 20px) }
+
+#pause footer { grid-column: 1 / -1; display: flex; align-items: center; gap: 26px; padding-top: 2.6cqh }
+#pause .hints { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; font-size: 15px; text-shadow: var(--shade) }
+#pause .hints span { display: flex; align-items: center; gap: 5px }
+#pause .hints kbd { margin-right: 3px; text-shadow: none }
+#pause .legal { margin-left: auto; padding: 6px 0; color: #e4ebf0; font: 500 14px/1.3 var(--body); text-underline-offset: 3px; text-shadow: var(--shade); white-space: nowrap }
+#pause .legal:focus-visible { outline: 2px solid #fff; outline-offset: 4px }
+
+/* fingers: a way back at the top, no keys at the foot, and the notice beside the heading */
+body.touch #pause .hints { display: none }
+body.touch #pause:not([data-page="home"]) .back { display: block }
+body.touch #pause.title .back { display: block }
+body.touch #pause .row { min-height: 48px }
+body.touch #pause :is(.seg button, .switch i) { min-height: 44px; display: grid; place-items: center; padding: 3px 11px 0 }
+
+@container (max-height: 520px) {
+  #pause .sheet { padding-top: calc(12px + var(--safe-top)); padding-bottom: calc(8px + var(--safe-bottom)) }
+  #pause header { min-height: 48px; padding-bottom: 6px }
+  #pause h2 { font-size: 42px }
+  #pause footer { padding-top: 4px }
+  #pause .about { padding-top: 10px }
+}
+/* a phone on its side: every word of the first page fits, down to the edge, without the heading */
+@container (max-height: 400px) {
+  #pause[data-page="home"] h2 { display: none }
+  #pause[data-page="home"] header { min-height: 0; grid-area: 1 / 2 }
+  #pause[data-page="home"] nav { grid-area: 1 / 1 / -1 / 2; align-self: center; max-height: 100% }
+  #pause[data-page="home"] footer { grid-column: 2 }
+}
+@container (max-width: 760px) {
+  #pause .sheet { grid-template-columns: clamp(150px, 27cqw, 210px) minmax(0, 1fr); column-gap: 14px }
+  #pause .row { padding: 4px 8px 4px 14px; gap: 10px; font-size: 15px }
+  #pause .row:has(.seg) { flex-wrap: wrap; padding-bottom: 8px }
+  #pause .row:has(.seg) > span:first-child { flex: 1 0 100% }
+  #pause .seg { width: 100% }
+  #pause .seg button { flex: 1; min-width: 0; padding-inline: 4px; font-size: 14px }
+  #pause input[type="range"] { width: clamp(90px, 20cqw, 150px) }
+  #pause .about { padding-inline: 14px; font-size: 14px }
+  #pause nav button { padding-right: 24px }
+}
+/* a narrow window on a computer: the words of a list stand above it */
+@container (max-width: 560px) {
+  #pause .sheet { grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr) }
+  #pause .sheet { --word: clamp(44px, 6cqh, 50px) }
+  #pause .here { grid-area: 3 / 1 }
+  #pause .pane { grid-area: 3 / 1; margin-top: 14px }
+  #pause:is([data-page="settings"], [data-page="controls"]) nav { flex-direction: row; overflow-x: auto }
+  #pause:is([data-page="settings"], [data-page="controls"]) nav button { padding-left: 18px }
+  #pause:is([data-page="settings"], [data-page="controls"]) nav button:first-child { padding-left: var(--edge) }
+}
