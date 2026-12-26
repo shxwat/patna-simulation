@@ -35,7 +35,7 @@ async function play(name, { level = 1, loop = false, rise = 0 } = {}) {
   return { node, amp };
 }
 async function begin(blow) {
-  if (begun || ended || !open()) return;
+  if (begun || ended || loading.dataset.failed || !open()) return;
   begun = true;
   if (audible()) ctx.resume().catch(() => {});
   if (blow) play('hit', { level: .95 });
