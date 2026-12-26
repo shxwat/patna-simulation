@@ -7,6 +7,7 @@ import { Fares } from './fares.js';
 import { mind, enter, distance, level, excess, Incidents, onDuty } from './minds.js';
 import { Dispatch } from './dispatch.js';
 import { releaseCrash } from '../vehicles/rigid-body.js';
+import { offWalls } from '../vehicles/vehicle-contact.js';
 
 const periods = [0.19, 0.7, 3.6];
 
@@ -145,12 +146,13 @@ export class LivingWorld {
     const lat = (v.x - q.x) * Math.cos(q.yaw) - (v.z - q.z) * Math.sin(q.yaw);
     if (!level(q, v) || Math.abs(lat) > 5 || s < 1 || (path.open && s > path.len - 3)) return false;
     const off = Math.atan2(Math.sin(q.yaw - v.yaw), Math.cos(q.yaw - v.yaw));
-    if (Math.abs(off) > (v.type === 'bike' ? .5 : 1.15)) {
+    if (Math.abs(off) > (v.type === 'bike' ? .12 : .35)) {
       // Facing across the road or back up it. A rider paddles the bike round on their feet, a car shuffles round.
       if (v.rigid) { releaseCrash(v); v.roll = 0; }
       const yaw = v.yaw, turn = Math.sign(off) * Math.min(Math.abs(off), dt * (v.type === 'bike' ? 1.1 : .55));
       v.yaw += turn;
       if (!this.traffic.roomAt(v, around)) v.yaw = yaw;
+      else if (this.dispatch.police.world.bounds) offWalls(v, this.dispatch.police.world);
       return false;
     }
     if (!this.traffic.roomAt(v, around)) return false;

@@ -20,21 +20,21 @@ try {
       T.place(v); v.yaw = v.pyaw; T.reindex(v);
       const yaw = at.yaw + .9;
       Object.assign(c, { x: v.x - Math.sin(yaw) * 3.4, z: v.z - Math.cos(yaw) * 3.4, y: at.y, yaw, rigid: null, condition: null, vx: Math.sin(yaw) * speed, vz: Math.cos(yaw) * speed, speed });
-      let deep = 0;
+      let deep = 0, how = '';
       for (let i = 0; i < 240; i++) {
         __step(1 / 60, i < 200 ? ['KeyW'] : ['Space'], i % 8 === 0); if (i % 8 === 0) await new Promise((r) => setTimeout(r, 3));
         if (speed < 5 && c.speed > speed) { c.vx *= speed / c.speed; c.vz *= speed / c.speed; }
-        for (const e of [-.4, 0, .4]) { const x = v.x + Math.sin(v.yaw) * e * v.dims.L, z = v.z + Math.cos(v.yaw) * e * v.dims.L, b = W.bounds(x, z, v.dims.W * .4, false, x, v.y); if (b) deep = Math.max(deep, Math.hypot(b.x, b.z)); }
+        for (const e of [-.4, 0, .4]) { const x = v.x + Math.sin(v.yaw) * e * v.dims.L, z = v.z + Math.cos(v.yaw) * e * v.dims.L, b = W.bounds(x, z, v.dims.W * .4, false, x, v.y); if (b && Math.hypot(b.x, b.z) > deep) { deep = Math.hypot(b.x, b.z); how = `t${(i / 60).toFixed(1)} ${v.wreck ? 'loose' : 'in lane'} yaw ${(v.yaw - at.yaw).toFixed(2)}`; } }
       }
       put(S - 22);
       const x = v.x, z = v.z; let wait = 0;
       while (wait < 40 && v.speed < 1.5 && Math.hypot(v.x - x, v.z - z) < 4) { await step(60, ['Space']); wait++; }
-      out.push({ type, speed, deep: +deep.toFixed(2), wait }); T.hide(v);
+      out.push({ type, speed, deep: +deep.toFixed(2), how, wait }); T.hide(v);
     }
     return out;
   });
   for (const r of results) {
-    console.log(`${r.type} shoved at ${r.speed} m/s: ${r.deep} m into the parapet's clearance, drives on after ${r.wait} s`);
+    console.log(`${r.type} shoved at ${r.speed} m/s: ${r.deep} m into the parapet's clearance (${r.how}), drives on after ${r.wait} s`);
     assert.ok(r.deep < .45, `${r.type} pushed ${r.deep} m into the wall`);
     assert.ok(r.wait < 40, `${r.type} never drove on`);
   }

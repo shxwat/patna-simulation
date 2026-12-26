@@ -51,7 +51,7 @@ export function medianRuns(world,{main,minGap,maxGap},emit) {
       if(b.road===s.road || b.road===pair.road)continue;
       const dx=px-b.x,dz=pz-b.z;
       const a=Math.max(0,Math.min(b.len,dx*b.tx+dz*b.tz));
-      const buffer=Math.abs(b.tx*s.tx+b.tz*s.tz)<=.94?3:b.road.name===s.road.name?.38:1.1;   // a slip road beside it needs room for its cars
+      const buffer=Math.abs(b.tx*s.tx+b.tz*s.tz)<=.94?3:b.road.name && b.road.name===s.road.name?.38:1.1;   // a slip road beside it needs room for its cars
       if((dx-a*b.tx)**2+(dz-a*b.tz)**2<(b.half+buffer)**2)return;
     }
     if(world.trafficSurfaceAt(px,pz,y,.8)||world.containsBuilding?.(px,pz,.55)||

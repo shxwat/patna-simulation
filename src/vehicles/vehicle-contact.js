@@ -163,6 +163,11 @@ export function offWalls(v, world) {
   for (let pass = 0; pass < 2; pass++) {
     let hit = false;
     for (const k of [0, reach, -reach]) {
+      // Spun round, its nose can already be through: draw the body back until it is on the side its middle is on.
+      for (let n = 0; k && n < 10 && world.wallBetween?.(v.x, v.z, v.x + sin * k, v.z + cos * k, v.y); n++) {
+        const back = -.12 * Math.sign(k);
+        v.x += sin * back; v.z += cos * back; walls.x += sin * back; walls.z += cos * back; hit = true;
+      }
       const x = v.x + sin * k, z = v.z + cos * k, push = world.bounds(x, z, r, false, x, v.y);
       // a kerb is ridden over, not stood off from; a metre and more is no nudge but another road's edge
       if (!push || push.kerb !== undefined || Math.hypot(push.x, push.z) > 1.6) continue;

@@ -96,6 +96,7 @@ const inWedge = (a, x, z) => {
 };
 export function openWalls(network, meets) {
   const { surfaceAt, check } = network, q = {}, best = {};
+  network.inFork = (x, z) => meets.some((m) => Math.hypot(x - m.x, z - m.z) < m.r);
   network.surfaceAt = (x, z, y, own, margin = 0) => {
     if (surfaceAt(x, z, y, own, margin)) return true;
     const a = meets.find((m) => Math.hypot(x - m.x, z - m.z) < m.r); if (!a) return false;
@@ -118,10 +119,13 @@ export function openWalls(network, meets) {
   };
 }
 // One sheet of asphalt over the overlap and the wedge, without lines, and the kerbed island in it.
+// Returns the height of the sheet at a place, or null beside it: cars drive on what is drawn.
 export function junctionAprons(meets, tiles, tAt) {
   const plain = new THREE.Color(.62, 6, .125), up = [0, 1, 0], white = new THREE.Color(0xc9c5ba), black = new THREE.Color(0x222222), grass = new THREE.Color(0x3f5a1c), wall = new THREE.Color(0xb3afa5);
+  const sheets = [];
   for (const a of meets) {
-    const n = Math.ceil(a.r), at = new Map();
+    const n = Math.ceil(a.r), at = new Map(), laid = new Map();
+    sheets.push({ a, laid });
     const corner = (i, j) => {
       const k = i * 1000 + j; if (at.has(k)) return at.get(k);
       const x = a.x + i, z = a.z + j, inside = inWedge(a, x, z), all = levels(a, x, z, inside ? 14 : a.gap), top = Math.max(...all.map((s) => s.y));
@@ -134,6 +138,7 @@ export function junctionAprons(meets, tiles, tAt) {
       const q = [corner(i, j), corner(i + 1, j), corner(i + 1, j + 1), corner(i, j + 1)];
       if (q.some((c) => c.y === null) || !q.some((c) => c.on !== 1 || !c.deep || c.l !== q[0].l)) continue;
       const y = q.map((c) => c.y); if (Math.max(...y) - Math.min(...y) > .5) continue;
+      laid.set(i * 1000 + j, y);
       tiles.get(q[0].x, q[0].z, 'apron').quad(...q.map((c) => [c.x, c.y + .03, c.z]), up, q.map((c) => [0, c.z]), plain);
     }
     if (!a.island) continue;
@@ -170,4 +175,13 @@ export function junctionAprons(meets, tiles, tAt) {
       S.quad([x, y + .24, z], p(t0, r - .2, .16), p(t1, r - .2, .16), p(t1, r - .2, .16), up, null, grass);
     }
   }
+  return (x, z) => {
+    for (const { a, laid } of sheets) {
+      const u = x - a.x, v = z - a.z; if (Math.abs(u) > a.r + 1 || Math.abs(v) > a.r + 1) continue;
+      const i = Math.floor(u), j = Math.floor(v), y = laid.get(i * 1000 + j); if (!y) continue;
+      const f = u - i, g = v - j;
+      return (y[0] * (1 - f) + y[1] * f) * (1 - g) + (y[3] * (1 - f) + y[2] * f) * g;
+    }
+    return null;
+  };
 }

@@ -466,9 +466,13 @@ export function buildLinks(links, tiles, terrainAt, network, islands, { streetSu
           let ex = blend(frames[i][0], frames[j][0], mid) * side, ez = blend(frames[i][1], frames[j][1], mid) * side;
           const scale = Math.hypot(ex, ez) || 1; ex /= scale; ez /= scale;
           if (island && (island.x - x) * ex + (island.z - z) * ez > 0) continue;
-          const open = (mouth >= 0 && (leavesOn(l, mouth, ex, ez) || (onMain.has(mouth) && [f0, f1].some((f) => { const q = at(edge, f, 0); return network.surfaceAt(q[0], q[2], y, l, 0.65); })))) || sideJoins.some(e => Math.abs(s - e.s) < e.reach && e.dx * ex + e.dz * ez > 0.15) ||
+          const joined = (mouth >= 0 && (leavesOn(l, mouth, ex, ez) || (onMain.has(mouth) && [f0, f1].some((f) => { const q = at(edge, f, 0); return network.surfaceAt(q[0], q[2], y, l, 0.65); })))) || sideJoins.some(e => Math.abs(s - e.s) < e.reach && e.dx * ex + e.dz * ez > 0.15) ||
             // the round end of a way that leaves on the other side reaches just as far out as this edge: no reason for a gap
             (network.surfaceAt(x + ex * hw, z + ez * hw, y, l, 0.65) && (node < 0 || leaving.get(l.nodeIds[node]).some((e) => e.m !== l && e.dx * ex + e.dz * ez > .03) || network.surfaceAt(x + ex * (hw + 1.2), z + ez * (hw + 1.2), y, l, 0.65)));
+          // Open towards a road that is not there: the far side of a ramp just before it runs into the Ganga Path, or
+          // beside a junction. It was a drop with nothing to see in front of it, and the car stopped as at a wall.
+          const brink = joined && raised && !network.inFork?.(x, z) && [.5, 1.1, 2].every((k) => { const u = x + ex * (hw + k), v = z + ez * (hw + k); return !network.trafficAt(u, v, y, 0) && terrainAt(u, v) < y - .8; });
+          const open = joined && !brink;
           const top = open || !walled ? 0 : 0.86;
           const outerTop = -.012;
           // The wall is wider than the asphalt. Close the exposed slab at

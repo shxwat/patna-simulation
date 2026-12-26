@@ -352,6 +352,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   // Compile bridges and road links together before placing supports.
   const RB = buildRealBridges({ osm, reserved: inYard, index, cws, terrain, land, quality, concMat, onNight, streets, wet });
   const { links, linkIndex, network } = RB;
+  const slipRoads = new Set(links);
   W.ways = linkIndex.links;   // slip roads, ramps and flyover decks, for tools/slip-road-check.mjs
   { // the river-side stone pitching, pushed under the ramps cut into it (riverside.js buildPitching)
     const pq = {};
@@ -527,7 +528,10 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     const deck = W.deckAt(x, z, y);
     // At a grade separation retain the surface nearest the actor. Allow a
     // normal road step on entry and use the same deck profile at every axle.
-    const base = deck !== null && Math.abs(y-deck) <= Math.abs(y-ground)+.16 ? deck : ground;
+    let base = deck !== null && Math.abs(y-deck) <= Math.abs(y-ground)+.16 ? deck : ground;
+    // the sheet of asphalt drawn over the wedge between two ramps carries a car as they do
+    const apron = RB.apronAt(x, z);
+    if (apron !== null && apron > base && Math.abs(y - apron) < 1) base = apron;
     const link = linkIndex.query(x, z, y, lq, foot ? undefined : vehicleLink);
     // on a ramp's own asphalt, standing above the ground it climbs out of: a car starting up it at speed rises
     // more per step than the tie-break below allows, and was left on the ground under the ramp
@@ -712,11 +716,10 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     const gate = kerb === undefined && !atEnd && !wall && (s.u > hi ? outer : s.u < lo ? inner : null);
     return { x: px, z: pz, kerb, open: !!gate?.[s.along < 0 ? Math.max(0, i - 1) : i] };
   };
-  // Road under both flanks of a body, at its own level
-  const flush = (x, z, r, y, dx, dz) => {
+  // Road at height y at these distances out from (x, z) in the direction (dx, dz)
+  const flush = (x, z, y, dx, dz, ...out) => {
     const d = Math.hypot(dx, dz) || 1;
-    for (const k of [0, r, -r]) if (Math.abs(W.heightAt(x + dx / d * k, z + dz / d * k, y + .5) - y) > .35) return false;
-    return true;
+    return out.every((k) => Math.abs(W.heightAt(x + dx / d * k, z + dz / d * k, y + .5) - y) < .35);
   };
   // The river: a walker wades in until the water is about waist deep, a car until it reaches the sills. Past that
   // the bed holds them at that depth, pushed back up its slope only by the overshoot of this step. (It used to
@@ -742,6 +745,12 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     }
     return null;
   };
+  // on the sheet of asphalt between two ramps, with road all round (what stands there has been asked for before)
+  const onApron = (x, z, r, y) => {
+    const at = RB.apronAt(x, z);
+    if (at === null || Math.abs(y - at) > .6) return false;
+    return [[r, 0], [-r, 0], [0, r], [0, -r]].every(([u, v]) => Math.abs(W.heightAt(x + u, z + v, y + .3) - y) < .5);
+  };
   W.bounds = (x, z, r, foot, prevX, y = 0) => {
     { const w = walls.push(x, z, r, y); if (w) return w; }   // the drawn walls of the ramps, for cars too
     if (!foot) for (const island of islands) {
@@ -759,8 +768,9 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     if (db && db.kerb === undefined && walls.between(x, z, x + db.x, z + db.z, y)) db = null;
     // Merging into the lane alongside across the painted line: the strip between the two belongs to neither, and
     // held cars like a wall nobody could see.
-    if (db?.open && !foot && flush(x, z, r, y, db.x, db.z)) return null;
+    if (db?.open && !foot && flush(x, z, y, -db.x, -db.z, 0, r, r + .6)) return null;
     if (main && !db) return null;
+    if (onApron(x, z, r, y)) return null;
     const link = linkIndex.query(x, z, y, lq, foot ? undefined : vehicleLink);
     if (link && link.d < link.hw + 1.5) {
       const limit = Math.max(0.1, link.hw - r - 0.1);
@@ -778,7 +788,8 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
         const push = { x: (x - link.px) * (k - 1), z: (z - link.pz) * (k - 1) };
         // nor over its own wall: a car in the strip beside a ramp was lifted through it onto the ramp
         if ((!db || Math.hypot(push.x, push.z) < Math.hypot(db.x, db.z)) && !walls.between(x, z, x + push.x, z + push.z, y))
-          return foot || !flush(x, z, r, y, push.x, push.z) ? push : null;   // no wall, and the next road is level with it: drive on
+          // Where a slip road's edge has no wall and the next road lies level beyond it: drive on. A flyover always has one.
+          return !foot && slipRoads.has(link.l) && flush(link.px, link.pz, y, -push.x, -push.z, link.hw + .8) ? null : push;
       }
     }
     if (db) return db;
@@ -787,6 +798,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     if (wet) return wet;
     return pushOutOfBuildings(x, z, r, y);
   };
+  W.wallBetween = (x, z, u, v, y) => walls.between(x, z, u, v, y);   // whether a ramp's or flyover's wall stands between two places
   W.trafficSurfaceAt = (x, z, y, margin = 0.6) => network.trafficAt(x, z, y, margin);
   const rampQuery = {};
   W.pedestrianRoadAt = (x, z, y, margin = 0) => {

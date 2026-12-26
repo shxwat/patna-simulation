@@ -1235,7 +1235,7 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
   }
 
   // ---------------------------------------------------------------- meshes
-  junctionAprons(meets, T, tAt);
+  const apronAt = junctionAprons(meets, T, tAt);
   const apron = RX.asphaltLook({ mode: 'deck', wet, low: quality.low, base: { polygonOffsetFactor: -1, polygonOffsetUnits: -2 } });   // over the other asphalts
   const meshes = T.meshes({ deck: deckMat, apron, setuDeck, setu: setuMat, conc: concMat, steel: steelMat }, { shadow: { conc: true, steel: true, setu: true } });
   meshes.push(...cageMeshes, setuBoards.mesh(onNight), ...jerseyBarrierMeshes(whiteBarriers, 'whiteBlack'), ...jerseyBarrierMeshes(barrierPlacements, 'yellowBlack'), ...kurjiRails(kurjiSpans, landmarkMaterials().solid));
@@ -1272,7 +1272,7 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
   meshes.push(...metroMeshes);
   for (const d of decks) { let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (const [x, z] of d.p) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); } d.box = [x0, z0, x1, z1]; }
   const R = {
-    decks, links, linkIndex, network, jp, gsList, meshes, lampPos, streetlights, rail, deckMat, footSupports, portalSupports, columns,
+    decks, links, linkIndex, network, apronAt, jp, gsList, meshes, lampPos, streetlights, rail, deckMat, footSupports, portalSupports, columns,
     update: (t, dt) => { for (const f of ticks) f(t, dt); },
     routes() {
       const out=[];
