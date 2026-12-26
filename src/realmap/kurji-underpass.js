@@ -162,7 +162,7 @@ const tint = (g, shade) => {
   g.setAttribute('color', new THREE.BufferAttribute(c, 3));
   return g;
 };
-const quad = (P, uv, n) => {
+export const quad = (P, uv, n) => {
   const g = new THREE.BufferGeometry(), up = new THREE.Vector3().subVectors(new THREE.Vector3(...P[1]), new THREE.Vector3(...P[0])).cross(new THREE.Vector3().subVectors(new THREE.Vector3(...P[2]), new THREE.Vector3(...P[0])));
   const order = up.dot(new THREE.Vector3(...n)) > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
   g.setAttribute('position', new THREE.Float32BufferAttribute(order.flatMap((k) => P[k]), 3));

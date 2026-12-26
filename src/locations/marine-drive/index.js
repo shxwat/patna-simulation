@@ -25,7 +25,7 @@ export default {
   }),
   async attach({ scene, world, traffic, quality }) {
     // abutment walls closing the embankment at each viaduct end, then the mapped lanes and bridge routes
-    for (const m of buildAbutments(world.cws).meshes) scene.add(m);
+    for (const m of buildAbutments(world.cws, { lowerAt: world.pitchLimit }).meshes) scene.add(m);
     adoptTraffic(traffic, world);
     return realLife(scene, world, quality, traffic.paths);
   },

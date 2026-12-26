@@ -12,6 +12,13 @@ const SOIL = new THREE.Color(.8, .78, .74);
 let seed = 4177;
 const R = () => (seed = Math.imul(1664525, seed) + 1013904223 >>> 0) / 4294967296;
 
+// Below the low foot of a ramp: too low for a divider, and world.overheadAt sees decks from 3.2 m up only.
+export function underRamp(world, x, y, z) {
+  const index = world.bridges?.linkIndex;
+  return (index?.candidates(x, z) || []).some((seg) => index.sample(seg, x, z, at) && at.d < at.hw + 1 && at.y > y + .3 && at.y < y + 4);
+}
+const at = {};
+
 // Half the width of the bed: at least 70 cm of paving stays on each side of it.
 export function bedHalf(run) {
   let gap = Infinity;
@@ -27,7 +34,7 @@ export function joinRuns(world, beds) {
   const paved = (p, q, d) => {
     for (let t = .5; t < d; t += .5) {
       const x = p[0] + (q[0] - p[0]) * t / d, z = p[2] + (q[2] - p[2]) * t / d;
-      if (world.streetCls(x, z, .45) >= 0 || world.trafficSurfaceAt(x, z, p[1], .8) || world.containsBuilding?.(x, z, .55)) return false;
+      if (world.streetCls(x, z, .45) >= 0 || world.trafficSurfaceAt(x, z, p[1], .8) || world.containsBuilding?.(x, z, .55) || underRamp(world, x, p[1], z)) return false;
     }
     return true;
   };

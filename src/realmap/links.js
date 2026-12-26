@@ -318,8 +318,8 @@ class BankIndex {
   }
 }
 
-// The low concrete walls along raised ramps, as segments a walker cannot pass through (cars keep the ramp's
-// own kerb limits): a walker coming down a ghat onto a ramp walked through the wall's end.
+// The low concrete walls along raised ramps, as segments that neither a walker nor a car can pass: the
+// ramp's own limits hold a car on a raised deck only, and nothing held one that came from the road beside the ramp.
 class WallIndex {
   constructor(cell = 16) { this.cell = cell; this.map = new Map(); }
   add(a, b, top) {
@@ -330,6 +330,12 @@ class WallIndex {
         if (!list) this.map.set(key, list = []);
         list.push(seg);
       }
+  }
+  // whether a wall stands between two places at height y
+  between(x, z, u, v, y) {
+    const list = this.map.get(Math.floor(x / this.cell) * 100003 + Math.floor(z / this.cell)), side = (ax, az, bx, bz, px, pz) => (bx - ax) * (pz - az) - (bz - az) * (px - ax);
+    return !!list?.some(([ax, az, bx, bz, top]) => y <= top - 0.3 && y >= top - 4 &&
+      side(ax, az, bx, bz, x, z) * side(ax, az, bx, bz, u, v) < 0 && side(x, z, u, v, ax, az) * side(x, z, u, v, bx, bz) <= 0);
   }
   // the push that keeps a body of radius r at height y clear of every wall it overlaps, or null
   push(x, z, r, y) {
@@ -354,6 +360,8 @@ export function buildLinks(links, tiles, terrainAt, network, islands, { streetSu
   // outward faces (slab edges, retaining walls) in the same fair-faced concrete as the parapet: in the shade of a
   // ramp the darker soffit tint read as a black wall (the Digha loop abutments); only soffits keep it
   const face = new THREE.Color(0xb3afa5);
+  // Walls are drawn when all of them are known: where one runs on into another they join, where one stops it slopes down.
+  const pieces = [];
   const joins = new Map(), islandLinks = new Set(islands.map(island => island.link));
   // Ways that end on a node another way runs through (the Flyover ramps on the Digha roundabout): the through way
   // leaves its side open around that node, on the side the ramp leaves from, so the ramp is a junction, not a wall.
@@ -443,7 +451,8 @@ export function buildLinks(links, tiles, terrainAt, network, islands, { streetSu
         const h0 = blend(y0, y1, f0), h1 = blend(y0, y1, f1), rise = Math.max(h0 - ga, h1 - gb);
         if (rise < 0.1) continue;
         const concrete = tiles.get(x, z, 'conc');
-        const raised = rise >= 1;
+        // a wall as long as a car would fall off the side: the long flat foot of the Atal Path ramp had none for its last metre
+        const raised = rise >= 1, walled = rise >= .5;
         const crossing = raised && !network.check(x, z, hw, (ga + gb) * 0.5 + 0.1, y - 0.3, l);
         const deck = raised && (elevated || crossing);
         const at = (u, f, height) => [blend(ax + frames[i][0] * u, bx + frames[j][0] * u, f),
@@ -460,8 +469,8 @@ export function buildLinks(links, tiles, terrainAt, network, islands, { streetSu
           const open = (mouth >= 0 && (leavesOn(l, mouth, ex, ez) || (onMain.has(mouth) && [f0, f1].some((f) => { const q = at(edge, f, 0); return network.surfaceAt(q[0], q[2], y, l, 0.65); })))) || sideJoins.some(e => Math.abs(s - e.s) < e.reach && e.dx * ex + e.dz * ez > 0.15) ||
             // the round end of a way that leaves on the other side reaches just as far out as this edge: no reason for a gap
             (network.surfaceAt(x + ex * hw, z + ez * hw, y, l, 0.65) && (node < 0 || leaving.get(l.nodeIds[node]).some((e) => e.m !== l && e.dx * ex + e.dz * ez > .03) || network.surfaceAt(x + ex * (hw + 1.2), z + ez * (hw + 1.2), y, l, 0.65)));
-          const top = open || !raised ? 0 : 0.86;
-          const outerTop = top || -.012;
+          const top = open || !walled ? 0 : 0.86;
+          const outerTop = -.012;
           // The wall is wider than the asphalt. Close the exposed slab at
           // merge openings too, with a small crossfall below adjoining lanes;
           // where their asphalt covers it, it would only show as a pale strip.
@@ -471,10 +480,7 @@ export function buildLinks(links, tiles, terrainAt, network, islands, { streetSu
           }
           if (top) {
             walls.add(at(edge * 1.03, f0, 0), at(edge * 1.03, f1, 0), Math.min(h0, h1) + top);
-            concrete.quad(at(edge, f0, h0), at(edge, f1, h1), at(edge, f1, h1 + top),
-              at(edge, f0, h0 + top), [-ex, 0, -ez], null, wall);
-            concrete.quad(at(edge * 1.06, f0, h0 + outerTop), at(edge * 1.06, f1, h1 + outerTop),
-              at(edge, f1, h1 + top), at(edge, f0, h0 + top), [0, 1, 0], null, wall);
+            pieces.push({ concrete, a: at(edge, f0, h0), b: at(edge, f1, h1), c: at(edge * 1.06, f1, h1), d: at(edge * 1.06, f0, h0), n: [ex, 0, ez], top });
           }
           if (deck) {
             // slab edge of a span on piers
@@ -508,8 +514,6 @@ export function buildLinks(links, tiles, terrainAt, network, islands, { streetSu
             if (j === last && k === steps - 1 && intoDeck[1]) closeBank(banked[side], along);
             // each cross-section has one normal, shared with the next step, so the bank is lit as a curved surface
             if (bank.count > first) [foot0, foot1, foot1, foot0].forEach((f, k) => { bank.nor[(first + k) * 3] = f[3]; bank.nor[(first + k) * 3 + 1] = f[4]; bank.nor[(first + k) * 3 + 2] = f[5]; });
-            if (top) concrete.quad(at(edge * 1.06, f0, h0 + outerTop), at(edge * 1.06, f1, h1 + outerTop),
-              at(edge * 1.06, f1, h1 - 0.25), at(edge * 1.06, f0, h0 - 0.25), [ex, 0, ez], null, face);
           } else {
             if (banked[side]) { closeBank(banked[side], [bx - ax, 0, bz - az]); banked[side] = null; }
             concrete.quad(at(edge * 1.06, f0, h0 + outerTop), at(edge * 1.06, f1, h1 + outerTop),
@@ -536,6 +540,18 @@ export function buildLinks(links, tiles, terrainAt, network, islands, { streetSu
       columns.push(pier(tiles.get(x, z, 'conc'), x, z, Math.atan2(nx, nz), base, top, wall, dark,
         { r: Math.min(0.85, hw * 0.24), cap: Math.max(1.4, hw * 0.82), neck: Math.min(1.05, hw * 0.3), depth: 0.8, height: 1.05, pads: hw * 0.5 }));
     }
+  }
+  const ends = new Map(), spot = (q, i = 0, j = 0) => `${Math.floor(q[0]) + i}:${Math.floor(q[2]) + j}`;
+  for (const w of pieces) for (const q of [w.a, w.b]) { const k = spot(q); if (!ends.has(k)) ends.set(k, []); ends.get(k).push([q, w]); }
+  const runsOn = (q, w) => { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const [p, o] of ends.get(spot(q, i, j)) || []) if (o !== w && Math.abs(p[1] - q[1]) < .5 && Math.hypot(p[0] - q[0], p[2] - q[2]) < .75) return true; return false; };
+  for (const w of pieces) {
+    const { concrete, a, b, c, d, n, top } = w, h0 = runsOn(a, w) ? top : top * .3, h1 = runsOn(b, w) ? top : top * .3, up = (q, h) => [q[0], q[1] + h, q[2]];
+    concrete.quad(a, b, up(b, h1), up(a, h0), n.map((v) => -v), null, wall);
+    concrete.quad(up(d, h0), up(c, h1), up(b, h1), up(a, h0), [0, 1, 0], null, wall);
+    concrete.quad(up(d, -.03), up(c, -.03), up(c, h1), up(d, h0), n, null, face);
+    const along = [b[0] - a[0], 0, b[2] - a[2]];
+    if (h0 < top) concrete.quad(a, d, up(d, h0), up(a, h0), along.map((v) => -v), null, face);
+    if (h1 < top) concrete.quad(b, c, up(c, h1), up(b, h1), along, null, face);
   }
   // Two corners that no single way draws: beside the end of the carriageway at the turn back to the city, where the road
   // from Digha comes in 3 m narrower, and at the head of the fork before the Setu, between the slip road and the loop.

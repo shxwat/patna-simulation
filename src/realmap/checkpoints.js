@@ -103,13 +103,14 @@ export function cityPosts(world, paths, items, stalls, spawn) {
         spawn && Math.hypot(spawn.x-x,spawn.z-z)<110) continue;
     const y=world.terrainAt(x,z),half=streetWidth(road)/2;
     if(Math.abs(world.heightAt(x,z,y)-y)>.35 || world.overheadAt?.(x,z)!=null) continue;
-    const nx=-tz,nz=tx;
+    let nx,nz;
     const at=(s,u)=>({x:x+s*tx+u*nx,z:z+s*tz+u*nz});
-    const free=(p)=>!nearGate(p.x,p.z) && world.streetCls(p.x,p.z,.21)<0 &&
+    const free=(p)=>!nearGate(p.x,p.z) && !world.dividerAt?.(p.x,p.z) && world.streetCls(p.x,p.z,.21)<0 &&
       Math.abs(world.terrainAt(p.x,p.z)-y)<.18 && !world.containsBuilding?.(p.x,p.z,.65) &&
       !world.bounds(p.x,p.z,.4,true,p.x,y) &&
       !stalls.some(q=>Math.hypot(q.x-p.x,q.z-p.z)<2.6);
-    if(![-16,-12,-9,-6,-3,0,3,6].every(s=>free(at(s,half+.75)))) continue;
+    // The officer stands at the driver's left, on the footpath; the right side serves where there is no room for him.
+    if(![-1,1].some(side=>{ nx=-tz*side;nz=tx*side; return [-16,-12,-9,-6,-3,0,3,6].every(s=>free(at(s,half+.75))); })) continue;
     // Match only traffic on this approach, including secondary parallel lanes.
     const checks=[];
     for(const path of paths) {

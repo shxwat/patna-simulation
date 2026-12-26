@@ -1,5 +1,5 @@
 // The site of the new Ganga bridge west of JP Setu: the casting yard on the bank with its two gantry cranes and rows of
-// girders, the T piers that stand between the ramps, and the first piers in the river with a crane on its barge.
+// girders, the T piers between the ramps with the deck they carry so far, and the first piers in the river with a crane on its barge.
 //
 // verified: the yard and its two yellow gantries at x 3650..3685, z -4690..-4470, girders in rows, long low sheds and
 //   containers on its land side (aerial of 3 Mar 2026); single T piers between the ramps and along the viaduct, some
@@ -8,7 +8,6 @@
 // approx: all sizes and heights; the piers' places to some 8 m; how far the work has come. No company mark, no emblem:
 //   the words on the hoarding are neutral ones.
 import * as THREE from 'three';
-import { rng } from '../core/geo.js';
 import { LandmarkKit, frame, printSheet, takeGround } from './kurji-kit.js';
 import { nearGroup, printMesh, setDown, solidMesh } from './setu-kit.js';
 
@@ -35,15 +34,13 @@ function gantry(k, span, H) {     // legs at x = -span/2 and span/2, runs along 
   for (const z of [-.5, .5]) k.box(.05, H * .55, .05, span * .18, H * .45, z, DARK); k.box(1, .8, 1, span * .18, H * .4, 0, RUST);
 }
 const girder = (k, L, x, y, z) => k.box(1.05, .22, L, x, y, z, CONC).box(.26, 1.7, L, x, y + .22, z, NEW).box(1.3, .24, L, x, y + 1.92, z, CONC);
-function tpier(k, H, girders, R) {
+function tpier(k, H) {
   k.box(4.6, 1.3, 4.6, 0, -.7, 0, 0xa59f92);
   k.add(new THREE.CylinderGeometry(1.05, 1.05, H - 1.2, 14).scale(1.25, 1, .85).translate(0, (H - 1.2) / 2 + .5, 0), NEW);
   // hammerhead, narrower below
   const s = new THREE.Shape([[-4.6, 1.7], [4.6, 1.7], [4.6, .9], [1.3, -.5], [-1.3, -.5], [-4.6, .9]].map(([a, b]) => new THREE.Vector2(a, b)));
   k.add(new THREE.ExtrudeGeometry(s, { depth: 2, bevelEnabled: false }).translate(0, H - 1.2, -1), CONC);
   for (const x of [-3.6, -1.2, 1.2, 3.6]) k.box(.7, .22, .7, x, H + .5, 0, DARK);
-  if (girders) for (const x of [-3.6, -1.2, 1.2, 3.6]) girder(k, girders, x, H + .72, girders / 2 - .8);
-  else if (R() < .5) for (let i = 0; i < 9; i++) k.cyl(.02, .02, H + .5, H + 1.7, -4 + i, .3, RUST, 4);
 }
 function stump(k, H) {            // a pier under way, its bars standing free
   k.cyl(2.1, 2.1, -1, H, 0, 0, NEW, 18).cyl(3.2, 3.2, -1, .8, 0, 0, 0x9a9486, 18);
@@ -57,7 +54,7 @@ function crawler(k, reach, H) {   // lattice boom over +z
 }
 
 export function setuYard(scene, W, terrain, { low = false } = {}) {
-  const R = rng(4640), stats = { piers: 0, left: [] };
+  const stats = { piers: 0, left: [] };
   const P = printSheet(1024, 160, (g, cell) => cell('board', 0, 0, 1024, 160, (w, h) => {
     g.fillStyle = '#1f7f8c'; g.fillRect(0, 0, w, h); g.fillStyle = '#f2f4ef'; g.fillRect(0, 10, w, 5); g.fillRect(0, h - 15, w, 5);
     g.font = '800 54px "RXDeva","Noto Sans Devanagari","Kohinoor Devanagari",Arial,sans-serif'; g.fillText('नया गंगा पुल  ·  कार्य प्रगति पर है', w / 2, 58, w - 60);
@@ -100,13 +97,32 @@ export function setuYard(scene, W, terrain, { low = false } = {}) {
 
   // ---- T piers between the ramps. A pier goes where the ground is free and nothing passes over or beside it.
   const open = (x, z, r) => { const y = terrain.at(x, z); for (let i = 0; i < 9; i++) { const a = i * Math.PI / 4, q = i ? r : 0, u = x + Math.cos(a) * q, v = z + Math.sin(a) * q; if (Math.abs(W.groundAt(u, v) - y) > (i ? 5 : 2.5) || W.trafficSurfaceAt(u, v, 0, 1.2) || W.containsBuilding(u, v, 1) || W.overheadAt?.(u, v) != null) return false; for (let h = -8; h < 12; h += 2) if (W.trafficSurfaceAt(u, v, h, 1.2)) return false; } return true; };
-  const piers = { solid: [] , print: [] };
-  // [x, z, turned to, girders to the next one]
-  for (const [x, z, ox, oz, on] of [[3513, -4780, -.35, .94, 0], [3500, -4757, -.4, .92, 27], [3489, -4731, -.35, .94, 27], [3479, -4703, -.3, .95, 0], [3527, -4772, -.4, .92, 0], [3538, -4968, -.6, .8, 0], [3527, -4995, -.5, .86, 0], [3553, -4990, -.5, .86, 0], [3541, -5018, -.5, .86, 0], [3531, -4886, -.5, .86, 0], [3543, -4862, -.5, .86, 0], [3466, -4676, -.3, .95, 0]]) {
-    let spot = null; for (let d = 0; d <= 9 && !spot; d += 3) for (let i = 0; i < (d ? 8 : 1); i++) { const u = x + Math.cos(i * .785) * d, v = z + Math.sin(i * .785) * d; if (open(u, v, 5.4)) { spot = [u, v]; break; } }
-    if (!spot) { stats.left.push([x, z]); continue; }
-    const k = new LandmarkKit(), y = terrain.at(...spot), H = 11.2 + R() * 1.6, F = frame(...spot, ox, oz); tpier(k, H, on, R); setDown(k, F, y, piers);
-    W.addOBB(...spot, 1.5, 1.1, F.yaw, y - .5, H + 1); takeGround(W, F, 0, 0, 2.6, 2.6, .6); stats.piers++;
+  const piers = { solid: [], print: [] }, WIDE = 4.7;
+  // Rows of piers, each row in the order of the new bridge. A pier only stands where it carries deck: a span is laid between two
+  // neighbours if the air is free all the way, and a pier left without a span is not built.
+  for (const row of [[[3466, -4676], [3479, -4703], [3489, -4731], [3500, -4757], [3513, -4780]], [[3541, -5018], [3527, -4995]], [[3531, -4886], [3543, -4862]]]) {
+    const spots = row.map(([x, z]) => { for (let d = 0; d <= 9; d += 3) for (let i = 0; i < (d ? 8 : 1); i++) { const u = x + Math.cos(i * .785) * d, v = z + Math.sin(i * .785) * d; if (open(u, v, 5.4)) return [u, v]; } stats.left.push([x, z]); return null; });
+    const foot = spots.map((p) => p && terrain.at(...p)), top = Math.max(...foot.filter((y) => y != null)) + 11.9, soffit = top + .72;
+    const freeAir = (p, q) => { const L = Math.hypot(q[0] - p[0], q[1] - p[1]), tx = (q[0] - p[0]) / L, tz = (q[1] - p[1]) / L; if (L > 36) return false;
+      for (let d = 0; d <= L; d += 2) for (const w of [-WIDE, 0, WIDE]) { const x = p[0] + tx * d + tz * w, z = p[1] + tz * d - tx * w; if (W.overheadAt?.(x, z) != null || terrain.at(x, z) > soffit - 3) return false; for (let y = soffit - 5.2; y < soffit + 6; y += 1.2) if (W.trafficSurfaceAt(x, z, y, .8)) return false; } return true; };
+    const spans = spots.slice(1).map((q, i) => spots[i] && q && freeAir(spots[i], q));
+    spots.forEach((p, i) => {
+      if (!p || !spans[i - 1] && !spans[i]) return;
+      const a = spans[i - 1] ? spots[i - 1] : p, c = spans[i] ? spots[i + 1] : p, k = new LandmarkKit(), F = frame(...p, c[0] - a[0], c[1] - a[1]), y = foot[i];
+      tpier(k, top - y); setDown(k, F, y, piers); W.addOBB(...p, 1.5, 1.1, F.yaw, y - .5, top - y + 1); takeGround(W, F, 0, 0, 2.6, 2.6, .6); stats.piers++;
+      if (!spans[i]) return;
+      const L = Math.hypot(c[0] - p[0], c[1] - p[1]), D = frame((p[0] + c[0]) / 2, (p[1] + c[1]) / 2, c[0] - p[0], c[1] - p[1]), d = new LandmarkKit(), first = !spans[i - 1], last = !spans[i + 1];
+      for (const x of [-3.6, -1.2, 1.2, 3.6]) girder(d, L - .1, x, 0, 0);
+      for (const z of [-L / 2 + .5, 0, L / 2 - .5]) d.box(7.4, 1.5, .3, 0, .3, z, CONC);
+      const from = -L / 2 - (first ? .9 : 0), to = L / 2 + (last ? .9 : 0), mid = (from + to) / 2, len = to - from;
+      d.box(WIDE * 2, .24, len, 0, 2.16, mid, NEW);
+      for (const e of [-1, 1]) { d.box(.24, .95, len, e * (WIDE - .14), 2.4, mid, CONC); for (let z = from + .4; z < to; z += 1.6) d.cyl(.015, .015, 3.35, 3.9, e * (WIDE - .14), z, RUST, 3); }
+      // the open ends: bars of the next slab, and a barrier across
+      for (const [e, z] of [[-1, from], [1, to]]) if (e < 0 ? first : last) { for (let x = -4.2; x <= 4.3; x += .6) d.box(.04, .04, .9, x, 2.26, z + e * .45, RUST); d.box(8.8, .3, .08, 0, 3.1, z - e * .5, YELLOW).box(8.8, .3, .08, 0, 2.6, z - e * .5, YELLOW); for (const x of [-4, 0, 4]) d.box(.1, 1.1, .1, x, 2.4, z - e * .58, STEEL); }
+      setDown(d, D, soffit, piers); stats.spans = (stats.spans || 0) + 1;
+      // for the trees (foliage-clearance.js): no crown comes up through these
+      (W.newDecks ||= []).push({ x: D.x, z: D.z, tx: (c[0] - p[0]) / L, tz: (c[1] - p[1]) / L, half: L / 2 + 1, wide: WIDE, low: soffit });
+    });
   }
   if (piers.solid.length) nearGroup(scene, 'Ganga bridge T piers', 3510, -4870, 1300, [solidMesh(piers.solid, 'Ganga bridge T piers')]);
 

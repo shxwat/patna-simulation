@@ -55,6 +55,19 @@ export function wear(car, loss, t) {
   c.burnUntil = t + fire.burn;
 }
 
+// A car left on its roof: oil and fuel run over the hot engine. A moment's grace, then smoke, and fire a few
+// seconds later. Put back on its wheels in time it only keeps the damage. Returns true while it is getting worse.
+const GRACE = 1.3, LEAK = 17;   // seconds, engine health per second
+export function leak(car, dt, t) {
+  const b = car.rigid;
+  const over = b && b.up < -.4 && b.airTime < .4 && !car.condition?.burnUntil;
+  if (!over) { if (b) b.over = 0; return false; }
+  b.over = (b.over || 0) + dt;
+  if (b.over < GRACE) return false;
+  wear(car, LEAK * dt, t);
+  return true;
+}
+
 // Once, when a fire has burnt its time: the tank goes. Returns the strength of the blast.
 export function burst(car, t) {
   const c = car.condition;

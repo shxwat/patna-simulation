@@ -21,6 +21,7 @@ import { dressTyre } from '../vehicles/tyre-surface.js';
 import { repair } from '../vehicles/damage.js';
 import { foldPanel, massOf, resolveVehicles, resolvePole, resolveStatic, reportKerb, shellWidth } from '../vehicles/vehicle-contact.js';
 import { advanceRigid, poseRigid } from '../vehicles/rigid-body.js';
+import { rockTorque } from '../vehicles/rollover.js';
 import { PHYSICS_3D, PHYSICS_V2, dynamicsFor, stepDynamics, driverControls } from '../vehicles/vehicle-dynamics.js';
 
 const trafficHip = new THREE.Vector3();
@@ -521,6 +522,7 @@ export class PlayerVehicle {
       this.steerAngle = ctl.delta;
       ctl.grip = (offRoad ? .68 : this.envGrip !== undefined ? 0.4 + 0.6 * tr : 1 - wet * .17) * aquaK;
       ctl.grade = grade;
+      ctl.rock = drive ? rockTorque(this, steer, dt) : 0;
       dyn = this.useRigid ? advanceRigid(this, world, dt, ctl) : stepDynamics(this, dt, ctl);
       speed = dyn.u; yawRate = dyn.r;
       this.slip = dyn.rearSlip + dyn.slide * 3;

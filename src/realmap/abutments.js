@@ -11,7 +11,7 @@ import { concreteLook } from './road-look.js';
 
 const MEDIAN_MAX = 14;   // as road.js: wider gaps are separated carriageways with their own inner slope
 
-export function buildAbutments(cws, { noRiverSlope = true } = {}) {
+export function buildAbutments(cws, { noRiverSlope = true, lowerAt = () => Infinity } = {}) {
   const T = new Tiles(500), cWall = new THREE.Color(0xa8a398);
   let walls = 0;
   for (const c of cws) {
@@ -28,7 +28,9 @@ export function buildAbutments(cws, { noRiverSlope = true } = {}) {
       // the outer slope's wedge: road.js' 1:2 earth slope, or on the river side the stone pitching
       const river = noRiverSlope && c.dir === 1;
       const toe = river ? out + 22.6 : out + EMB * 2, toeY = river ? -11.6 : -EMB - 0.3;
-      B.quad(P(k, out, top), P(k, toe, toeY), P(k, toe, foot), P(k, out, foot), face, null, cWall);
+      // (in steps, each no higher than the pitching beside it where a ramp cuts through the bank: riverside.js buildPitching)
+      const lip = (f) => { const p = P(k, out + (toe - out) * f, top + (toeY - top) * f); p[1] = Math.max(foot, Math.min(p[1], river ? lowerAt(p[0], p[2]) : Infinity)); return p; };
+      for (let n = 0; n < 12; n++) { const a = n / 12, b = (n + 1) / 12; B.quad(lip(a), lip(b), P(k, out + (toe - out) * b, foot), P(k, out + (toe - out) * a, foot), face, null, cWall); }
       if (sep) {
         const w = Math.min(EMB * 2, c.gap[k] - 0.5 + CW_IN);
         B.quad(P(k, lo, top), P(k, lo - w, -EMB - 0.3), P(k, lo - w, foot), P(k, lo, foot), face, null, cWall);
@@ -44,13 +46,16 @@ export function buildAbutments(cws, { noRiverSlope = true } = {}) {
     if (!o) break;
     const P = (k, off, y) => [c.x[k] + c.nx[k] * off, y + c.elevation(k), c.z[k] + c.nz[k] * off];
     for (let i = 0; i + 1 < c.n; i++) {
-      if (c.b[i] === 1 || c.b[i + 1] === 1 || c.gap[i] > MEDIAN_MAX) continue;
+      if (c.b[i] === 1 || c.gap[i] > MEDIAN_MAX) continue;   // the piece up to the abutment itself is bank too
       if (!ends.some(([x, z]) => Math.hypot(c.x[i] - x, c.z[i] - z) < 90)) continue;
-      // the partner's sample facing this one, across the median
-      const mx = c.x[i] - c.nx[i] * c.gap[i] * 2, mz = c.z[i] - c.nz[i] * c.gap[i] * 2;
-      let best = 1e9, bj = 0;
-      for (let j = 0; j < o.n; j++) { const d = (o.x[j] - mx) ** 2 + (o.z[j] - mz) ** 2; if (d < best) { best = d; bj = j; } }
-      if (best > 30 * 30 || o.b[bj] !== 1) continue;
+      // the partner's samples facing this piece, across the median: open below at either end is enough
+      const facing = (k) => {
+        const mx = c.x[k] - c.nx[k] * c.gap[k] * 2, mz = c.z[k] - c.nz[k] * c.gap[k] * 2;
+        let best = 30 * 30, at = -1;
+        for (let n = 0; n < o.n; n++) { const d = (o.x[n] - mx) ** 2 + (o.z[n] - mz) ** 2; if (d < best) { best = d; at = n; } }
+        return at >= 0 && (o.b[at] === 1 || o.b[Math.max(0, at - 1)] === 1);
+      };
+      if (!facing(i) && !facing(i + 1)) continue;
       const j = i + 1, B = T.get(c.x[i], c.z[i], 'conc'), foot = -EMB - 1.6;
       B.quad(P(i, -c.gap[i], -0.4), P(j, -c.gap[j], -0.4), P(j, -c.gap[j], foot), P(i, -c.gap[i], foot), [-c.nx[i], 0, -c.nz[i]], null, cWall);
       walls++;

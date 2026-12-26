@@ -1,7 +1,9 @@
 import { SpatialGrid } from './city.js';
 import { streetWidth } from './network.js';
 import { barrierSpan, jerseyBarrierMeshes } from '../world/jersey-barrier.js';
-import { bedHalf, joinRuns, plantedMedians } from './planted-median.js';
+import { DIVIDER } from './kurji-divider.js';
+import { SPRAY_LOTS } from '../gameplay/spray-lots.js';
+import { bedHalf, joinRuns, plantedMedians, underRamp } from './planted-median.js';
 
 const ELEVATED=/flyover|bridge|underpass|atal path/i;
 
@@ -42,16 +44,18 @@ export function medianRuns(world,{main,minGap,maxGap},emit) {
     if(!pair)return;
     const off=(best+s.half-pair.half)*.5;
     const px=x-s.tz*off,pz=z+s.tx*off, y=world.terrainAt(px,pz);
+    // A car turns into a drive-in garage across the whole road: the median is cut there.
+    if(SPRAY_LOTS.some(g=>{ const u=px-g.x,v=pz-g.z,c=Math.cos(g.yaw),n=Math.sin(g.yaw); return Math.abs(u*c-v*n)<6.5 && u*n+v*c>0 && u*n+v*c<20; }))return;
     // Leave junctions, ramps, marked cross streets and service accesses open.
     for(const b of nearby){
       if(b.road===s.road || b.road===pair.road)continue;
       const dx=px-b.x,dz=pz-b.z;
       const a=Math.max(0,Math.min(b.len,dx*b.tx+dz*b.tz));
-      const buffer=Math.abs(b.tx*s.tx+b.tz*s.tz)>.94?.38:3;
+      const buffer=Math.abs(b.tx*s.tx+b.tz*s.tz)<=.94?3:b.road.name===s.road.name?.38:1.1;   // a slip road beside it needs room for its cars
       if((dx-a*b.tx)**2+(dz-a*b.tz)**2<(b.half+buffer)**2)return;
     }
     if(world.trafficSurfaceAt(px,pz,y,.8)||world.containsBuilding?.(px,pz,.55)||
-       world.overheadAt(px,pz)!=null||world.landClassAt(px,pz)===1)return;
+       world.overheadAt(px,pz)!=null||underRamp(world,px,y,pz)||world.landClassAt(px,pz)===1)return;
     return [px,y,pz,best-s.half-pair.half];
   }
   for(const s of candidates){
@@ -92,9 +96,10 @@ class MedianWalls {
 
 export function cityMedians(world,{low=false}={}) {
   const strips=[], barrierPlacements=[], walls=new MedianWalls(world);
-  medianRuns(world,{main:road=>road.cls<=1,minGap:-.8,maxGap:4.5},(run,s)=>{
-    // Ashok Rajpath at the Kurji bridge has the low black and yellow block of kurji-divider.js
-    if(world.underpass?.list.length && run[0][0]>2380 && run[0][0]<2460 && run[0][2]<-3515 && run[0][2]>-3600)return;
+  medianRuns(world,{main:road=>road.cls<=1,minGap:-.5,maxGap:4.5},(run,s)=>{
+    // the Kurji - Digha road has its own low black and yellow block, with level stretches between (kurji-divider.js)
+    if(world.underpass?.list.length && /^ashok rajpath$/i.test(s.road.name||'') && run[0][0]>2380 && run[0][0]<3080 &&
+       run[0][2]<DIVIDER.zMax+10 && run[0][2]>DIVIDER.zMin)return;
     strips.push({name:s.road.name||'Arterial',points:run});
     walls.add(run,.31,.98,2.45);
     for(let i=0;i<run.length-1;i+=2){
@@ -102,11 +107,26 @@ export function cityMedians(world,{low=false}={}) {
     }
   });
   // The town's two-lane one-way pairs (Boring Road and its like) are parted by a planted bed.
-  const beds=[];
+  const beds=[], narrow=[];
   medianRuns(world,{main:road=>road.cls===2,minGap:1.7,maxGap:7},(run,s)=>beds.push({run,name:s.road.name||'Street'}));
   for(const {run,name} of joinRuns(world,beds)){
     strips.push({name,points:run,planted:true});
     walls.add(run,bedHalf(run),.46,bedHalf(run)+.75);
+  }
+  // Where the two carriageways leave no room for a bed the road still has its divider: the same thin wall of blocks.
+  medianRuns(world,{main:road=>road.cls===2,minGap:-.8,maxGap:1.7},(run,s)=>{
+    const free=run.map(p=>!walls.contains(p[0],p[2]));   // a bed was carried on through here
+    for(let a=0;a<run.length;a++){
+      if(!free[a])continue;
+      let b=a; while(free[b+1])b++;
+      const part=run.slice(a,b+1); a=b;
+      if(part.length<6)continue;
+      narrow.push(part); strips.push({name:s.road.name||'Street',points:part});
+    }
+  });
+  for(const run of narrow){
+    walls.add(run,.31,.98,1.2);
+    for(let i=0;i<run.length-1;i+=2)barrierSpan(barrierPlacements,run[i],run[Math.min(i+2,run.length-1)],.5);
   }
   const planted=plantedMedians(world,beds.map(b=>b.run),{low});
   world.medianTrees=planted.trees;

@@ -12,7 +12,7 @@ import { frontageIndex } from './localities.js';
 import * as THREE from 'three';
 import { inBazaar } from './market.js';
 import { rng } from '../core/geo.js';
-import { streetFootpath, streetWidth } from './network.js';
+import { streetWidth } from './network.js';
 import { HouseKit, FH, PLINTH, houseMaterials, paintForZone } from '../world/city-houses.js';
 import { CELL, cellUV } from '../world/city-atlas.js';
 import { GROUND } from './data.js';
@@ -21,11 +21,13 @@ import { onSprayLot } from '../gameplay/spray-lots.js';
 import { BOARD_SHELF, BOARD_TRADES, SIGN, signMaterial } from './sign-art.js';
 import { glowTexture, lightPool } from '../core/tex.js';
 import { boardFor, hoarding, posterRow, projectingSign, shopFront, shopLight, sign, wallPainting } from './shop-front.js';
-import { streetClutter } from './street-clutter.js';
+import { streetClutter, roadside } from './street-clutter.js';
+import { mast, plotScrub, yardLife } from './house-yard.js';
 import { underJunctionSpan } from './junction-spans.js';
 import { accentOf, cable, coil, drainPipe, flatBalcony, livedSurface, streetFronts, wallCables } from './facade-life.js';
 import { treadTown } from '../render/ground-pbr.js';
 import { drawInView, sortByCell } from '../render/index-range.js';
+import { Grow } from '../stream/grow.js';
 
 export const TILE = 160;
 
@@ -90,16 +92,16 @@ export function specFor(b, landmark) {
 class PolyKit extends HouseKit {
   constructor() { super({ ground: GROUND }); this.at(0, 0, 0); this.cx = 0; this.tiles = new Map(); }
   tile() {
-    if (!this.T) this.T = { W: new KBuf(true), D: new KBuf(false, true), G: new KBuf(true), S: new KBuf(true), L: new KBuf(true), E: new KBuf(true), O: new AOBuf(), solids: [], boards: [] };
+    if (!this.T) this.T = { W: new KBuf(true), D: new KBuf(false, true), Y: new KBuf(false), G: new KBuf(true), S: new KBuf(true), L: new KBuf(true), E: new KBuf(true), O: new AOBuf(), solids: [], boards: [], yards: [] };
     return this.T;
   }
 }
-class KBuf { constructor(uv, sorted) { this.P = []; this.N = []; this.C = []; this.U = uv ? [] : null; this.I = []; this.sorted = sorted; }
+class KBuf { constructor(uv, sorted) { this.P = new Grow(); this.N = new Grow(); this.C = new Grow(); this.U = uv ? new Grow() : null; this.I = new Grow(Uint32Array); this.sorted = sorted; }
   get empty() { return this.I.length === 0; }
   // One attribute at a time: a dressed street tile is too much to convert in a single frame.
   prepare(until) {
     if (this.sorted && !this.cells) {
-      this.sorting ||= sortByCell(this.P, this.I);
+      this.sorting ||= sortByCell(this.P.view(), this.I.view());
       let step;
       do { step = this.sorting.next(); if (!step.done && performance.now() > until) return false; } while (!step.done);
       this.cells = step.value; this.sorting = null;
@@ -108,15 +110,17 @@ class KBuf { constructor(uv, sorted) { this.P = []; this.N = []; this.C = []; th
     const g = this.g ||= new THREE.BufferGeometry();
     for (const [name, list, size] of [['position', this.P, 3], ['normal', this.N, 3], ['color', this.C, 3], ['uv', this.U, 2]]) {
       if (!list || g.attributes[name]) continue;
-      g.setAttribute(name, new THREE.Float32BufferAttribute(list, size));
+      g.setAttribute(name, new THREE.BufferAttribute(list.copy(), size));
       if (performance.now() > until) return false;   // always one step further, however late the call
     }
     return true;
   }
+  free() { for (const list of [this.P, this.N, this.C, this.U, this.I]) if (list?.a) list.free(); }
   geometry() {
     this.prepare(Infinity);
     const g = this.g;
-    g.setIndex(this.P.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(this.I, 1) : new THREE.Uint16BufferAttribute(this.I, 1));
+    g.setIndex(new THREE.BufferAttribute(this.I.copy(this.P.length / 3 > 65535 ? Uint32Array : Uint16Array), 1));
+    this.free();
     g.computeBoundingSphere();
     return g;
   }
@@ -142,6 +146,9 @@ class AOBuf { constructor() { this.P = []; this.C = []; this.I = []; }
 const LOOSE = { '0.11': 1.86, '-0.13': 2.11, '0.16': 2.4, '-0.19': 1.6, '0.07': 2.75 };   // how far under the power lines each cable hangs
 const wireDark = new THREE.Color(0x20282c), WHITEWASH = new THREE.Color(0xa8a49a), WIRE_HALF = .24;
 const col = new THREE.Color(), WHITE = new THREE.Color(1, 1, 1);
+// The skirting of a painted house: red oxide, black, chocolate or the bare cement.
+const SKIRT = [[1, 1, 1], [1, 1, 1], [.42, .21, .17], [.30, .30, .31], [.36, .27, .22], [.62, .72, .74]].map((c) => new THREE.Color(...c));
+const RUST = new THREE.Color(0x6b4430), LOUVRE = new THREE.Color(0x4a4d4c);
 const pick = (R, a) => a[(R() * a.length) | 0];
 
 // ctx: { R, role(ax, az, bx, bz, nx, nz) -> { role: 'party'|'street'|'open', cls, near } , groundAt }
@@ -168,6 +175,9 @@ function polyHouse(K, b, ctx) {
   let base = 0; for (const [x, z] of pts) base = Math.min(base, ctx.groundAt(x, z) - K.ground);
   base -= 0.35;
   const exposedEdges = [];
+  const skirt = brick || cement || shed ? WHITE : SKIRT[Math.abs(s.seed >> 6) % SKIRT.length];
+  // Flats away from the shopping streets stand on columns with the cars beneath.
+  const stilts = kind === 'apt' && !shopHouse && s.zone !== 'commercial-core' && Math.abs(s.seed >> 9) % 4 < 3;
   for (let i = 0; i < n; i++) {
     const A_ = pts[i], B_ = pts[(i + 1) % n];
     const L = Math.hypot(B_[0] - A_[0], B_[1] - A_[1]); if (L < 0.25) continue;
@@ -180,7 +190,7 @@ function polyHouse(K, b, ctx) {
     const nb = L < 1.7 ? 1 : Math.max(1, Math.round(L / 3.2));
     const door0 = (R() * nb) | 0;
     const comm = s.zone === 'commercial-core' || s.zone === 'ashok-bazaar' || s.zone === 'boring-patliputra';
-    const shops = role === 'street' && (!apt || (kind === 'apt' && L > 6)) && (!brick || ex.cls <= 2) && !shed && (shopHouse || (local && hash2(cx, cz) < .95) || (ex.cls <= 2 ? R() < (comm ? 0.86 : 0.7) : ex.cls <= 3 ? R() < (comm ? 0.52 : 0.32) : R() < 0.10));
+    const shops = role === 'street' && (!apt || (kind === 'apt' && L > 6)) && (!brick || ex.cls <= 2) && !shed && (shopHouse || (local && hash2(cx, cz) < .95) || (ex.cls <= 2 ? R() < (comm ? 0.93 : 0.86) : ex.cls <= 3 ? R() < (comm ? 0.56 : 0.38) : R() < 0.10));
     // The wall of a long outline is a row of houses: plot by plot, each with its own face (facade-life.js).
     const along = (k, out = 0) => [Lp[0] + (Rp[0] - Lp[0]) * k / nb + nx * out, Lp[1] + (Rp[1] - Lp[1]) * k / nb + nz * out];
     const whole = shed || gallery || kind === 'inst' || kind === 'temple' || role === 'party' || L / nb < 2.4;
@@ -194,7 +204,7 @@ function polyHouse(K, b, ctx) {
     const accent = accentOf(s.seed + i), pattern = 2 + (Math.abs(s.seed) >> 3) % 2, first = (Math.abs(s.seed) >> 5) % pattern;
     if (role !== 'party') exposedEdges.push({ A: A_, B: B_, L, ux, uz, nx, nz, role });
     // plinth band down to the ground
-    K.face(W, Lp, Rp, base, PLINTH, CELL.cement, WHITE, 0, (PLINTH - base) / 3.2);
+    K.face(W, Lp, Rp, base, PLINTH, CELL.cement, skirt, 0, (PLINTH - base) / 3.2);
     let lastShop = null;
     const front = [];
     for (let f = 0; f < floors; f++) {
@@ -202,7 +212,7 @@ function polyHouse(K, b, ctx) {
       for (let k = 0; k < nb; k++) {
         const fr = frontAt[k], { wall, dark, cement, winA, winB, door, shops, balc } = fr, isBrick = fr.brick || (halfBrick && fr.id === 0 && f === floors - 1);
         const out = f ? fr.out : 0, bl = along(k, out), br = along(k + 1, out);
-        let cell, win = false, c = isBrick || cement ? WHITE : wall;
+        let cell, win = false, mirrored = false, c = isBrick || cement ? WHITE : wall;
         if (gallery) cell = CELL.aptBlank;   // a museum's closed panelled walls (Bihar Museum's corten)
         else if (nb === 1 && L < 1.7) cell = isBrick ? CELL.brickPlain : apt ? CELL.aptBlank : plain;
         else if (shed) {
@@ -239,6 +249,7 @@ function polyHouse(K, b, ctx) {
           cell = CELL.local[local];
           win = false;
         }
+        if (stilts && !shops && f === 0 && k !== door && L / nb > 2) { const kept = hash2(cx + k * 2.3, cz + i); cell = kept < .2 ? CELL.aptBlank : CELL.frameOpen; mirrored = kept > .6; if (kept >= .2) c = WHITE; win = false; }   // here and there a bay is walled in for the guard
         // No two shops of the same name side by side (the choice moves on without another draw from R).
         if (f===0 && cell===lastShop) {
           const range = [CELL.shopOpen, CELL.shopShut, CELL.textiles].find((list) => list.includes(cell));
@@ -264,17 +275,18 @@ function polyHouse(K, b, ctx) {
           front.push([k, cell, bl, br, fr.out, board]);
         }
         K.face(W, bl, br, y0, y1, cell, c, 0, 1);
+        if (mirrored) { const n = W.U.length - 8, [ua, , ub] = cellUV(cell); for (let q = 0; q < 8; q += 2) W.U.a[n + q] = ua + ub - W.U.a[n + q]; }
         if (flat) flatBalcony(K, K.tile(), { x: (bl[0] + br[0]) / 2, z: (bl[1] + br[1]) / 2, ux, uz, nx, nz, half: L / nb * .47, y: y0, wall, accent: (Math.abs(s.seed) & 3) ? accent : wall, low: ctx.low });
-        if (f === 0 && fr.out) for (let q = 6; q < 12; q++) W.C[W.C.length - 12 + q] *= .62;   // under the floor built out above
+        if (f === 0 && fr.out) for (let q = 6; q < 12; q++) W.C.a[W.C.length - 12 + q] *= .62;   // under the floor built out above
         // contact AO: darken the plaster tint toward the foot of the ground floor (lanes darker)
-        if (f === 0) { const k0 = W.C.length - 12, a = lane || role === 'party' ? 0.62 : 0.78; for (let q = 0; q < 6; q++) W.C[k0 + q] *= a; }
+        if (f === 0) { const k0 = W.C.length - 12, a = lane || role === 'party' ? 0.62 : 0.78; for (let q = 0; q < 6; q++) W.C.a[k0 + q] *= a; }
         // Door reveal, recessed threshold and service hardware. Reuse the
         // tile detail batch and keep every step outside the carriageway.
-        if (!ctx.low && f===0 && role==='street' && cell===CELL.door && L/nb>2.2) {
+        if (!ctx.low && f===0 && role==='street' && (cell===CELL.door || cell===CELL.stairOpen || cell===CELL.brickDoor) && L/nb>2.2) {
           const x=(bl[0]+br[0])/2, z=(bl[1]+br[1])/2, bay=L/nb;
           const box=(u,v,h,half,depth,rise,paint)=>K.obox(D,x+ux*u+nx*v,h,z+uz*u+nz*v,ux,uz,half,rise,depth,paint,true);
           const edge=bay*.23;
-          const frame=wall.clone().multiplyScalar(.78);
+          const frame=(isBrick ? concrete : wall).clone().multiplyScalar(.78);
           for (const side of [-1,1]) box(side*edge,.047,1.63,.055,.062,1.12,frame);
           box(0,.086,2.8,edge+.11,.12,.065,frame);
           if (!lane && ctx.streetCls(x+nx*.63,z+nz*.63,edge+.15)<0) {
@@ -298,8 +310,17 @@ function polyHouse(K, b, ctx) {
         if (f > 0 && R() < 0.09) {   // desert cooler hung in the window
           const cc = col.setHex([0x9c9a8e, 0x7d8a8c, 0x8b6d4e, 0xb9b3a2][(R() * 4) | 0]).clone();
           K.obox(D, mx + nx * 0.36, y0 + 1.45, mz + nz * 0.36, ux, uz, 0.42, 0.45, 0.34, cc, true);
+          if (!ctx.low) {   // wet pads behind louvres on the front, and the angle-iron stand it rests on
+            const face = nx * .705, side = nz * .705, slat = cc.clone().multiplyScalar(.55);
+            for (let q = 0; q < 4; q++) K.obox(K.tile().Y, mx + face, y0 + 1.17 + q * .19, mz + side, ux, uz, .34, .06, .008, slat);
+            for (const u of [-.36, .36]) K.obox(K.tile().Y, mx + ux * u + nx * .36, y0 + .96, mz + uz * u + nz * .36, nx, nz, .36, .02, .02, LOUVRE, true);
+          }
         } else if (f > 0 && R() < (s.zone ? .15 : .08)) {   // split AC outdoor unit
           K.obox(D, mx + ux * bw * 0.32 + nx * 0.22, y0 + 0.55, mz + uz * bw * 0.32 + nz * 0.22, ux, uz, 0.4, 0.28, 0.16, col.setHex(0xd9d6cc).clone(), true);
+          if (!ctx.low) {   // the fan behind its guard
+            const x = mx + ux * (bw * .32 - .1) + nx * .384, z = mz + uz * (bw * .32 - .1) + nz * .384, r = .215, v = [0, 1, 2, 3, 4, 5].map((i) => [x - ux * Math.cos(i * 1.0472) * r, y0 + .55 + Math.sin(i * 1.0472) * r, z - uz * Math.cos(i * 1.0472) * r]);
+            for (const w of [[0, 1, 2, 3], [0, 3, 4, 5]]) K.quad(K.tile().Y, w.map((i) => v[i]), [nx, 0, nz], null, LOUVRE);
+          }
         }
       }
       for (const fr of fronts) {
@@ -341,6 +362,14 @@ function polyHouse(K, b, ctx) {
     if (!ctx.low && !shed && L > 3 && (role === 'street' || !lane) && role !== 'party' && !(anyShops && topY < PLINTH + FH * 1.5) && hash2(cx + i, cz) < .75) {
       const pier = Math.max(.25, Math.round(nb * .22) * L / nb), out = frontAt[Math.max(0, nb - 1 - Math.floor(pier * nb / L))].out;   // on the pier between two bays, or at the corner: never across a window
       ctx.serviceLine(K, A_[0] + ux * pier + nx * out, Math.min(topY - .5, PLINTH + FH * 1.55), A_[1] + uz * pier + nz * out, nx, nz);
+    }
+    if (!ctx.low && role !== 'party' && kind !== 'inst' && !gallery && kind !== 'temple') {
+      const busy = front.filter(([, cell]) => cell === CELL.door || cell === CELL.stairOpen || cell === CELL.brickDoor || SHOP_CELLS.has(cell)).map(([, , l, r]) => [(l[0] + r[0]) / 2, (l[1] + r[1]) / 2, L / nb * .45]);
+      K.tile().yards.push([K.ground, ctx, s, { A: A_, B: B_, L, ux, uz, nx, nz, role, lane, busy, forecourt: anyShops && ex.cls <= 2 }]);
+      if (stilts && !anyShops && L > 4) for (let k = 0; k <= nb; k++) {   // the columns stand proud, their feet painted for the cars
+        const [x, z] = along(k, .06), u = k === 0 ? -.16 : k === nb ? .16 : 0;
+        K.obox(D, x + ux * u, PLINTH + FH / 2 - .2, z + uz * u, ux, uz, .17, FH / 2 + .15, .13, WHITEWASH);
+      }
     }
     // roof slab lip, parapet (outer band, inner face, cap)
     for (const fr of fronts) {
@@ -447,7 +476,9 @@ function polyHouse(K, b, ctx) {
       if (frame) for (let k = 1, m = Math.round(L / 3.6); k < m; k++) { const t = k / m; cps.push([p[0] + (q[0] - p[0]) * t + (cx - p[0]) * 0.04, p[1] + (q[1] - p[1]) * t + (cz - p[1]) * 0.04]); }
     }
     for (const [x, z] of cps) {
-      K.box(D, x, topY + colH / 2, z, 0.15, colH / 2, 0.15, concrete);
+      K.box(D, x, topY + colH / 2, z, 0.125, colH / 2, 0.125, concrete);
+      // the bars left long for the storey after this one, bent a little by the wind and by hands
+      if (!ctx.low) for (const [a, c] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) K.cyl(D, x + a * .085, topY + colH - .02, z + c * .085, .014, .62 + hash2(x + a, z + c) * .5, 3, RUST, false);
     }
     if (frame) {   // brick walls half way up between the columns on some sides, a few courses on others
       for (const e of exposedEdges) {
@@ -472,6 +503,7 @@ function polyHouse(K, b, ctx) {
       }
     }
   }
+  if (!ctx.low && !s.unfinished && floors > 2 && s.area > 90 && kind !== 'inst' && hash2(cx * 1.7, cz) < .022) { const p = spot(.9, .9); if (p) mast(K, D, p[0], p[1], topY, 9 + hash2(cz, cx) * 4); }
   if (R() < 0.3) {   // dish antenna on a short mast
     const p = spot(0.4, 0.4);
     if (p) { K.box(D, p[0], topY + 0.5, p[1], 0.03, 0.5, 0.03, col.setHex(0x444444)); K.cyl(D, p[0], topY + 0.95, p[1], 0.32, 0.05, 8, col.setHex(0xd6d3cc)); }
@@ -765,7 +797,9 @@ export function realHouses(scene, { buildings, groundAt, streets, pois, streetCl
   for (const st of streets || []) {
     if (st.cls < 1 || st.cls > 4 || st.y || st.br) continue;
     // The poles keep to one side of the street. On a divided road that side can be the other carriageway: take the free one.
-    const reach = streetWidth(st) / 2 + streetFootpath(st) * .7 + .7, blockedOn = (side) => {
+    // A lane has no footpath: there they stand in the strip between the tar and the houses.
+    const strip = roadside(st);
+    const reach = streetWidth(st) / 2 + strip * .7 + .7, blockedOn = (side) => {
       let bad = 0, all = 0;
       for (let i = 1; i < st.pts.length; i++) { const [ax, az] = st.pts[i - 1], [bx, bz] = st.pts[i], L = Math.hypot(bx - ax, bz - az); if (L < 4) continue; all++; const x = (ax + bx) / 2 - (bz - az) / L * reach * side, z = (az + bz) / 2 + (bx - ax) / L * reach * side; if (streetCls(x, z, .56) !== -1 || (side < 0 && reserved?.(x, z, 1))) bad++; }
       return all ? bad / all : 1;
@@ -781,7 +815,7 @@ export function realHouses(scene, { buildings, groundAt, streets, pois, streetCl
         const x = ax + ux * next - uz * off, z = az + uz * next + ux * off;
         if (streetCls(x, z, .56) !== -1 || Math.hypot(x + 1815, z + 325) < 165) { prev = null; continue; }
         const beside = poleBeside(x, z), at = beside || { x, z };
-        const side = Math.sign(off), pole = { bare: !!beside, x: at.x, z: at.z, ux, uz, index: index++, prev, rx: uz * side, rz: -ux * side, lamp: st.cls <= 3 || index % 2 === 0, reach: streetFootpath(st) * .7 + 2.4, half: Math.min(11, streetWidth(st) / 2 + 5) };
+        const side = Math.sign(off), pole = { bare: !!beside, x: at.x, z: at.z, ux, uz, index: index++, prev, rx: uz * side, rz: -ux * side, lamp: st.cls <= 3 || index % 2 === 0, reach: strip * .7 + 2.4, half: Math.min(11, streetWidth(st) / 2 + 5) };
         const key = Math.floor(at.x / TILE) + ':' + Math.floor(at.z / TILE);
         if (!poleRows.has(key)) poleRows.set(key, []);
         poleRows.get(key).push(pole);
@@ -939,7 +973,29 @@ export function realHouses(scene, { buildings, groundAt, streets, pois, streetCl
   // poles, then one geometry per step. Prepare the completed meshes offscreen and publish
   // the whole tile together so a moving camera never sees walls or roofs partially drawn.
   const K = new PolyKit();
-  const PARTS = ['W', 'D', 'G', 'S', 'E', 'O', 'L'];
+  const PARTS = ['W', 'D', 'Y', 'G', 'S', 'E', 'O', 'L'], CLOSE = 55;   // how far from its quarter of a tile the small stuff of the yards is drawn
+  const last = new THREE.Vector3(Infinity, 0, Infinity);   // where the camera was when the tiles were last looked through
+  const closeBy = ({ x, z }) => Math.hypot(Math.max(0, Math.abs(x - last.x) - TILE / 4), Math.max(0, Math.abs(z - last.z) - TILE / 4)) < CLOSE;
+  // Pots, weeds and litter are many triangles and nothing from afar: one mesh for each quarter of the tile, over the
+  // same vertices.
+  const yardsFor = (T, t) => {
+    if (T.Y.empty) return [];
+    const all = T.Y.geometry(), P = all.attributes.position.array, index = all.index.array, parts = [[], [], [], []];
+    for (let i = 0; i < index.length; i += 3) { const v = index[i] * 3; parts[(P[v] > t.x ? 2 : 0) + (P[v + 2] > t.z ? 1 : 0)].push(index[i], index[i + 1], index[i + 2]); }
+    return parts.map((list, k) => {
+      if (!list.length) return null;
+      const g = new THREE.BufferGeometry(), box = g.boundingBox = new THREE.Box3(), p = new THREE.Vector3();
+      for (const name in all.attributes) g.setAttribute(name, all.attributes[name]);
+      g.setIndex(new THREE.BufferAttribute(new index.constructor(list), 1));
+      for (const v of list) box.expandByPoint(p.fromArray(P, v * 3));   // of its own triangles, not of the shared vertices
+      g.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+      const m = new THREE.Mesh(g, trimMat);
+      m.receiveShadow = true; m.castShadow = !low; m.matrixAutoUpdate = false; m.name = 'houses ' + t.k;
+      m.userData.yard = { x: t.x + (k & 2 ? 1 : -1) * TILE / 4, z: t.z + (k & 1 ? 1 : -1) * TILE / 4 };
+      m.visible = closeBy(m.userData.yard);
+      return m;
+    }).filter(Boolean);
+  };
   const meshFor = (T, part) => {
     const B = T[part];
     if (B.empty || (part === 'G' && low)) return null;
@@ -961,9 +1017,19 @@ export function realHouses(scene, { buildings, groundAt, streets, pois, streetCl
     while (J.i < t.list.length) {
       const b = t.list[J.i++];
       K.ground = GROUND + (b.groundRise || 0);
-      polyHouse(K, b, { low, streetCls, serviceLine, frontage, pole: poleBeside, role: role(b), party: (x, z) => party(x, z, b), groundAt });
+      polyHouse(K, b, { low, streetCls, reserved: (x, z, r) => !!reserved?.(x, z, r), occupied: (x, z, r) => !!api.occupied?.(x, z, r), serviceLine, frontage, pole: poleBeside, role: role(b), party: (x, z) => party(x, z, b), groundAt });
       K.ground = GROUND;
       if (performance.now() > until) { J.T = K.T; K.T = null; return false; }
+    }
+    // The yards after the walls, one side of a house at a time: each asks the world what already stands there.
+    for (const list = K.T?.yards || []; J.y < list.length;) {
+      const [ground, ...yard] = list[J.y++];
+      K.ground = ground; yardLife(K, ...yard); K.ground = GROUND;
+      if (performance.now() > until) { J.T = K.T; K.T = null; return false; }
+    }
+    if (!low && !J.scrubbed) {
+      J.scrub ||= plotScrub(K, { streetCls, groundAt, party: (x, z) => party(x, z, null), pole: poleBeside, reserved: (x, z, r) => !!reserved?.(x, z, r), occupied: (x, z, r) => !!api.occupied?.(x, z, r) }, t.x - TILE / 2, t.z - TILE / 2, TILE);
+      do { J.scrubbed = J.scrub.next().done; if (performance.now() > until) { J.T = K.T; K.T = null; return false; } } while (!J.scrubbed);
     }
     if (!J.poles) { poles(K, t.k); J.poles = true; J.T = K.T; if (performance.now() > until) { K.T = null; return false; } }
     if (clutter && !J.cluttered) {
@@ -974,7 +1040,8 @@ export function realHouses(scene, { buildings, groundAt, streets, pois, streetCl
     while (J.p < PARTS.length) {
       const B = J.T?.[PARTS[J.p]];
       if (B?.prepare && !B.empty && !B.prepare(until)) return false;
-      if (J.T) { const m = meshFor(J.T, PARTS[J.p]); if (m) J.out.push(m); }
+      if (J.T && PARTS[J.p] === 'Y') J.out.push(...t.yard = yardsFor(J.T, t));
+      else if (J.T) { const m = meshFor(J.T, PARTS[J.p]); if (m) J.out.push(m); }
       J.p++;
       if (J.p < PARTS.length && performance.now() > until) return false;
     }
@@ -995,26 +1062,32 @@ export function realHouses(scene, { buildings, groundAt, streets, pois, streetCl
     });
   };
   const solidify = (t) => { tread(t); t.solid = (t.solids || []).map((o) => api.addSolid?.(...o)).filter(Boolean); };
-  const begin = (t) => { K.job = { t, i: 0, poles: false, p: 0, T: null, out: [] }; };
+  const begin = (t) => { K.job = { t, i: 0, y: 0, poles: false, p: 0, T: null, out: [] }; };
   const publish = mesh => {
     scene.tileBounds?.add(mesh);
     scene.add(mesh);
   };
   const drop = (t) => {
     for (const m of t.meshes) { scene.tileBounds?.remove(m); scene.remove(m); m.geometry.dispose(); }
-    t.meshes = null;
+    t.meshes = t.yard = null;
     if (t.solid?.length) api.removeSolids?.(t.solid);
     treadTown(t.x - TILE / 2, t.z - TILE / 2, TILE, null);
     t.solid = null;
     for (let i = show.length - 1; i >= 0; i--) if (show[i].tile === t) show.splice(i, 1);
   };
   const list = [...tiles.values()];
-  const last = new THREE.Vector3(Infinity, 0, Infinity), pending = [];
+  const pending = [];
   let cursor = 0;
   const stats = { built: 0, live: 0 };
   const BUDGET = 2.5;   // ms of house building per frame
   const api = {
     stats, tiles: list, plaster: detailMat, poleNear: poleBeside,
+    rush: false,   // behind the loading screen: build with the whole frame
+    // metres to the nearest block whose houses are still to come (from the last update)
+    get missing() {
+      const at = (tile) => (tile ? Math.hypot(tile.x - last.x, tile.z - last.z) - TILE * .5 : Infinity);
+      return Math.min(at(K.job?.t), at(pending[cursor]?.[1]), at(show[0]?.tile));
+    },
     addBuildings(records) {
       const touched = new Set(records.map(insert));
       for (const b of records) polesUnder(b, touched);
@@ -1058,6 +1131,7 @@ export function realHouses(scene, { buildings, groundAt, streets, pois, streetCl
         last.copy(cam); pending.length = 0; cursor = 0;
         for (const tile of list) {
           const distance = Math.hypot(tile.x - cam.x, tile.z - cam.z);
+          for (const m of tile.yard || []) m.visible = closeBy(m.userData.yard);
           if (tile.meshes && distance > DROP) { drop(tile); stats.live--; }
           else if (!tile.meshes && distance < RANGE + TILE * 0.7 && tile !== K.job?.t) pending.push([distance, tile]);
         }
@@ -1069,7 +1143,7 @@ export function realHouses(scene, { buildings, groundAt, streets, pois, streetCl
       if (force) {
         for (const entry of show) { solidify(entry.tile); for (const mesh of entry.tile.meshes) publish(mesh); }
         show.length = 0;
-      } else if (show.length) {
+      } else while (show.length) {
         const entry = show[0], meshes = entry.tile.meshes;
         if (this.prewarm && entry.uploaded < meshes.length) {
           const mesh = meshes[entry.uploaded++], shown = mesh.material.visible;
@@ -1080,8 +1154,11 @@ export function realHouses(scene, { buildings, groundAt, streets, pois, streetCl
           show.shift(); solidify(entry.tile);
           for (const mesh of meshes) publish(mesh);
         }
+        if (!this.rush || performance.now() - start > 12) break;
       }
-      const until = force ? Infinity : start + (stats.live < 5 ? 6.0 : BUDGET);
+      // A house missing next to the player (after a jump, or at speed) is worth more of the frame than one at the horizon.
+      const next = K.job?.t || pending[cursor]?.[1], beside = next && Math.hypot(next.x - cam.x, next.z - cam.z) < TILE * 1.6;
+      const until = force ? Infinity : start + (this.rush ? 24 : stats.live < 5 || beside ? 6.0 : BUDGET);
       while (K.job || cursor < pending.length) {
         if (!K.job) begin(pending[cursor++][1]);
         if (!work(until)) break;

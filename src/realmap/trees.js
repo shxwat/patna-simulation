@@ -181,7 +181,7 @@ function treeSpots({ land, streets, index, R, quality, extra, built }) {
   return spots;
 }
 
-export function buildTrees({ land, streets, index, R, quality, extra = [], built = null, groundAt = null, streamed = false }) {
+export function buildTrees({ land, streets, index, R, quality, extra = [], built = null, groundAt = null, streamed = false, fit = (row) => row }) {
   const spots = streamed ? [] : treeSpots({ land, streets, index, R, quality, extra, built });
   // ---------- species ----------
   // kind 0 = neem (jacaranda-derived impostor + real limbs and leaf-cluster canopy); 1.. = procedural botany.js
@@ -211,6 +211,9 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
       const sc = s * (0.85 + R() * 0.25) * (k === 4 ? 0.9 : 1);
       _o.position.set(x, gy, z); _o.rotation.set(0, R() * 6.283, 0); _o.scale.setScalar(sc); _o.updateMatrix(); m = _o.matrix.clone();
       t = cc.setRGB(1, 1, 1).multiplyScalar(0.84 + R() * 0.2).clone(); t.r *= 0.96 + R() * 0.08;
+    }
+    { // clear of every road and deck (foliage-clearance.js); a tree with no room keeps its slot and is not drawn
+      const row = fit([k, ...m.elements]); if (row) m.fromArray(row, 1); else m.makeScale(0, 0, 0).setPosition(x, gy, z);
     }
     kindOf[i] = k; slotOf[i] = K_.list.length; K_.list.push(i); K_.M.push(m); K_.tint.push(t);
   });
@@ -347,7 +350,7 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
     place();
   };
   function mount(data) {
-    const rows = data.filter(row => row[0] < kinds.length);
+    const rows = data.filter(row => row[0] < kinds.length).map(row => fit(row)).filter(Boolean);
     if (!rows.length) return () => {};
     const rowsIn = rows.map((row) => [row[0], new THREE.Matrix4().fromArray(row, 1), new THREE.Color().fromArray(row, 17)]);
     const draw = treeCards(rowsIn, 'District tree impostors');

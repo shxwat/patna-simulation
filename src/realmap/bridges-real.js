@@ -1,4 +1,4 @@
-import { roundRampBends } from './ramp-curves.js';
+import { easeRampFeet, roundRampBends } from './ramp-curves.js';
 // Drivable bridges and flyovers of the real map, at their OpenStreetMap geometry (assets/osm/bridges.json).
 //  - J.P. Setu (Digha–Sonpur): the road inside one steel truss and over a second one that carries the railway
 //    (setu-truss.js), the concrete approach from the Digha loop climbing over the Ganga Path, and a train on the line.
@@ -102,7 +102,8 @@ function chains(list) {
   for (const q of pcs) q.len = span(q.p);
   // OSM splits a flyover where its layer tag changes (the Bailey Road Flyover: 123 m at layer 1, then 158 m at layer
   // 2). Pieces that meet node to node are one deck whatever their layers; only the long river bridges keep apart.
-  const sameDeck = (q, r) => q.b.layer === r.b.layer || (q.len < 1000 && r.len < 1000 && q.b.ends && r.b.ends);
+  // A record of tools/osm/flyovers.mjs is a whole deck already.
+  const sameDeck = (q, r) => !q.b.whole && !r.b.whole && (q.b.layer === r.b.layer || (q.len < 1000 && r.len < 1000 && q.b.ends && r.b.ends));
   const near = (a, b, previous, next) => {
     if (!previous || !next) return Math.hypot(a[0]-b[0],a[1]-b[1])<.35;
     return previous===next;
@@ -136,7 +137,7 @@ function chains(list) {
       }
     }
     out.push({
-      p, ends, tier:q.b.tier, foot:q.b.foot, width:q.b.width, raised:q.b.raised, ids:mem.map(m=>m.b.id), nodes:new Set(mem.flatMap(m=>m.b.nodes||[])),
+      p, ends, tier:q.b.tier, foot:q.b.foot, width:q.b.width, whole:q.b.whole, wide:q.b.wide, rise:q.b.rise, slope:q.b.slope, depth:q.b.depth, raised:q.b.raised, ids:mem.map(m=>m.b.id), nodes:new Set(mem.flatMap(m=>m.b.nodes||[])),
       grade:ends.map(id=>mem.map(m=>m.b.atGrade?.[m.b.ends?.indexOf(id)]).find(Boolean)||null), members: mem.map((m) => m.k), name: mem.map((m) => m.b.n).find((n) => n) || '',
       lanes: Math.max(...mem.map((m) => m.b.lanes || 2)), oneway: mem.every((m) => m.b.oneway), layer: Math.max(...mem.map((m) => m.b.layer || 1)),
     });
@@ -247,6 +248,8 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
     // at the Gandhi Setu's height (navigation clearance on National Waterway 1), not 7.5 m over the riverbed
     d.river = kind === 'fly' && !ch.foot && /Kacchi|Bidupur/i.test(ch.name || '') && len > 1200;
     d.hwV = ch.foot ? Math.max(.8,ch.width/2) : Math.max(1, lanes) * 1.75 + (ch.oneway ? 1.75 : 2.25);
+    if (ch.wide) d.hwV = ch.wide / 2;
+    d.whole = ch.whole; d.rise = ch.rise; d.slope = ch.slope; d.depth = ch.depth || 2.2;   // depth: underside of the girder below the road
     if (kind === 'atal' && ch.oneway) d.hwV = atalCarriagewayWidth(lanes) / 2 + BAR;
     // 9.1 m between the barriers, of which sand leaves about 7.5 m (aerial, and one report of 9.075 m)
     if (kind === 'jp') { d.hwV = 5; roundBends(p); }
@@ -362,7 +365,7 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
     }
   }
   for (const d of decks) {
-    const n = d.p.length, y = new Float64Array(n), G = d.kind === 'jp' || d.kind === 'gs' || d.river ? 0.04 : 0.06;
+    const n = d.p.length, y = new Float64Array(n), G = d.kind === 'jp' || d.kind === 'gs' || d.river ? 0.04 : d.slope || 0.06;
     // the climb spreads over the whole approach
     const rise = d.kind === 'jp' ? (JP_H - JP_FOOT) / (deckNearest(d, ...SETU_START).s - 25) : G;
     if (d.foot && d.raised?.some(Boolean)){
@@ -374,7 +377,7 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
     if (d.slip) { d.y = Float64Array.from(d.p, ([x, z]) => mainHeight(x, z)); continue; }
     for (let i = 0; i < n; i++) {
       const [x, z] = d.p[i];
-      let t = d.kind === 'jp' ? JP_H : d.kind === 'gs' ? GS_H : tAt(x, z) + (d.tier === 2 ? 15.8 : d.layer >= 2 ? 9 : FLY);
+      let t = d.kind === 'jp' ? JP_H : d.kind === 'gs' ? GS_H : tAt(x, z) + (d.rise || (d.tier === 2 ? 15.8 : d.layer >= 2 ? 9 : FLY));
       if (overGP(x, z, 4)) t = Math.max(t, d.kind === 'jp' ? JP_H : CROSS);
       if (d.river && (water(x, z) || land.classAt(x, z) === 1 || land.classAt(x, z) === 2)) t = Math.max(t, GS_H);
       y[i] = t;
@@ -512,7 +515,7 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
     });
     if(extra.size){records=records.map((r,i)=>extra.has(i)?{...r,pins:[...(r.pins||[]),...extra.get(i)]}:r);links=decode(records);}
   }
-  roundRampBends(links);
+  roundRampBends(links); easeRampFeet(links);
   const linkIndex=new LinkIndex([...links,...decks]);
   const embankmentEnds = new Set(links.filter(link => link.embankment)
     .flatMap(link => [link.nodeIds[0], link.nodeIds.at(-1)]));
@@ -721,6 +724,7 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
     const two = !d.oneway, lanesN = Math.max(1, d.lanes || 2);
     const bailey = /Bailey Road/i.test(d.name);
     const truss = d.truss || null;     // [s0, s1] of a steel truss span section (no concrete girder there)
+    let wasFilled = false;
     for (let i = 0; i + 1 < n; i++) {
       const a = F[i], b = F[i + 1], mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2, sm = (a.s + b.s) / 2;
       const D = T.get(mx, mz, d.kind === 'jp' ? 'setuDeck' : 'deck'), C = T.get(mx, mz, 'conc');
@@ -771,7 +775,12 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
           // solid: these decks are too low for the rule that keeps vehicles on a flyover
           const [dx, dz] = [to[0] - from[0], to[2] - from[2]], l = Math.hypot(dx, dz);
           if (l > .05) columns.push({ x: (from[0] + to[0]) / 2, z: (from[2] + to[2]) / 2, hw: .14, hl: l / 2, yaw: Math.atan2(dx, dz), bottom: Math.min(from[1], to[1]) - .3, top: Math.max(from[1], to[1]) + .9 });
-        } else barrierSpan(whiteAndBlack(d, sm) ? whiteBarriers : barrierPlacements, from, to, BAR);
+        } else {
+          barrierSpan(whiteAndBlack(d, sm) ? whiteBarriers : barrierPlacements, from, to, BAR);
+          // Near its ends a deck is too low for the rule that keeps vehicles on a flyover: there the blocks are solid themselves.
+          const [dx, dz] = [to[0] - from[0], to[2] - from[2]], l = Math.hypot(dx, dz);
+          if (l > .05 && Math.min(a.y - tAt(a.x, a.z), b.y - tAt(b.x, b.z)) < 1.6) columns.push({ x: (from[0] + to[0]) / 2, z: (from[2] + to[2]) / 2, hw: BAR / 2, hl: l / 2, yaw: Math.atan2(dx, dz), bottom: Math.min(from[1], to[1]) - .3, top: Math.max(from[1], to[1]) + .85 });
+        }
         // The instanced GLB supplies the visible Jersey profile. Keep the deck fascia underneath it.
         C.quad(at(a, sg * hw, 0), at(b, sg * hw, 0), at(b, sg * hw, -0.62), at(a, sg * hw, -0.62), latN(a, sg), null, cSlab);
       }
@@ -786,13 +795,21 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
       // below the slab: ramp walls near the ground, a box girder on the approaches, nothing under a steel truss
       const ga = tAt(a.x, a.z), gb = tAt(b.x, b.z), clear = Math.min(a.y - ga, b.y - gb);
       const inTruss = truss && sm > truss[0] && sm < truss[1];
-      if (clear < 3.2 && network.check(mx, mz, hw, (ga + gb) / 2 + 0.1, (a.y + b.y) / 2 - 0.62, d)) {
+      // The ramps of the main road flyovers run close beside their surface roads: only a road through the middle keeps one open.
+      const filled = clear < 3.2 && network.check(mx, mz, d.whole ? hw * .4 : hw, (ga + gb) / 2 + 0.1, (a.y + b.y) / 2 - 0.62, d);
+      // the abutment: an end wall where the fill stops and the open span begins
+      if (d.whole && i && filled !== wasFilled) {
+        const way = filled ? -1 : 1;
+        C.quad(at(a, -hw, -.62), at(a, hw, -.62), atY(a, hw, ga - .4), atY(a, -hw, ga - .4), [a.tx * way, 0, a.tz * way], null, cGird);
+      }
+      wasFilled = filled;
+      if (filled) {
         for (const sg of [-1, 1]) C.quad(at(a, sg * hw, -0.62), at(b, sg * hw, -0.62), atY(b, sg * hw, gb - 0.4), atY(a, sg * hw, ga - 0.4), latN(a, sg), null, cGird);
         // The drawn walls close the ramp to the ground, so its fill is solid below the deck.
         const top = Math.min(a.y, b.y) - 0.3, floor = Math.min(ga, gb);
         if (top - floor > 0.4) column(mx, mz, (b.s - a.s) / 2, hw, a.tx, a.tz, floor - 0.4, top);
       } else if (!inTruss) {
-        const gw = d.kind === 'jp' || d.kind === 'gs' ? 0.72 : 0.66, gb2 = d.kind === 'jp' ? 0.42 : 0.4, gd = d.kind === 'jp' ? -2.4 : -2.2;
+        const gw = d.kind === 'jp' || d.kind === 'gs' ? 0.72 : 0.66, gb2 = d.kind === 'jp' ? 0.42 : 0.4, gd = d.kind === 'jp' ? -2.4 : -d.depth;
         for (const sg of [-1, 1]) C.quad(at(a, sg * hw * gw, -0.62), at(b, sg * hw * gw, -0.62), at(b, sg * hw * gb2, gd), at(a, sg * hw * gb2, gd), [a.lx * sg, -0.6, a.lz * sg], null, cGird);
         C.quad(at(a, -hw * gb2, gd), at(a, hw * gb2, gd), at(b, hw * gb2, gd), at(b, -hw * gb2, gd), DOWN, null, cGird);
       }
@@ -806,7 +823,7 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
       next = f.s + span;
       if (truss && f.s > truss[0] - 8 && f.s < truss[1] + 8) continue;
       if (d.overDeck && d.overDeck.some(s => Math.abs(f.s - s) < 18)) continue;   // the deck below is in the way
-      const g = tAt(f.x, f.z), top = f.y - (d.kind === 'jp' ? 2.4 : 2.2);
+      const g = tAt(f.x, f.z), top = f.y - (d.kind === 'jp' ? 2.4 : d.depth);
       if (top - g < 2.2) continue;
       // Paired side columns bear on the lower deck edge beams. Keep the
       // middle of both carriageways clear and put lights beneath the crosshead.

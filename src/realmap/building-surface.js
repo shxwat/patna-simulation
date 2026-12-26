@@ -10,6 +10,40 @@ function terraceLip(batch, ax, az, bx, bz, top, parapet, normal, color) {
   batch.quad(a, b, c, d, [0, 1, 0], plainUV, color);
   batch.quad(d, c, [c[0], top, c[2]], [d[0], top, d[2]], [-normal[0], 0, -normal[2]], plainUV, color);
 }
+// Which way a house looks. A tile's streets are laid before its houses (street-worker.js), in the same batches: their
+// triangles are read once into a grid of 1.5 m, tar and footpath apart, and a wall looks for them straight ahead.
+export const SHOP_BAYS = 10, HOME_BAYS = [4, 8];   // bays in the shop strip (shopTextures), and where its two pairs of gate and window stand
+const LANE = 1, MAIN = 2, CELL = 1.5, FOOTPATH_U = 6;   // street-surface.js writes layer + 1 into u
+const plans = new WeakMap();
+function streetPlan(T) {
+  if (plans.has(T)) return plans.get(T);
+  let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity; const laid = [];
+  for (const groups of T.map.values()) { const s = groups.get('street'); if (s?.count) laid.push(s); }
+  for (const { pos: p } of laid) for (let i = 0; i < p.length; i += 3) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); z0 = Math.min(z0, p[i + 2]); z1 = Math.max(z1, p[i + 2]); }
+  const w = Math.ceil((x1 - x0) / CELL) + 1, h = Math.ceil((z1 - z0) / CELL) + 1;
+  if (!laid.length || w * h > 4e6) { plans.set(T, null); return null; }
+  const cells = new Uint8Array(w * h);
+  for (const { pos: p, uv, idx } of laid) for (let t = 0; t < idx.length; t += 3) {
+    const [a, b, c] = [idx[t] * 3, idx[t + 1] * 3, idx[t + 2] * 3], kind = Math.round(uv[idx[t] * 2]) === FOOTPATH_U ? MAIN : LANE;
+    const ax = (p[a] - x0) / CELL, az = (p[a + 2] - z0) / CELL, bx = (p[b] - x0) / CELL, bz = (p[b + 2] - z0) / CELL, cx = (p[c] - x0) / CELL, cz = (p[c + 2] - z0) / CELL;
+    const area = (bx - ax) * (cz - az) - (cx - ax) * (bz - az); if (Math.abs(area) < 1e-4) continue;
+    for (let i = Math.floor(Math.min(ax, bx, cx)); i <= Math.max(ax, bx, cx); i++) for (let j = Math.floor(Math.min(az, bz, cz)); j <= Math.max(az, bz, cz); j++) {
+      const x = i + .5, z = j + .5, u = ((bx - x) * (cz - z) - (cx - x) * (bz - z)) / area, v = ((cx - x) * (az - z) - (ax - x) * (cz - z)) / area;
+      if (u >= -.05 && v >= -.05 && u + v <= 1.05 && cells[i * h + j] < kind) cells[i * h + j] = kind;
+    }
+  }
+  const plan = { x0, z0, w, h, cells }; plans.set(T, plan); return plan;
+}
+function frontOf(T, ax, az, bx, bz) {
+  const plan = streetPlan(T), L = Math.hypot(bx - ax, bz - az); if (!plan || L < 3) return 0;
+  const nx = (bz - az) / L, nz = -(bx - ax) / L;
+  for (let d = .1; d < 9; d += d < 3 ? .5 : 1.2) {   // a narrow footpath may begin right at the wall
+    const i = Math.floor(((ax + bx) / 2 + nx * d - plan.x0) / CELL), j = Math.floor(((az + bz) / 2 + nz * d - plan.z0) / CELL);
+    const kind = i >= 0 && j >= 0 && i < plan.w && j < plan.h ? plan.cells[i * plan.h + j] : 0;
+    if (kind) return kind === LANE && d > 6 ? 0 : kind;
+  }
+  return 0;
+}
 // ---------------------------------------------------------------- buildings
 // rec: { pts (CCW), h, type, name, osm }
 // far LOD: one quad per wall, whole bays per wall (no stretching), inset `inset` m so the near detail
@@ -59,18 +93,26 @@ export function extrude(T, b, col, base = GROUND - 0.4, inset = 0) {
       terraceLip(B, ax, az, bx, bz, top, parapet, want, coping);
     }
   }
-  // ground-floor shop fronts (shutters / open shops) on commercial buildings
-  if (b.type === 3 || b.shop) {
-    const S = T.get(cx, cz, 'shop');
+  // Ground floor towards the street: shops and gates on a road with a footpath, a gate and a barred window on a lane. The
+  // near house replaces it; from afar, and until that is built, the wall would show windows down to the ground.
+  const trade = b.type === 3 || b.shop, sides = pts.map(([ax, az], i) => frontOf(T, ax, az, ...pts[(i + 1) % n]));
+  const closed = /^(shed|temple|inst)$/.test(b.spec?.kind) || b.noDetail || b.type === 4 || b.type === 7 || b.h < 3.4;
+  if (trade || (!closed && sides.some(Boolean))) {
+    const S = T.get(cx, cz, 'shop'), all = trade && !sides.some(Boolean), y0 = Math.max(base + .4, GROUND - 6), y1 = y0 + 3;
     // Keep signs intact at corners, including buildings with fractional seeds.
-    let u = seed % 4;
+    let u = seed % SHOP_BAYS;
     for (let i = 0; i < n; i++) {
-      const [ax, az] = pts[i], [bx, bz] = pts[(i + 1) % n], L = Math.hypot(bx - ax, bz - az);
-      if (L < 3) continue;
-      const ox = (bz - az) / L * 0.06, oz = -(bx - ax) / L * 0.06, y0 = GROUND, y1 = GROUND + 3.0;
-      const u0 = u, u1 = u0 + Math.round(L / 3.6); u = u1;
-      // From outside a CCW footprint, B is screen-left.
-      S.quad([ax + ox, y0, az + oz], [bx + ox, y0, bz + oz], [bx + ox, y1, bz + oz], [ax + ox, y1, az + oz], [ox, 0, oz], [[u1 / 4, 0], [u0 / 4, 0], [u0 / 4, 1], [u1 / 4, 1]]);
+      const [ax, az] = pts[i], [bx, bz] = pts[(i + 1) % n], dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz);
+      if (L < 3 || !(all || sides[i])) continue;
+      const ox = dz / L * 0.06, oz = -dx / L * 0.06, bays = Math.max(1, Math.round(L / 3.6)), home = !trade && sides[i] === LANE;
+      const run = home ? 2 : bays;   // a lane repeats the gate and its window; a shopping street walks through all bays
+      for (let k = 0; k < bays; k += run) {
+        const m = Math.min(run, bays - k), f0 = k / bays, f1 = (k + m) / bays, from = home ? HOME_BAYS[(seed >>> 5) & 1] : u;
+        const lx = ax + dx * f0 + ox, lz = az + dz * f0 + oz, rx = ax + dx * f1 + ox, rz = az + dz * f1 + oz, u0 = from / SHOP_BAYS, u1 = (from + m) / SHOP_BAYS;
+        // From outside a CCW footprint, B is screen-left.
+        S.quad([lx, y0, lz], [rx, y0, rz], [rx, y1, rz], [lx, y1, lz], [ox, 0, oz], [[u1, 0], [u0, 0], [u0, 1], [u1, 1]]);
+      }
+      u += bays;
     }
   }
   // flat roof (slightly darker; uv points at a window-free texel)

@@ -24,7 +24,8 @@ export function coverTrees(tile, land, world, foliage, low) {
     const index=cell*land.w+col, c=land.cover[index], cls=land.data[index];
     if (!c || (cls!==0 && cls!==3 && cls!==6 && cls!==7)) continue;
     const verge=c===40 && (land.cover[index+1]!==40 || land.cover[index+land.w]!==40);
-    const probability=c===10 ? .89 : c===20 ? .35 : verge ? .17 : c===30 ? .045 : .012;
+    // Built-up pixels too: from the air every second courtyard of the old colonies has its neem, mango or drumstick.
+    const probability=c===10 ? .89 : c===20 ? .35 : verge ? .17 : c===30 ? .045 : c===50 ? .034 : .012;
     if (random()>probability*(low ? .51 : 1) || !world.offRoad(x,z) ||
         world.containsBuilding(x,z,2) || world.buildingWaterAt(x,z)) continue;
     const k=key(x,z);

@@ -1,7 +1,11 @@
 import { frameBudget, Job } from '../core/frame-budget.js';
 import { settings } from '../core/settings.js';
 import * as THREE from 'three';
+import { horizon } from './horizon.js';
 import { streetLiftAt } from '../realmap/street-surface.js';
+
+const BLOCKS = 2500;   // of the far skyline written per frame, well under a millisecond
+const SOON = 220;   // metres
 
 export class StreetTiles {
   constructor(scene, material, manifest, base, terrain, land, river, budget, courtModel, buildingFloodplain, strips) {
@@ -26,6 +30,8 @@ export class StreetTiles {
     this.workerInit = { grid: { nx, nz, x0, z0, G, h }, river, courtModel, buildingFloodplain, strips,
       land: { x0: land.x0, z0: land.z0, h: land.h, w: land.w, cell: land.cell, data: land.data } };
     this.running = new Map(); this.queue = []; this.ready = [];
+    this.steps = [];   // what is left to do for a published tile, one step a frame: see later()
+    this.waiting = new Set(); this.blocks = 0;   // skylines still to be put up, and how many blocks this frame may write
     this.serial = this.bytes = this.evictions = this.retryAt = 0;
     this.failed = 0;
     // Failures in a row since the last download that worked: the whole queue then waits longer each time instead
@@ -64,6 +70,12 @@ export class StreetTiles {
       }
     };
   }
+  // For onInstall: a tile further off than SOON can get its trees a frame or two after its walls, where nobody can tell,
+  // instead of everything in one long frame. Nearer, or right after a jump, it happens at once.
+  later(tile, step) {
+    if (frameBudget.active && !this.teleported && tile.distance > SOON) this.steps.push({ tile, step });
+    else step();
+  }
   setCinematicLookahead(points) {
     this.cinematicLookahead = points;
   }
@@ -101,11 +113,16 @@ export class StreetTiles {
     this.queue = this.tiles.filter(t => t.wanted && !t.mesh && !t.pending && !(t.retryAt > now))
       .sort((a, b) => a.priority - b.priority);
   }
-  showFallback(tile) {
+  showFallback(tile, now = false) {
     const field = tile.coarseOnly ? 'coarse' : 'proxy';
     const range = Math.min(tile.horizon ?? Infinity, tile.coarseOnly ? 5500 : 3500);
     const show = !tile.published && tile.distance < range;
-    if (show) this.ensureSkyline?.(tile,field);
+    if (show && !tile[field] && this.ensureSkyline) {
+      // Until its turn comes, whatever stood there stays. A district that has just been dropped cannot wait.
+      if (now || !frameBudget.active || this.blocks > 0) this.blocks -= this.ensureSkyline(tile,field);
+      else { this.waiting.add(tile); return; }
+    }
+    this.waiting.delete(tile);
     for (const key of ['proxy','coarse']) {
       const mesh = tile[key];
       if (!mesh) continue;
@@ -128,11 +145,15 @@ export class StreetTiles {
   update(focus, actor) {
     if (!this.worker && performance.now() >= this.restartAt) this.startWorker();
     if (!this.worker) return;
+    this.teleported = focus.teleported;
+    this.blocks = focus.teleported ? BLOCKS * 6 : BLOCKS;
+    if (this.waiting.size) for (const tile of [...this.waiting].sort((a, b) => a.distance - b.distance)) { this.showFallback(tile); if (this.blocks <= 0) break; }
     if (!this.last || focus.teleported || Math.hypot(focus.x - this.last.x, focus.z - this.last.z) > 35 ||
         performance.now() >= this.retryAt) {
       this.last = { x: focus.x, z: focus.z }; this.retryAt = performance.now() + 750;
       this.plan(focus, actor);
     }
+    if (this.steps.length && frameBudget.take(Job.tile)) { this.steps.shift().step(); return; }
     const nextTile=this.warming || this.ready[0]?.tile;
     const canWork=nextTile && frameBudget.take(Job.tile,focus.teleported || nextTile.distance<180);
     if (canWork && this.warming) {
@@ -148,6 +169,7 @@ export class StreetTiles {
           if (tile.proxy) tile.proxy.visible = false;
           if (tile.coarse) tile.coarse.visible = false;
           tile.trees = null; tile.published = true; this.updateRoadCoverage(tile, true); this.onRoadCoverage?.(tile); this.warming = null;
+          horizon.add(tile.key, tile.mesh.children.filter(mesh => mesh.material === this.materials.bld));
         }
       }
     }
@@ -200,9 +222,11 @@ export class StreetTiles {
     tile.mesh = group; tile.cost = bytes; this.bytes += bytes;
   }
   drop(tile) {
+    horizon.remove(tile.key);
+    this.steps = this.steps.filter(entry => entry.tile !== tile);
     if (tile.published) this.onDrop?.(tile, tile.records);
     this.updateRoadCoverage(tile, false);
-    tile.published = false; this.showFallback(tile); this.onRoadCoverage?.(tile);
+    tile.published = false; this.showFallback(tile, true); this.onRoadCoverage?.(tile);
     tile.records = tile.trees = tile.contact = null;
     this.walk.delete(tile.key); tile.mesh.removeFromParent();
     for (const m of tile.mesh.children) {

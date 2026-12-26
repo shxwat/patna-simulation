@@ -220,6 +220,7 @@ export function createFastTravel(game) {
         T.hold = true;
         if (mode === 'car' && (game.occupiedFor(car)(pick(car)) || Math.hypot(car.x - p.x, car.z - p.z) > 1.5)) { tried.add(at.spot); continue; }
         landed = at;
+        await game.settle?.(4000);
       }
       if (landed) game.env.advance?.(minutes * 60000);
       else {

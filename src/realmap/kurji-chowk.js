@@ -131,7 +131,7 @@ export function kurjiChowk(scene, W, terrain, solid, { low = false } = {}) {
       const x = (p.x + best[0]) / 2, z = (p.z + best[1]) / 2;
       if (last && Math.hypot(x - last[0], z - last[1]) < .5) continue;
       last = [x, z];
-      const cut = d < 5.2 || d > 11 || W.dividerAt?.(x, z) || W.overheadAt?.(x, z) != null || W.streets.some((r) => { if (r.br || r.ow && r.pts.length > 4) return false; for (let i = 1; i < r.pts.length; i++) { const [ax, az] = r.pts[i - 1], [bx, bz] = r.pts[i], l2 = (bx - ax) ** 2 + (bz - az) ** 2 || 1, t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / l2)); if (Math.hypot(ax + (bx - ax) * t - x, az + (bz - az) * t - z) < 4.6 && Math.min(near([ax, az], x, z), near([bx, bz], x, z)) < 9) { const e = r.pts.some((q) => near(q, x, z) < 4.4); if (e) return true; } } return false; });
+      const cut = d < 5.2 || d > 11 || W.dividerAt?.(x, z) || W.overheadAt?.(x, z) != null || W.streets.some((r) => { if (r.br || r.ow && r.pts.length > 4) return false; for (let i = 1; i < r.pts.length; i++) { const [ax, az] = r.pts[i - 1], [bx, bz] = r.pts[i], l2 = (bx - ax) ** 2 + (bz - az) ** 2 || 1, t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / l2)); if (Math.hypot(ax + (bx - ax) * t - x, az + (bz - az) * t - z) < 4.6 && Math.min(near([ax, az], x, z), near([bx, bz], x, z)) < 9) { const e = r.pts.some((q) => near(q, x, z) < 5.2); if (e) return true; } } return false; });
       if (cut) { if (run.length > 12) runs.push(run); run = []; } else run.push([x, z]);
     }
     if (run.length > 12) runs.push(run);

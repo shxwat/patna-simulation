@@ -121,7 +121,8 @@ export class Navigation {
   }
   warm() {
     const paths = this.traffic.paths;
-    for (let i = 0; i < 4 && this.buildCursor < paths.length; i++) {
+    // one long road through the city can take many milliseconds, a lane almost none
+    for (const until = performance.now() + .7; this.buildCursor < paths.length && performance.now() < until;) {
       const p = paths[this.buildCursor++];
       if (this.index.has(p)) this.exits(p);
     }

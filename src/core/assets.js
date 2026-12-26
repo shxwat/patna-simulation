@@ -644,12 +644,42 @@ async function finishHighModel(name, pending) {
     A.veh[name].hi = h;
   } catch (e) { delete _hiLoading[name]; console.warn('hi', name, e); }
 }
+// The far version of each traffic car (tools/vehicles/bake-far.mjs): its own outline, painted in the same paint
+// as the model seen close by, so a car does not change shape and colour as it drives up.
+const FAR_TRIM = new THREE.MeshStandardMaterial({ name: 'Far vehicle trim', vertexColors: true, roughness: .5, metalness: .08 });
+function fitFarModels(gltf) {
+  for (const node of gltf.scene.children) {
+    const vd = A.veh[node.name.replace(/^far_/, '')];
+    if (!vd) continue;
+    const parts = [];
+    node.updateMatrixWorld(true);
+    node.traverse((o) => {
+      if (!o.isMesh) return;
+      const painted = /_paint/.test(o.name), mat = painted ? vd.parts.find((part) => part.mat.userData.paint && !part.mat.map)?.mat : FAR_TRIM;
+      if (!mat) return;
+      // stored as small integers in a scaled node: plain metres from here on
+      const geo = o.geometry.clone(), { position, normal } = geo.attributes, p = new THREE.Vector3(), count = position.count;
+      const metres = new Float32Array(count * 3), facing = new Float32Array(count * 3), turn = new THREE.Matrix3().getNormalMatrix(o.matrixWorld);
+      for (let i = 0; i < count; i++) {
+        p.fromBufferAttribute(position, i).applyMatrix4(o.matrixWorld).toArray(metres, i * 3);
+        p.fromBufferAttribute(normal, i).applyMatrix3(turn).normalize().toArray(facing, i * 3);
+      }
+      geo.setAttribute('position', new THREE.BufferAttribute(metres, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(facing, 3));
+      geo.boundingBox = geo.boundingSphere = null;
+      parts.push({ geo, mat });
+    });
+    // the painted panels carry the instance colour: they come first, as in the near model
+    parts.sort((a, b) => (b.mat !== FAR_TRIM) - (a.mat !== FAR_TRIM));
+    vd.far = { parts, head: vd.head, tail: vd.tail, node: vd.node, lift: vd.lift, W: vd.W, H: vd.H, L: vd.L };
+  }
+}
 async function loadVehicles(quality, requested) {
   const hero = requested && (CARS.includes(requested) || Object.values(VARIANTS).some(list => list.includes(requested))) ? requested : 'Fortuner';
   // Start the original player model alongside the base traffic pack. Its materials
   // are registered after the base model so both LODs still share the same variant.
   const pendingHero = !quality.low && hasHighModel(hero) ? loader.loadAsync(highSource(hero)) : null;
   pendingHero?.catch(() => {}); // The loader below owns fallback and reporting.
+  const far = loader.loadAsync(ROOT + 'assets/models/cars/far.glb').catch((e) => console.warn('[vehicles] far models', e.message));
 
   const [g, carGroups] = await Promise.all([
     delivery.traffic ? loadModels(new URL('assets/models/', ROOT), ['traffic'], loader, delivery.traffic, true)
@@ -711,6 +741,8 @@ async function loadVehicles(quality, requested) {
     if (CARS[i] === SCORPIO_S11) A.veh[SCORPIO_S11].paint = Z_BLACK;
     if (CARS[i] === 'Erick') car.paint = rickshawPaint;
   });
+  const distant = await far;
+  if (distant) fitFarModels(distant);
   // Traffic and parking request the original meshes as they approach the camera.
   if (pendingHero) await (_hiLoading[hero] ||= finishHighModel(hero, pendingHero));
 }

@@ -131,7 +131,12 @@ export function livedSurface(mat, { walls = false, low = false } = {}) {
         // have not been painted for years, and a dark crust on top of each ledge, cap and balcony.
         if (fHz > .5) {
           float crust = .55 * fN2 + .45 * fN3;
-          fCol *= mix(1., mix(.62, .30, crust), smoothstep(2.72, 3.1, fHy) * step(0., fNw.y));
+          ${walls ? `// A terrace in the sun: bleached cement, black where the rain stands, pale rings where it dried.
+          float slab = fNoise(vPW.xz * .23 + 3.) * .6 + fNoise(vPW.xz * .87 + 11.) * .4, mould = smoothstep(.44, .68, slab);
+          float tide = smoothstep(.05, .0, abs(slab - .43)) * .16;
+          float top = smoothstep(2.72, 3.1, fHy) * step(0., fNw.y);
+          fCol = mix(fCol, mix(fCol, vec3(dot(fCol, vec3(.33))) * vec3(1.04, 1., .93), .6) * (mix(1.75, .60, mould) + tide) * (.86 + .28 * fNoise(vPW.xz * 6.1)), top);`
+    : 'fCol *= mix(1., mix(.62, .30, crust), smoothstep(2.72, 3.1, fHy) * step(0., fNw.y));'}
         } else if (fHy > 2.9) {
           float age = .3 + .9 * fNoise(vPW.xz * .061 + 23.7);
           float comb = fNoise(vec2(fAx * 6.1, fHy * .5 + fNF.x * 3.)) * .6 + fN1 * .4;
@@ -141,6 +146,12 @@ export function livedSurface(mat, { walls = false, low = false } = {}) {
         }
         fCol *= mix(1., fAO, .7);`);
     if (!walls) return;
+    // The scan is a dark northern brick. The kilns along the Ganga burn a pale orange one, dusty and uneven from load to
+    // load, laid in wide grey mortar that nobody points.
+    swap('fCol += a.rgb * mix(1.05, .82, fArea) * wB;', `
+          vec3 kiln = a.rgb / uFMean[2]; kiln = mix(vec3(dot(kiln, vec3(.33))), kiln, .3);
+          vec3 clay = mix(vec3(.315, .142, .092), vec3(.325, .190, .135), fNoise(fW * vec2(.33, .6) + fNF.xz * 13.) * .6 + fArea * .5);
+          fCol += kiln * clay * mix(1.12, .9, fArea) * wB;`);
     // One colour of bulb in every window gives the street away at night: tubes, LED lamps, old bulbs and a television.
     swap('vec3 bulb = lk < .62 ? vec3(1., .47, .20) : vec3(1., .81, .64);', `
         vec3 bulb = lk < .62 ? vec3(1., .47, .20) : vec3(1., .81, .64);
@@ -156,6 +167,6 @@ export function livedSurface(mat, { walls = false, low = false } = {}) {
         bulb = mix(bulb, lamp < .34 ? vec3(.80, .93, 1.) : lamp < .62 ? vec3(1., .90, .72) : lamp < .93 ? vec3(1., .56, .25) : vec3(.34, .5, 1.), inRoom);`);
     swap('mix(1., .4 + 1.4 * dot(roomCol, vec3(.33)), roomM)', 'mix(cloth, (.06 + 2. * dot(roomCol, vec3(.33))) * mix(1.25, .45, smoothstep(.3, .72, fract(vMapUv.y * 8.))), roomM)');
   };
-  mat.customProgramCacheKey = () => key + '|lived' + (low ? 'l' : '');
+  mat.customProgramCacheKey = () => key + '|lived2' + (walls ? 'w' : '') + (low ? 'l' : '');
   return mat;
 }

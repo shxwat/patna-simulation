@@ -12,17 +12,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { Worker, isMainThread, parentPort } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import ClipperLib from 'clipper-lib';
 import earcut from 'earcut';
-import { roadFrame, streetFootpath, streetWidth, cityStreetProfile, STREET_WIDTHS as WIDTH, FOOTPATH } from '../../src/realmap/network.js';
+import { roadFrame, streetFootpath, streetLanes, streetShoulder, streetWidth, cityStreetProfile, STREET_WIDTHS as WIDTH, FOOTPATH } from '../../src/realmap/network.js';
 import { linkStreetKey } from '../../src/realmap/data.js';
 
 // node tools/osm/streetmesh.mjs --loc <id>: a playable location's streets (assets/locations/<id>/map.json,
 // flyovers and their ramps left out) into assets/locations/<id>/streetmesh.bin.gz
 const LOC = process.argv.includes('--loc') ? process.argv[process.argv.indexOf('--loc') + 1] : null;
 const candidate = process.argv.indexOf('--scale-dir');
-if (candidate >= 0) (await import("./scale-clipper.mjs")).batchMinima(ClipperLib);
+// the same shapes in a fraction of the time (scale-clipper-check.mjs)
+(await import('./scale-clipper.mjs')).batchMinima(ClipperLib);
 if (candidate >= 0 && (!process.argv.includes('--city') || LOC)) throw Error('Use --scale-dir with --city only');
 const OSM = candidate >= 0 ? path.resolve(process.argv[candidate+1]) : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../assets', LOC ? 'locations/' + LOC : 'osm');
 const LOC_MAP = LOC ? JSON.parse(fs.readFileSync(path.join(OSM, 'map.json'), 'utf8')) : null;
@@ -42,7 +44,9 @@ function read(name) {
   }
   return dataset;
 }
-const outputDir = unified ? path.join(OSM,'city') : OSM;
+// --out <dir>: bake beside the live tiles, to look at or compare before they are taken over
+const elsewhere = process.argv.includes('--out') ? path.resolve(process.argv[process.argv.indexOf('--out') + 1]) : null;
+const outputDir = elsewhere || (unified ? path.join(OSM,'city') : OSM);
 const S = 100;                                  // clipper works in integer centimetres
 const LAYER_OF = [0, 0, 1, 1, 2, 2];            // class -> asphalt grade (0 arterial, 1 street, 2 lane)
 const BAND = 0.35, PAINT = 0.07, TILE = 500;
@@ -53,8 +57,8 @@ const ring = (flat) => { const out = []; let x = 0, z = 0; for (let i = 0; i < f
 const streetKey = (flat) => { let x = 0, z = 0; for (let i = 0; i < flat.length; i += 2) { x += flat[i]; z += flat[i + 1]; } return [flat.slice(0, 2).join(','), [x, z].join(',')].sort().join('/'); };
 const toPath = (pts) => pts.map(([x, z]) => ({ X: Math.round(x * S), Y: Math.round(z * S) }));
 
-function offset(paths, delta, end) {
-  const co = new ClipperLib.ClipperOffset(2, 0.12 * S);
+function offset(paths, delta, end, rough = 0.12) {
+  const co = new ClipperLib.ClipperOffset(2, rough * S);
   co.AddPaths(paths, JoinType.jtRound, end);
   const out = new ClipperLib.Paths(); co.Execute(out, delta * S);
   return out;
@@ -87,11 +91,10 @@ for (const w of ways) {
   const mapped = cityStreetProfile(w, unified ? widths : null, w.profile);
   w.w = mapped?.[0] || WIDTH[w.cls];
   w.crossSection = mapped?.[3];
-  // Match the two same-direction traffic ribbons. Maidan Marg widths
-  // without lane tags are estimates. Leave single-lane links unpainted.
-  w.splitLanes = unified && mapped?.[2] && !w.crossSection && w.cls<=2 &&
-    ((mapped[1]==='osm:lanes' && w.w===7.6) || mapped[1]==='measured:aerial' ||
-     (/Gandhi Maidan Marg/i.test(w.name) && w.w>=6.5));
+  // the lanes the traffic keeps to, and the flush edge beside them (network.js)
+  w.ow = unified && !w.crossSection && w.cls <= 2 && mapped?.[2] || 0;
+  w.lanes = unified && !w.crossSection && w.cls <= 2 ? streetLanes(w.w, !!w.ow) : [];
+  w.shoulder = w.ow ? streetShoulder(w.w, true) : 0;
 }
 function groundSpans(joins) {
   const spans = []; let from = -1;
@@ -132,51 +135,56 @@ function offsetLine(pts, amount) {
   return pts.map(([x, z], i) => [x + frames[i][0] * amount, z + frames[i][1] * amount]);
 }
 
-// ---------------------------------------------------------------- layers
-console.time('union');
-const raw = [[], [], []];
-const byWidth = new Map();
-for (const w of ways) { const k = LAYER_OF[w.cls] + '|' + w.w; if (!byWidth.has(k)) byWidth.set(k, []); byWidth.get(k).push(toPath(w.pts)); }
-for (const [k, paths] of byWidth) { const [layer, width] = k.split('|').map(Number); raw[layer].push(...offset(paths, width / 2, EndType.etOpenRound)); }
+// ---------------------------------------------------------------- lines
+// Everything is worked out as lines along the whole way first; the shapes are then made block by block.
+const left = (w, amount) => offsetLine(w.pts, -w.ow * amount);   // metres to the left of travel
+// A wide road that ends in a narrower one stops with a round head as wide as itself, which stood out over the far kerb.
+// Such a way ends flat, with a head that fits the road it meets.
+const broadest = new Map();   // node -> half widths of the two broadest ways there
+if (unified) for (const w of ways) for (const k of new Set(w.pts.map(spot))) broadest.set(k, [...(broadest.get(k) || []), w.w / 2].sort((a, b) => b - a).slice(0, 2));
+const tar = ways.flatMap((w) => {
+  const layer = LAYER_OF[w.cls], r = w.w / 2, whole = { pts: w.pts, r, layer };
+  const heads = [w.pts[0], w.pts.at(-1)].map((p) => { const [a, b] = broadest.get(spot(p)) || []; return b === undefined ? r : Math.min(r, a > r ? a : b); });
+  if (heads.every((h) => h > r - .15)) return [whole];
+  return [{ ...whole, flat: true }, ...[w.pts[0], w.pts.at(-1)].map(([x, z], i) => ({ pts: [[x, z], [x + .02, z]], r: heads[i], layer }))];
+});
+const paving = [], core = [], edgeStrip = [];
+for (const w of ways) {
+  // footpaths: the main roads buffered by their footpath, less every carriageway and the at-grade junction links
+  if (FOOTPATH[w.cls] && !w.crossSection) paving.push({ pts: w.pts, r: Math.round((streetWidth(w) / 2 + streetFootpath(w)) * 100) / 100 });
+  const side = w.crossSection?.outside;
+  if (side) paving.push({ pts: offsetLine(w.pts, side * (streetWidth(w) + streetFootpath(w)) / 2), r: streetFootpath(w) / 2 });
+  // The edge outside the lanes, where autos stop: tar under silt, level with the lanes. Not across the mouths of side streets.
+  if (!(w.shoulder > .6)) { core.push({ pts: w.pts, r: w.w / 2 }); continue; }
+  core.push({ pts: left(w, -w.shoulder / 2), r: (w.w - w.shoulder) / 2 });
+  edgeStrip.push({ pts: left(w, (w.w - w.shoulder) / 2), r: w.shoulder / 2 });
+}
 // Where the two carriageways of Ashok Rajpath meet the canal bridges at Digha Thana they leave a strip under a metre wide
 // between them. As footpath it was a loose island with a kerb end in the middle of the road: it is paved, the divider stands on it.
-if (unified) raw[0].push(...offset([[[3039.2, -5902], [3039.3, -5929], [3038.9, -5967], [3039.2, -5985.5]], [[3043.3, -6018], [3044.6, -6033], [3047.2, -6059]]].map(toPath), 1.6, EndType.etOpenButt));
-const grade = raw.map((paths) => union(paths));
-const whole = union([...grade[0], ...grade[1], ...grade[2]]);
-// footpaths: the main roads buffered by their footpath, less every carriageway and the at-grade junction links
-const walk = [];
-for (let cls = 0; cls < WIDTH.length; cls++) {
-  if (!FOOTPATH[cls]) continue;
-  const paths = ways.filter((w) => w.cls === cls && !w.crossSection).map((w) => toPath(w.pts));
-  if (paths.length) walk.push(...offset(paths, WIDTH[cls] / 2 + FOOTPATH[cls], EndType.etOpenButt));
-}
-for (const w of ways) {
-  const side = w.crossSection?.outside;
-  if (!side) continue;
-  const footpath = streetFootpath(w);
-  const centre = offsetLine(w.pts, side * (streetWidth(w) / 2 + footpath / 2));
-  walk.push(...offset([toPath(centre)], footpath / 2, EndType.etOpenButt));
-}
-const linkPaths = links.filter((l) => !l.br).map((l) => { const pts = []; for (let i = 0; i < l.p.length; i += 2) pts.push([l.p[i], l.p[i + 1]]); return { pts, hw: Math.max(1, l.lanes || 1) * 1.75 + 1 }; }).filter((l) => l.pts.length > 1);
-const linkBand = union(linkPaths.flatMap((l) => offset([toPath(l.pts)], l.hw, EndType.etOpenRound)));
-const footpath = minus(minus(union(walk), whole), linkBand);
-const inner = offset(whole, -BAND, EndType.etClosedPolygon);
-const centre = ways.filter((w) => w.cls <= 2 && !w.splitLanes && w.crossSection?.kind !== 'atal-main').map((w) => trimmed(w.pts, cutBack(w.pts[0]), cutBack(w.pts.at(-1)))).filter(Boolean).map(toPath);
-let paint = within(offset(centre, PAINT, EndType.etOpenButt), offset(grade[0].concat(grade[1]), -1.2, EndType.etClosedPolygon));
+const infill = unified ? [[[3039.2, -5902], [3039.3, -5929], [3038.9, -5967], [3039.2, -5985.5]], [[3043.3, -6018], [3044.6, -6033], [3047.2, -6059]]].map((pts) => ({ pts, r: 1.6 })) : [];
+const mouths = ways.filter((w) => w.cls <= 2 && !w.crossSection).map((w) => ({ pts: w.pts, r: w.w / 2 + 4 }));
+const linkLines = links.filter((l) => !l.br).map((l) => { const pts = []; for (let i = 0; i < l.p.length; i += 2) pts.push([l.p[i], l.p[i + 1]]); return { pts, r: Math.max(1, l.lanes || 1) * 1.75 + 1 }; }).filter((l) => l.pts.length > 1);
+const line = (pts) => ({ pts, r: PAINT });
+const centre = ways.filter((w) => w.cls <= 2 && !w.ow && w.crossSection?.kind !== 'atal-main').map((w) => trimmed(w.pts, cutBack(w.pts[0]), cutBack(w.pts.at(-1)))).filter(Boolean).map(line);
 const dashed = [], edges = [];
 for (const w of ways) {
-  if (w.splitLanes) {
-    // Break the stripe at side-road mouths as well as at the way ends.
+  if (w.lanes?.length > 1) {
+    // Broken lines between the lanes, a whole one along the flush edge. Break them at side-road mouths as well as at the way ends.
+    const between = w.lanes.slice(1).map((l, i) => (l + w.lanes[i]) / 2), sides = w.ow ? [-w.ow] : [-1, 1];
     let from=0;
     for(let i=1;i<w.pts.length;i++) {
       if(i<w.pts.length-1 && (touch.get(spot(w.pts[i]))||0)<2) continue;
-      const line=w.pts.slice(from,i+1);
+      const run=w.pts.slice(from,i+1);
       from=i;
-      const length=line.slice(1).reduce((sum,[x,z],j)=>sum+Math.hypot(x-line[j][0],z-line[j][1]),0);
-      const end=length-cutBack(line.at(-1));
-      for(let start=cutBack(line[0]);start+2<=end;start+=9) {
-        const dash=trimmed(line,start,length-Math.min(end,start+3.5),1);
-        if(dash) dashed.push(toPath(dash));
+      const length=run.slice(1).reduce((sum,[x,z],j)=>sum+Math.hypot(x-run[j][0],z-run[j][1]),0);
+      const end=length-cutBack(run.at(-1));
+      for(let start=cutBack(run[0]);start+2<=end;start+=9) {
+        const dash=trimmed(run,start,length-Math.min(end,start+3.5),1);
+        if(dash) for(const side of sides) for(const by of between) dashed.push(line(offsetLine(dash,side*by)));
+      }
+      if(w.shoulder>.9) {
+        const whole=trimmed(run,cutBack(run[0]),cutBack(run.at(-1)),6);
+        if(whole) dashed.push(line(offsetLine(whole,sides[0]*(w.w/2-w.shoulder-.1))));
       }
     }
     continue;
@@ -185,52 +193,114 @@ for (const w of ways) {
   const pts = trimmed(w.pts, cutBack(w.pts[0]), cutBack(w.pts.at(-1)));
   if (!pts) continue;
   const half = w.w / 2, lanes = w.crossSection.lanes, spacing = (w.w - 1) / lanes;
-  for (const side of [-1, 1]) edges.push(toPath(offsetLine(pts, side * (half - .55))));
+  for (const side of [-1, 1]) edges.push(line(offsetLine(pts, side * (half - .55))));
   for (let lane = 1; lane < lanes; lane++) {
-    const line = offsetLine(pts, (lane - lanes / 2) * spacing);
-    const length = line.slice(1).reduce((sum, [x, z], i) => sum + Math.hypot(x - line[i][0], z - line[i][1]), 0);
+    const run = offsetLine(pts, (lane - lanes / 2) * spacing);
+    const length = run.slice(1).reduce((sum, [x, z], i) => sum + Math.hypot(x - run[i][0], z - run[i][1]), 0);
     for (let start = 0; start + 2 < length; start += 9) {
-      const dash = trimmed(line, start, Math.max(0, length - start - 3.5), 1);
-      if (dash) dashed.push(toPath(dash));
+      const dash = trimmed(run, start, Math.max(0, length - start - 3.5), 1);
+      if (dash) dashed.push(line(dash));
     }
   }
 }
-let edgePaint = [];
-if (edges.length || dashed.length) {
-  edgePaint = within(offset(edges, PAINT, EndType.etOpenButt), inner);
-  paint = minus(union(paint, within(offset(dashed, PAINT, EndType.etOpenButt), inner)), edgePaint);
+
+// ---------------------------------------------------------------- layers
+// Kerbs run round a corner in a bow. Two buffered lines meet in a point, and a car had to swing over the far lane to get
+// round it. Fill the inner corners: `closed` less what is there, but neither the strip between two carriageways (long) nor
+// a traffic island (road on every side of it).
+function corners(paths, r) {
+  const closed = minus(offset(offset(paths, r, EndType.etClosedPolygon, .15), -r, EndType.etClosedPolygon, .15), paths);
+  // hairs along the kerbs, from the rounding of the two offsets, tie the corners together: they go first
+  const filled = ClipperLib.Clipper.CleanPolygons(offset(offset(closed, -.06, EndType.etClosedPolygon), .09, EndType.etClosedPolygon), .05 * S);
+  const small = filled.filter((ring) => {
+    if (!ClipperLib.Clipper.Orientation(ring) || area([ring]) < .25 || area([ring]) > r * r * 1.3) return false;
+    const b = ClipperLib.JS.BoundsOfPaths([ring], 1);
+    return Math.hypot(b.right - b.left, b.bottom - b.top) < 3.2 * r * S;
+  });
+  // open ground along part of its rim: the bow of a corner
+  const cell = 5 * S, open = new Map(), at = (x, y) => Math.floor(x / cell) + ':' + Math.floor(y / cell);
+  for (const ring of minus(offset(small, .3, EndType.etClosedPolygon), union(paths, small))) if (area([ring]) > .15) for (const p of ring) {
+    const k = at(p.X, p.Y); if (!open.has(k)) open.set(k, []); open.get(k).push(p);
+  }
+  const touches = (p, ring) => ring.some((a, i) => {
+    const b = ring[(i + 1) % ring.length], dx = b.X - a.X, dy = b.Y - a.Y, t = Math.max(0, Math.min(1, ((p.X - a.X) * dx + (p.Y - a.Y) * dy) / (dx * dx + dy * dy || 1)));
+    return Math.hypot(p.X - a.X - dx * t, p.Y - a.Y - dy * t) < .33 * S;
+  });
+  return small.filter((ring) => {
+    const b = ClipperLib.JS.BoundsOfPaths([ring], 1), pad = .4 * S;
+    for (let x = Math.floor((b.left - pad) / cell); x <= Math.floor((b.right + pad) / cell); x++) for (let y = Math.floor((b.top - pad) / cell); y <= Math.floor((b.bottom + pad) / cell); y++)
+      if ((open.get(x + ':' + y) || []).some((p) => touches(p, ring))) return true;
+    return false;
+  });
 }
-const layers = [];
-layers[LAYERS.paint] = paint;
-if (unified) layers[LAYERS.edgePaint] = edgePaint;
-layers[LAYERS.edge] = minus(whole, inner);
-layers[LAYERS.arterial] = minus(minus(within(grade[0], inner), paint), edgePaint);
-layers[LAYERS.street] = minus(minus(within(grade[1], inner), grade[0]), paint);
-layers[LAYERS.lane] = minus(within(grade[2], inner), union(grade[0], grade[1]));
-layers[LAYERS.footpath] = footpath;
-console.timeEnd('union');
-const summed = layers.reduce((sum, l) => sum + area(l), 0);
-console.log('street surface', (area(whole) / 1e6).toFixed(3), 'km2 in', layers.map((l) => l.length).join('/'), 'rings; layers sum to', (summed / 1e6).toFixed(3), 'km2');
-if (Math.abs(summed - area(whole) - area(footpath)) > area(whole) * 1e-3) throw new Error('Layers overlap or leave gaps: their areas do not sum to the union');
+const { etOpenRound: ROUND, etOpenButt: BUTT, etClosedPolygon: CLOSED } = EndType;
+// The layers of one block of tiles, from the lines that come near it: [x0, z0, x1, z1] in metres, or null for all.
+function layersOf(box) {
+  // the stretches of a line that come within 60 m of the block; where one is cut lies outside it, out of sight
+  const near = ({ pts }) => {
+    if (!box) return [pts];
+    const out = []; let run = null;
+    for (let i = 1; i < pts.length; i++) {
+      const [ax, az] = pts[i - 1], [bx, bz] = pts[i];
+      if (Math.max(ax, bx) < box[0] - 60 || Math.min(ax, bx) > box[2] + 60 || Math.max(az, bz) < box[1] - 60 || Math.min(az, bz) > box[3] + 60) { run = null; continue; }
+      if (run) run.push(pts[i]); else out.push(run = [pts[i - 1], pts[i]]);
+    }
+    return out;
+  };
+  const shape = (rows, end) => {
+    const byRadius = new Map();
+    for (const row of rows) for (const pts of near(row)) { if (!byRadius.has(row.r)) byRadius.set(row.r, []); byRadius.get(row.r).push(toPath(pts)); }
+    return [...byRadius].flatMap(([r, paths]) => offset(paths, r, end));
+  };
+  const raw = [0, 1, 2].map((layer) => shape(tar.filter((t) => t.layer === layer && !t.flat), ROUND).concat(shape(tar.filter((t) => t.layer === layer && t.flat), BUTT)));
+  if (!raw.some((r) => r.length)) return null;
+  raw[0].push(...shape(infill, BUTT));
+  let bows = [];
+  if (unified) {
+    // side streets into a main road 4 m, main roads into one another 8 m
+    const mouth = union(shape(mouths, ROUND));
+    if (mouth.length) {
+      // only the streets near a main road matter, and a cut that far out makes no corner inside the mouth
+      const close = offset(mouth, 12, CLOSED), main = union([...raw[0], ...raw[1]]), all = within(union(main, raw[2]), close);
+      raw[1].push(...bows = within([...corners(all, 4), ...corners(main, 8)], mouth));
+      // the pinholes where the tip of a bow meets both kerbs
+      for (const hole of union(raw.flat())) if (!ClipperLib.Clipper.Orientation(hole) && area([hole]) < 1.5) raw[1].push(...offset([hole.slice().reverse()], .06, CLOSED));
+    }
+  }
+  const grade = raw.map((paths) => union(paths));
+  const whole = union([...grade[0], ...grade[1], ...grade[2]]);
+  const footpath = minus(minus(union(shape(paving, BUTT)), whole), union(shape(linkLines, ROUND)));
+  const strip = shape(edgeStrip, BUTT), silt = strip.length ? minus(union(strip), union(shape(core, ROUND), bows.length ? offset(bows, 2.6, CLOSED) : [])) : [];
+  const inner = minus(offset(whole, -BAND, CLOSED), silt);
+  let paint = within(shape(centre, BUTT), offset(grade[0].concat(grade[1]), -1.2, CLOSED));
+  const edgePaint = within(shape(edges, BUTT), inner);
+  paint = minus(union(paint, within(shape(dashed, BUTT), inner)), edgePaint);
+  const layers = [];
+  layers[LAYERS.paint] = paint;
+  if (unified) layers[LAYERS.edgePaint] = edgePaint;
+  layers[LAYERS.edge] = minus(whole, inner);
+  layers[LAYERS.arterial] = minus(minus(within(grade[0], inner), paint), edgePaint);
+  layers[LAYERS.street] = minus(minus(within(grade[1], inner), grade[0]), paint);
+  layers[LAYERS.lane] = minus(within(grade[2], inner), union(grade[0], grade[1]));
+  layers[LAYERS.footpath] = footpath;
+  const summed = layers.reduce((sum, l) => sum + area(l), 0);
+  if (Math.abs(summed - area(whole) - area(footpath)) > area(whole) * 1e-3 + .5) throw new Error('Layers overlap or leave gaps: their areas do not sum to the union (' + box + ')');
+  return layers;
+}
 
 // ---------------------------------------------------------------- tiles
-console.time('tiles');
-const bounds = ClipperLib.JS.BoundsOfPaths(union(whole, footpath), 1);
-const tiles = new Map();
-const T = TILE * S, STRIP = 4 * T;
-for (let layer = 0; layer < layers.length; layer++) {
-  // cut into strips first so each tile intersects a small set of edges
-  for (let sx = Math.floor(bounds.left / STRIP); sx <= Math.floor(bounds.right / STRIP); sx++) {
-    const strip = within(layers[layer].filter(r=>r.some(p=>p.X>=sx*STRIP) && r.some(p=>p.X<=(sx+1)*STRIP)), [[{ X: sx * STRIP, Y: bounds.top - 1 }, { X: (sx + 1) * STRIP, Y: bounds.top - 1 }, { X: (sx + 1) * STRIP, Y: bounds.bottom + 1 }, { X: sx * STRIP, Y: bounds.bottom + 1 }]]);
-    if (!strip.length) continue;
-    const sb = ClipperLib.JS.BoundsOfPaths(strip, 1);
-    // Keep containing outer rings and holes even if no vertex falls inside the tile.
-    const boxes = strip.map(r=>ClipperLib.JS.BoundsOfPaths([r],1));
-    for (let tx = sx * 4; tx < sx * 4 + 4; tx++) for (let tz = Math.floor(sb.top / T); tz <= Math.floor(sb.bottom / T); tz++) {
-      const c = new ClipperLib.Clipper();
-      const nearby=strip.filter((_,i)=>boxes[i].right>=tx*T && boxes[i].left<=(tx+1)*T &&
-        boxes[i].top<=(tz+1)*T && boxes[i].bottom>=tz*T);
+const T = TILE * S;
+function tilesOf(layers, box) {
+  const tiles = new Map();
+  layers.forEach((layer, k) => {
+    if (!layer.length) return;
+    const boxes = layer.map((r) => ClipperLib.JS.BoundsOfPaths([r], 1)), all = ClipperLib.JS.BoundsOfPaths(layer, 1);
+    const from = (v, limit) => (box ? limit / TILE : Math.floor(v / T)), to = (v, limit) => (box ? limit / TILE - 1 : Math.floor(v / T));
+    for (let tx = from(all.left, box?.[0]); tx <= to(all.right, box?.[2]); tx++) for (let tz = from(all.top, box?.[1]); tz <= to(all.bottom, box?.[3]); tz++) {
+      // Keep containing outer rings and holes even if no vertex falls inside the tile.
+      const nearby = layer.filter((_, i) => boxes[i].right >= tx * T && boxes[i].left <= (tx + 1) * T && boxes[i].top <= (tz + 1) * T && boxes[i].bottom >= tz * T);
       if (!nearby.length) continue;
+      const c = new ClipperLib.Clipper();
       c.AddPaths(nearby, PolyType.ptSubject, true);
       c.AddPath([{ X: tx * T, Y: tz * T }, { X: (tx + 1) * T, Y: tz * T }, { X: (tx + 1) * T, Y: (tz + 1) * T }, { X: tx * T, Y: (tz + 1) * T }], PolyType.ptClip, true);
       const tree = new ClipperLib.PolyTree();
@@ -245,13 +315,45 @@ for (let layer = 0; layer < layers.length; layer++) {
         for (const hole of holes) { holeAt.push(flat.length / 2); for (const p of hole) flat.push(p.X, p.Y); }
         const index = earcut(flat, holeAt);
         // decimetres from the tile corner; the 2 dm skirt keeps rounding inside the unsigned range
-        for (let i = 0; i < flat.length; i += 2) tile.verts.push(Math.round((flat[i] - tx * T) / 10) + 2, Math.round((flat[i + 1] - tz * T) / 10) + 2, layer);
+        for (let i = 0; i < flat.length; i += 2) tile.verts.push(Math.round((flat[i] - tx * T) / 10) + 2, Math.round((flat[i + 1] - tz * T) / 10) + 2, k);
         for (const i of index) tile.tris.push(base + i);
       }
     }
-  }
+  });
+  return [...tiles.values()];
 }
-console.timeEnd('tiles');
+// A city block is 1.5 km square. The shapes are local, so each block can be made by itself: one union of the whole city
+// took minutes, and four workers share the blocks.
+const SPAN = 3 * TILE, blocks = [];
+if (unified) {
+  const seen = new Set();
+  for (const w of ways) for (let i = 1; i < w.pts.length; i++) {
+    const [ax, az] = w.pts[i - 1], [bx, bz] = w.pts[i], reach = streetWidth(w) / 2 + 8;
+    for (let x = Math.floor((Math.min(ax, bx) - reach) / SPAN); x <= Math.floor((Math.max(ax, bx) + reach) / SPAN); x++)
+      for (let z = Math.floor((Math.min(az, bz) - reach) / SPAN); z <= Math.floor((Math.max(az, bz) + reach) / SPAN); z++) seen.add(x + ':' + z);
+  }
+  for (const k of [...seen].sort()) { const [x, z] = k.split(':').map(Number); blocks.push([x * SPAN, z * SPAN, (x + 1) * SPAN, (z + 1) * SPAN]); }
+} else blocks.push(null);
+const bake = (box) => { const layers = layersOf(box); return layers ? tilesOf(layers, box) : []; };
+if (!isMainThread) {
+  parentPort.on('message', (i) => (i === null ? process.exit(0) : parentPort.postMessage([i, bake(blocks[i])])));
+  await new Promise(() => {});
+}
+console.time('surface');
+let made;
+if (blocks.length === 1) made = [bake(blocks[0])];
+else {
+  made = []; let next = 0;
+  await Promise.all(Array.from({ length: 4 }, () => new Promise((done, fail) => {
+    const worker = new Worker(new URL(import.meta.url), { argv: process.argv.slice(2) });
+    const more = () => { if (next < blocks.length) worker.postMessage(next++); else { worker.postMessage(null); done(); } };
+    worker.on('message', ([i, tiles]) => { made[i] = tiles; more(); });
+    worker.on('error', fail);
+    more();
+  })));
+}
+const tiles = new Map(made.flat().map((t) => [t.tx + ':' + t.tz, t]));
+console.timeEnd('surface');
 
 // ---------------------------------------------------------------- pack
 // header: "STM1", tile size (m, u16), layer count (u16), tile count (u32)
@@ -259,7 +361,7 @@ console.timeEnd('tiles');
 let bytes = 12, vertices = 0, triangles = 0;
 for (const t of tiles.values()) { const n = t.verts.length / 3; bytes += 12 + n * 6 + t.tris.length * (n > 65535 ? 4 : 2); bytes += bytes % 4 ? 4 - bytes % 4 : 0; vertices += n; triangles += t.tris.length / 3; }
 const buffer = Buffer.alloc(bytes); let o = 0;
-buffer.write('STM1', o); o += 4; buffer.writeUInt16LE(TILE, o); o += 2; buffer.writeUInt16LE(layers.length, o); o += 2; buffer.writeUInt32LE(tiles.size, o); o += 4;
+buffer.write('STM1', o); o += 4; buffer.writeUInt16LE(TILE, o); o += 2; buffer.writeUInt16LE(unified ? 7 : 6, o); o += 2; buffer.writeUInt32LE(tiles.size, o); o += 4;
 for (const t of tiles.values()) {
   const n = t.verts.length / 3, wide = n > 65535;
   buffer.writeInt16LE(t.tx, o); buffer.writeInt16LE(t.tz, o + 2); buffer.writeUInt32LE(n, o + 4); buffer.writeUInt32LE(t.tris.length, o + 8); o += 12;
@@ -268,7 +370,7 @@ for (const t of tiles.values()) {
   if (o % 4) o += 4 - o % 4;
 }
 const packed = zlib.gzipSync(buffer, { level: 9 });
-if (!unified) fs.writeFileSync(path.join(OSM, 'streetmesh.bin.gz'), packed);
+if (!unified && !elsewhere) fs.writeFileSync(path.join(OSM, 'streetmesh.bin.gz'), packed);
 console.log(`${ways.length} ways -> ${tiles.size} tiles, ${vertices} vertices, ${triangles} triangles, ${(bytes / 1e6).toFixed(2)} MB (${(packed.length / 1e6).toFixed(2)} MB gzipped)`);
 
 const { partitionStreets } = await import('./partition-streets.mjs');

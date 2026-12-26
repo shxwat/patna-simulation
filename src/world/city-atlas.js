@@ -378,8 +378,15 @@ export function buildAtlas({ low = false } = {}) {
   for(let i=0;i<35;i++) R();
   // open stairwell / entrance passage
   cell(CELL.stairOpen); plaster();
-  rect(0.7, 0, 1.6, 2.3, '#1d1a16'); for (let s = 0; s < 8; s++) rect(0.7, s * 0.18, 1.6, 0.05, '#3a352e');
-  shade(0.7, 0, 1.6, 2.3, '#000', 0.2);
+  // a limewashed stair well with daylight falling in from the landing, behind a half-drawn channel gate
+  rect(0.7, 0, 1.6, 2.3, '#57503f'); shade(0.7, 1.3, 1.6, 1, '#d9cfae', 0.3); shade(0.7, 0, 0.22, 2.3, '#000', 0.4);
+  for (let s = 0; s < 8; s++) { rect(0.92, s * 0.2, 1.38, 0.13, shadeHex('#6e675a', 0.55 + s * 0.065)); rect(0.92, s * 0.2 + 0.13, 1.38, 0.07, shadeHex('#a39a88', 0.55 + s * 0.065)); }
+  shade(0.7, 2.05, 1.6, 0.25, '#000', 0.55); shade(0.92, 0, 1.38, 0.5, '#000', 0.3);
+  frame(0.7, 0, 1.6, 2.3, '#5d625e', 0.05, 'steel');
+  for (let k = 0; k < 6; k++) raw(0.74 + k * 0.12, 0, 0.035, 2.3, k % 2 ? '#39444a' : '#4d5a60');
+  C.strokeStyle = '#4d5a60'; C.lineWidth = 2; C.beginPath();
+  for (let k = 0; k < 9; k++) { C.moveTo(X(0.74), Y(0.1 + k * 0.25)); C.lineTo(X(1.38), Y(0.35 + k * 0.25)); C.moveTo(X(1.38), Y(0.1 + k * 0.25)); C.lineTo(X(0.74), Y(0.35 + k * 0.25)); }
+  C.stroke();
   // ---------- row 2: side walls ----------
   CELL.side.forEach((c, i) => {
     cell(c); plaster('#e9e5dc', 2 + i);
@@ -407,10 +414,28 @@ export function buildAtlas({ low = false } = {}) {
   cell(CELL.brickGrill); bricks(0, 0, W, W); column(0); beam();
   frame(1.0, 0.9, 1.25, 1.35, '#8c8a83'); glass(1.0, 0.9, 1.25, 1.35); grill(1.0, 0.9, 1.25, 1.35, GRILLS[1], 0.11);
   cell(CELL.brickDoor); bricks(0, 0, W, W); column(0); beam();
-  rect(1.0, 0, 1.2, 2.2, '#16130f'); concrete(0.95, 2.2, 1.3, 0.15);
-  cell(CELL.frameOpen); rect(0, 0, W, W, '#0f0e0c');
-  shade(0, 0, W, W * 0.5, '#4a4237', 0.3);
-  for (let s = 0; s < 6; s++) rect(R() * W, 0, 0.06, 2.4 + R() * 0.4, '#6d5a3c');   // shuttering props
+  // a door of tin sheet on a plank frame, as a house still being built gets
+  raw(1.0, 0, 1.2, 2.2, '#4a5f63');
+  for (let k = 0; k < 15; k++) { shade(1.0 + k * 0.08, 0, 0.03, 2.2, '#000', 0.2); shade(1.035 + k * 0.08, 0, 0.012, 2.2, '#fff', 0.12); }
+  for (const y of [0.08, 1.05, 2.05]) raw(1.0, y, 1.2, 0.09, '#5e4a35');
+  for (const x of [1.0, 1.56, 2.11]) raw(x, 0, 0.09, 2.2, '#5e4a35');
+  raw(1.63, 1.16, 0.12, 0.05, '#b8b4a8'); shade(1.0, 0, 1.2, 0.35, '#6a4024', 0.45); shade(1.05, 1.3, 0.4, 0.5, '#7a4423', 0.3);
+  concrete(0.95, 2.2, 1.3, 0.15);
+  // The ground floor of a block of flats stands on columns: cars and scooters are kept under it.
+  cell(CELL.frameOpen); rect(0, 0, W, W, '#2b2925');
+  for (let s = 0; s < 6; s++) R(), R();   // the layout's random sequence stays as it was
+  rect(0.35, 0.55, W - 0.35, 1.75, '#4b473e'); shade(0.35, 1.7, W - 0.35, 0.6, '#000', 0.45);   // the far wall in the shade
+  for (const x of [1.15, 2.35]) { rect(x, 0.55, 0.16, 1.75, '#5d584d'); rect(x, 0.55, 0.16, 0.5, '#8a7326'); }
+  rect(0.35, 0, W - 0.35, 0.55, '#45423b'); shade(0.35, 0, W - 0.35, 0.16, '#8d8676', 0.35);
+  { // a small car seen from behind and a scooter beside it
+    const body = (pts, c) => { C.fillStyle = c; C.beginPath(); pts.forEach(([x, y], i) => (i ? C.lineTo(X(x), Y(y)) : C.moveTo(X(x), Y(y)))); C.fill(); };
+    shade(0.5, 0.06, 1.75, 0.14, '#000', 0.6);
+    body([[0.58, 0.28], [0.56, 0.85], [0.74, 1.0], [0.92, 1.42], [1.84, 1.42], [2.02, 1.0], [2.2, 0.85], [2.18, 0.28]], '#8f9493');
+    body([[0.86, 1.02], [0.98, 1.36], [1.78, 1.36], [1.9, 1.02]], '#1d2428');
+    raw(0.6, 0.74, 0.2, 0.16, '#7d2420'); raw(1.96, 0.74, 0.2, 0.16, '#7d2420'); raw(1.18, 0.56, 0.4, 0.1, '#d8d4c6');
+    raw(0.58, 0.3, 1.6, 0.13, '#3a3d3e'); raw(0.66, 0.1, 0.2, 0.22, '#141414'); raw(1.9, 0.1, 0.2, 0.22, '#141414');
+    raw(2.62, 0.1, 0.1, 0.5, '#171717'); body([[2.5, 0.5], [2.52, 0.95], [2.62, 1.05], [2.74, 1.05], [2.84, 0.95], [2.84, 0.5]], '#7a2b28'); raw(2.42, 1.04, 0.5, 0.04, '#2a2a2a');
+  }
   column(0, 0.35); beam();
   cell(CELL.brickPlain); bricks(0, 0, W, W, 8);
   cell(CELL.cement); concrete(0, 0, W, W, '#a8a297'); shade(0, 0, W, 0.4, '#3d362c', 0.25);

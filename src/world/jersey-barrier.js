@@ -101,6 +101,9 @@ export function jerseyBarrierMeshes(placements, variant = 'yellowBlack', batchSi
   closeCaps(source.geometry);
   for (const material of [source.material].flat()) weather(material);
   const meshes = [];
+  // Neighbours share a batch, so that a batch is a place: it can be out of view, out of the sun's reach or far away.
+  const cell = (p) => { const i = Math.floor(p.x / 200), j = Math.floor(p.z / 200); return i * 4096 + (i & 1 ? -j : j); };
+  placements = [...placements].sort((a, b) => cell(a) - cell(b));
   for (let start = 0; start < placements.length; start += batchSize) {
     const subset = placements.slice(start, start + batchSize);
     const mesh = new THREE.InstancedMesh(source.geometry, source.material, subset.length);

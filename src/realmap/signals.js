@@ -22,6 +22,8 @@ export function citySignals(scene, traffic, world) {
       const p = a.sample(z.sI, {}), q = b.sample(z.sJ, {});
       if (Math.abs(Math.cos(p.yaw - q.yaw)) > .45 || Math.abs(p.y - q.y) > .45 ||
           Math.abs(p.y - world.terrainAt(p.x, p.z)) > .35) continue;
+      // the ramps' junctions below the Ganga Path have give-way lines (ganga-crossing.js); a lamp post would stand in their wide corners
+      if (world.crossingAt?.(p.x, p.z)) continue;
       let node = junctions.find(n => (n.x-p.x)**2 + (n.z-p.z)**2 < 24**2);
       if (!node) {
         node = { x:p.x, z:p.z, yaw:p.yaw, offset: junctions.length * 7 % 36 };

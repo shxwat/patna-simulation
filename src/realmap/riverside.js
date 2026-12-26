@@ -380,15 +380,22 @@ export function buildRiverside(scene, { land, terrain, eb, streets, sites, strea
   // side of the embankment (Gandhi Maidan, Bans Ghat) is cut into the slope, and the pitching held at the slope's
   // level stood up to 0.9 m above the ramp's lower end. lowerAt(x, z) is the height the pitching must stay under
   // there (a ramp's asphalt less a little, rising 1:1 from its edge as a pitched cutting face), or Infinity.
+  const mix = (a, b, f) => a + (b - a) * f;
   const buildPitching = (lowerAt = () => Infinity) => {
     const ST = new Tiles(500);
     const Q = (i, u, y) => [eb.x[i] + eb.nx[i] * u, y, eb.z[i] + eb.nz[i] * u];
     const u0 = PARAPET + 0.15, u1 = u0 + 20, u2 = u1 + 2.6, ROWS = 10;
     for (let i = 0; i + 1 < eb.n; i++) {
-      if (eb.b[i] === 1 || eb.b[i + 1] === 1) continue;
+      if (eb.b[i] === 1) continue;   // as road.js: a segment belongs to its first sample, so the last one before a span is still bank
       const j = i + 1, mx = (eb.x[i] + eb.x[j]) / 2, mz = (eb.z[i] + eb.z[j]) / 2;
-      if (inGhat(mx, mz, 0.6)) continue;
-      const v0 = eb.s[i] / 2.5, v1 = eb.s[j] / 2.5, up = [eb.nx[i], 2, eb.nz[i]];
+      // A ghat's side wall seldom stands at a sample: the stones run on to it, or one looks past their end below the road.
+      const part = (f) => [mix(eb.x[i], eb.x[j], f), mix(eb.z[i], eb.z[j], f)]; let from = 0, to = 1;
+      if (inGhat(mx, mz, 0.6)) {
+        const a = inGhat(eb.x[i], eb.z[i], 0), b = inGhat(eb.x[j], eb.z[j], 0); if (a === b) continue;
+        let out = a ? 1 : 0, into = a ? 0 : 1; for (let n = 0; n < 8; n++) { const m = (out + into) / 2; if (inGhat(...part(m), 0)) into = m; else out = m; }
+        if (a) from = into; else to = into;
+      }
+      const v0 = mix(eb.s[i], eb.s[j], from) / 2.5, v1 = mix(eb.s[i], eb.s[j], to) / 2.5, up = [eb.nx[i], 2, eb.nz[i]];
       const B = ST.get(mx, mz, 'pitch');
       // real-life: where the promenade runs, the pitching starts under its outer edge (steeper, same toe)
       const pr = promenadeAt(eb, i) && promenadeAt(eb, j), ua = pr ? PROM_U1 : u0, ya = pr ? BANK_TOP : -0.4, ta = pr ? 3 : 0;
@@ -396,16 +403,17 @@ export function buildRiverside(scene, { land, terrain, eb, streets, sites, strea
         slopeAround(eb, i, 'river', (...p) => B.quad(...p.map((v) => v.slice(0, 3)), up, p.map(([, y, , s]) => [ta + (8.9 - ta) * Math.min(1, (y - ya) / (-10.3 - ya)) + Math.max(0, -10.3 - y), s / 2.5])), { u: u2, y: -11.6 });
         continue;
       }
+      const E = (k, u, y) => { const f = k === i ? from : to; if (f === (k === i ? 0 : 1)) return Q(k, u, y); const a = Q(i, u, y), b = Q(j, u, y); return [mix(a[0], b[0], f), y, mix(a[2], b[2], f)]; };
       // the slope in rows across, each corner pushed under a ramp that cuts through it
-      const at = (k, f) => { const u = ua + (u1 - ua) * f, p = Q(k, u, ya + (-10.3 - ya) * f); p[1] = Math.min(p[1], lowerAt(p[0], p[2])); return p; };
+      const at = (k, f) => { const u = ua + (u1 - ua) * f, p = E(k, u, ya + (-10.3 - ya) * f); p[1] = Math.min(p[1], lowerAt(p[0], p[2])); return p; };
       const tex = (f) => ta + (8.9 - ta) * f;
       let rows = 1;   // one quad across unless a ramp cuts this stretch
-      for (let r = 0; r <= ROWS && rows === 1; r++) for (const k of [i, j]) { const f = r / ROWS, p = Q(k, ua + (u1 - ua) * f, 0); if (lowerAt(p[0], p[2]) < ya + (-10.3 - ya) * f) rows = ROWS; }
+      for (let r = 0; r <= ROWS && rows === 1; r++) for (const k of [i, j]) { const f = r / ROWS, p = E(k, ua + (u1 - ua) * f, 0); if (lowerAt(p[0], p[2]) < ya + (-10.3 - ya) * f) rows = ROWS; }
       for (let r = 0; r < rows; r++) {
         const f0 = r / rows, f1 = (r + 1) / rows;
         B.quad(at(i, f0), at(j, f0), at(j, f1), at(i, f1), up, [[tex(f0), v0], [tex(f0), v1], [tex(f1), v1], [tex(f1), v0]]);
       }
-      B.quad(Q(i, u1, -10.3), Q(j, u1, -10.3), Q(j, u2, -11.6), Q(i, u2, -11.6), up, [[8.9, v0], [8.9, v1], [10.1, v1], [10.1, v0]]);
+      B.quad(E(i, u1, -10.3), E(j, u1, -10.3), E(j, u2, -11.6), E(i, u2, -11.6), up, [[8.9, v0], [8.9, v1], [10.1, v1], [10.1, v0]]);
     }
     const pitchMat = stonePitching({ waterY: WATER_Y, level: WU.uWetLvl });   // [polish3] waterline follows the season   // [rx-ground] real stone pitching PBR, world-scaled
     for (const m of ST.meshes({ pitch: pitchMat })) add(m, 2600);
@@ -785,7 +793,7 @@ export function buildRiverside(scene, { land, terrain, eb, streets, sites, strea
   }
 
   // ---------- the far bank and diara islands: tree line and village groves (impostor cards) ----------
-  let treeCount = 0;
+  let treeCount = 0; const farTrees = [];
   {
     const spots = [], max = quality.low ? 3500 : 9000;
     for (let i = 0; i < NX; i += 2) for (let j = 0; j < NZ; j += 2) {
@@ -803,7 +811,7 @@ export function buildRiverside(scene, { land, terrain, eb, streets, sites, strea
     for (const s of spots) { const bz = Math.floor(s[2] / 2500); let a = byZ.get(bz); if (!a) byZ.set(bz, a = []); a.push(s); }
     for (const list of byZ.values()) {
       const mesh = treeCards(list.map(([x, y, z, s]) => { const k = pickSpecies(R()); return [k === 1 ? 1 : 0, treeMatrix(x, y - 0.2, z, s * 0.85, k, R() * 6.28), speciesTint(k)]; }), 'far bank trees');
-      scene.add(mesh);
+      scene.add(mesh); farTrees.push(mesh);
     }
     treeCount = spots.length;
   }
@@ -987,7 +995,12 @@ export function buildRiverside(scene, { land, terrain, eb, streets, sites, strea
     const [sd, , gr] = gwAt(x, z, D[k], M.dRoad[k], M.main[k]);
     return gr / (sd + gr + 1e-3);
   };
-  return { model: M, zones, cinematicBoat: () => cinemaBoat, cinemaLantern: visible => { lantern.visible = visible && !!cinemaBoat; }, paintMinimap, buildPitching, cellMask: mine, skipCell: (i, j) => mine[i * TNZ + j] === 1, ghatAt, gateAt, update, stats, wet, grassAt };
+  // The far bank is planted before the bridges are known: take out what stands in one of their approaches.
+  const keepTrees = (fit) => {
+    const m = new THREE.Matrix4(), none = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (const mesh of farTrees) { const kind = mesh.geometry.attributes.treeKind.array; for (let i = 0; i < mesh.count; i++) { mesh.getMatrixAt(i, m); const row = [kind[i], ...m.elements], kept = fit(row); if (kept !== row) mesh.setMatrixAt(i, kept ? m.fromArray(kept, 1) : none); } }
+  };
+  return { model: M, zones, keepTrees, cinematicBoat: () => cinemaBoat, cinemaLantern: visible => { lantern.visible = visible && !!cinemaBoat; }, paintMinimap, buildPitching, cellMask: mine, skipCell: (i, j) => mine[i * TNZ + j] === 1, ghatAt, gateAt, update, stats, wet, grassAt };
 }
 
 // [polish3] Ghat steps and walls: old plastered concrete and brick, sun-bleached and stained, the nosings worn

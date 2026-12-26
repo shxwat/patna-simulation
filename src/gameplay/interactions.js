@@ -3,6 +3,7 @@ import { groundShoes } from '../people/shoe-contact.js';
 import { bounds } from './player.js';
 import { circleOBB, vehicleBox } from '../core/collision.js';
 import { cabinAperture } from '../vehicles/cabin-entry.js';
+import { planWreckExit, stepWreckExit } from './wreck-exit.js';
 
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
@@ -16,7 +17,6 @@ const profiles = {
   scooter: { transfer: .88, pause: .24 },
 };
 export const EXIT_SPEED = 6;   // m/s: asked to get out below this, the driver brakes to a stop first
-const CRAWL_SECONDS = 2.5;
 export const AI_TAKE_SPEED = 4.5;   // m/s: traffic slower than this pulls up when you go for its door
 export const supportsInteraction = (vehicle) => Boolean(vehicle?.dims && vehicle.variant);
 // On its side or roof the doors are out of reach.
@@ -49,6 +49,14 @@ export class VehicleInteractions {
     this.seatLook = 0;
     this.driverClock = 0;
     this.last = 'idle';
+    this.wreckJobs = {
+      walker: this.walker,
+      ground: (x, z, y) => this.world.heightAt(x, z, y),
+      prepare: (pos, yaw, dt, scale) => this.prepareWalker(pos, yaw, dt, scale),
+      sound: (...of) => this.sound(...of),
+      solid: (x, z, y, v) => y < this.world.heightAt(x, z, y + .6) - .04 || this.world.near(z).some(wall => circleOBB(x, z, .05, wall, undefined, y))
+        || this.obstacles(v, x, z).some(o => circleOBB(x, z, .05, vehicleBox(o))),
+    };
   }
 
   pointClear(vehicle, x, z, radius, height, crowds = false) {
@@ -141,17 +149,13 @@ export class VehicleInteractions {
     return v.seats?.slice(1).find(p => p.x > 0 && Math.abs(p.z-baseZ) < .56) || null;
   }
 
-  // Out of a car lying on its side or roof there is no door to use: a clear patch beside it, wherever that is.
-  crawlSpot(v) {
-    const half = Math.max(v.dims.W, v.dims.H) / 2, z = v.driver.position.z;
-    for (const [x, at] of [[-1, z], [1, z], [-1, z - 1], [1, z - 1], [0, -1], [0, 1]]) for (const gap of [.75, 1.1, 1.6]) {
-      const lx = x * (half + gap), lz = x ? at : at * (v.dims.L / 2 + gap), p = toWorld(v, lx, lz), y = this.world.heightAt(p.x, p.z, v.y + .6);
-      if (Math.abs(y - v.y) > 1.4 || bounds(p.x, p.z, .4, this.world, true, p.x, y)) continue;
-      if (this.world.near(p.z).some(wall => circleOBB(p.x, p.z, .4, wall, undefined, y + .25)) || this.obstacles(v, p.x, p.z).some(o => circleOBB(p.x, p.z, .4, vehicleBox(o)))) continue;
-      const d = Math.hypot(p.x - v.x, p.z - v.z);
-      return { x: p.x, y, z: p.z, nx: (p.x - v.x) / d, nz: (p.z - v.z) / d };
-    }
-    return null;
+  // Ground height where someone climbing out of the wreck `v` can stand, or null: off the road's edge,
+  // inside a wall or another vehicle, or a step too high.
+  wreckGround(v, x, z, floor, r = .4) {
+    const y = this.world.heightAt(x, z, floor + .6);
+    if (Math.abs(y - floor) > .9 || bounds(x, z, r, this.world, true, x, y)) return null;
+    if (this.world.near(z).some(wall => circleOBB(x, z, r, wall, undefined, y + .25))) return null;
+    return this.obstacles(v, x, z).some(o => circleOBB(x, z, r, vehicleBox(o))) ? null : y;
   }
 
   // Where someone put out of the vehicle stands: beside the door the player uses, clear of the body,
@@ -339,11 +343,11 @@ export class VehicleInteractions {
     if (this.active || !target?.v?.dims || target.v.interaction) return false;
     if (this.walker.tumble > 0) return false;
     if (overturned(target.v)) {
-      if (exiting && target.v.speed > 1.2) { this.message('Still sliding'); return false; }
-      const spot = exiting && this.crawlSpot(target.v);
-      if (!spot) { this.message(exiting ? 'No room to crawl out' : 'Vehicle is overturned'); return false; }
+      if (exiting && (target.v.speed > 1.2 || target.v.rigid?.omega.lengthSq() > .5 || Math.abs(target.v.rigid?.vy || 0) > 1)) { this.message('Still sliding'); return false; }
+      const plan = exiting && planWreckExit(target.v, (x, z, floor, r) => this.wreckGround(target.v, x, z, floor, r));
+      if (!plan) { this.message(exiting ? 'No room to climb out' : 'Vehicle is overturned'); return false; }
       const { v } = target;
-      this.active = v.interaction = { target, v, pv: v, exiting, crawl: spot, phase: 'transfer', elapsed: 0, age: 0, progress: 1, support: 0, side: -1, origin: new THREE.Vector3(v.x, v.y, v.z) };
+      this.active = v.interaction = { target, v, pv: v, exiting, plan, phase: 'transfer', elapsed: 0, age: 0, progress: 1, support: 0, side: plan.side || -1, origin: new THREE.Vector3(v.x, v.y, v.z) };
       this.sound('handle', v.x, v.y + .8, v.z);
       return true;
     }
@@ -416,6 +420,7 @@ export class VehicleInteractions {
       f.done = true;
     }
     j.door?.release(j);
+    if (j.plan?.side) j.pv.getDoor?.(j.plan.side)?.release(j);
     if (j.target.kind === 'ai') {
       j.target.v.jacked = false;
       j.target.v.interaction = null;
@@ -765,7 +770,7 @@ export class VehicleInteractions {
       this.finish(j, false);
       return Math.abs(v.speed) < .9 && this.start(j.target, true);
     }
-    if (j.crawl) { this.crawl(j, dt); return true; }
+    if (j.plan) { if (stepWreckExit(j, dt, this.wreckJobs)) this.finish(j, true); return true; }
     if (j.flee) this.stepFlee(j, dt);
     w.av.doorContact=null;
     const drift = Math.hypot(v.x-j.origin.x,v.z-j.origin.z);
@@ -925,20 +930,6 @@ export class VehicleInteractions {
       else if (j.elapsed>1.1) { this.message('Door obstructed'); this.finish(j,j.completed); }
     }
     return true;
-  }
-
-  // Dragged out through the window on his back, then up on his feet beside the wreck.
-  crawl(j, dt) {
-    const w = this.walker, { crawl: at, pv: v } = j, clip = w.av.tpl.clips.getup;
-    const out = smoothstep(j.elapsed, 0, .95), rise = clamp((j.elapsed - .75) / (CRAWL_SECONDS - .75), 0, 1);
-    const back = (1 - out) * 1.1;
-    j.progress = 1 - out;
-    target.set(at.x - at.nx * back, lerp(Math.max(at.y, v.y + .25), at.y, out), at.z - at.nz * back);
-    Object.assign(w, { x: target.x, y: target.y, z: target.z, yaw: Math.atan2(-at.nx, -at.nz), vx: 0, vz: 0, vy: 0, speed: 0, ground: true, _px: target.x });
-    w.group.position.copy(target); w.group.rotation.set(0, w.yaw, 0, 'YXZ'); w.group.scale.setScalar(1);
-    w.av.move(0, dt, 'idle', 'walk', 0, { lockFeet: false, down: clip && rise < 1 ? ['getup', rise * clip.duration] : null });
-    if (!j.landed && out > .8) { j.landed = true; this.sound('land', w.x, w.y, w.z); }
-    if (rise >= 1) this.finish(j, true);
   }
 
   walk(j, dt, input, cameraYaw, solids) {

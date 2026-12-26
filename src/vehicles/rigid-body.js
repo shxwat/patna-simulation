@@ -353,6 +353,7 @@ export function advanceRigid(c, world, dt, ctl, hz = 240) {
     b.grounded = 0;
     b.hullTouch = false;
     b.clock = (b.clock || 0) + step;
+    if (ctl.rock) torque.addScaledVector(forward.set(0, 0, 1).applyQuaternion(b.q), ctl.rock);
     for (const p of b.points) if (p.live) stepWheel(c, b, p, ctl, step);
       else suspend(c, b, p);
     for (const p of b.points) antiRoll(c, b, p);

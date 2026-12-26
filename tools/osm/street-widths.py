@@ -1,5 +1,7 @@
 # Real carriageway widths for the city's main streets (classes 0-2), from the mapped lanes, not the class.
-#   python3 tools/osm/street-widths.py            -> assets/osm/city/street-widths.json
+#   python3 tools/osm/street-widths.py            -> tools/osm/street-widths-mapped.json
+# tools/osm/street-sections.mjs puts the measured cross-sections on top and writes assets/osm/city/street-widths.json.
+# The mapped file also holds widths read from the pictures by hand (measured:aerial): keep those rows when running this.
 # Each main street is matched to the OSM way it follows (assets/osm/city/source-audit.json: most of its
 # 10 m samples within 4 m of the way, running parallel). Width, in order of trust:
 #   OSM width=*            as mapped
@@ -97,5 +99,5 @@ for row in streets:
         if w['id'] == ATAL_UNNAMED_MAIN and basis == 'default':
             out[key][:2] = [round(lanes * 3.3 + 1.0, 1), 'paired:lanes']
         out[key].append({'kind': 'atal-main', 'lanes': lanes})
-json.dump({'src': 'OpenStreetMap contributors, ODbL 1.0 (lanes / width tags)', 'widths': out}, open(A('city/street-widths.json'), 'w'), separators=(',', ':'))
+json.dump({'src': 'OpenStreetMap contributors, ODbL 1.0 (lanes / width tags)', 'widths': out}, open(os.path.join(ROOT, 'tools/osm/street-widths-mapped.json'), 'w'), separators=(',', ':'))
 print(dict(stats))

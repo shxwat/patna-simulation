@@ -28,7 +28,7 @@ import { rng } from '../../core/geo.js';
 import { waveMaterial } from '../../env/city-life.js';
 import { loadCorridorData, loadOSM, Carriageway, RoadIndex, Land, WATER_Y, EMB, GROUND, CW_IN, CW_OUT, PARAPET, LANES, ring, linkStreetKey } from '../../realmap/data.js';
 import { Tiles, Streamer } from '../../realmap/batch.js';
-import { buildRoad, mainRoadOpenings, buildRoadPiers, buildLamps, buildParapets, buildMedianShrubs, roadStudPoints, buildIslandDressing, gangaPathPaint, viaductDivider } from '../../realmap/road.js';
+import { buildRoad, mainRoadOpenings, buildRoadPiers, buildLamps, buildParapets, buildMedianShrubs, roadStudPoints, buildIslandDressing, gangaPathPaint, viaductDivider, bedRise } from '../../realmap/road.js';
 import { buildAtalMedian } from '../../realmap/atal-median.js';
 import * as RX from '../../realmap/road-look.js';   // [rx-road]
 import { buildRealBridges } from '../../realmap/bridges-real.js';   // real-roads
@@ -41,6 +41,9 @@ import { buildLanePaths, cityTrafficRoutes } from '../../realmap/lanes.js';
 import { atalDriveLane, baileyRoad, cityStreetActivity } from '../../realmap/bailey-road.js';
 import { coverTrees } from '../../realmap/settlement-cover.js';
 import { buildTrees, preloadTrees } from '../../realmap/trees.js';
+import { buildCrossings, gangaCrossings } from '../../realmap/ganga-crossing.js';
+import { landmarkMaterials } from '../../realmap/kurji-kit.js';
+import { foliageClearance, PALM_REACH } from '../../realmap/foliage-clearance.js';
 import { rippleTexture } from '../../world/river.js';
 import { naavMaterial } from '../../world/patna-props.js';
 import { buildLinks, linkAsphaltLift, roundaboutIslands, vehicleLink } from '../../realmap/links.js';
@@ -351,11 +354,12 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   const { links, linkIndex, network } = RB;
   { // the river-side stone pitching, pushed under the ramps cut into it (riverside.js buildPitching)
     const pq = {};
-    river.buildPitching((x, z) => {
+    W.pitchLimit = (x, z) => {
       const l = linkIndex.query(x, z, undefined, pq);
       if (!l || l.l.br || l.d > l.hw + 12) return Infinity;
       return l.y - 0.3 + Math.max(0, l.d - l.hw - 0.4);
-    });
+    };
+    river.buildPitching(W.pitchLimit);
   }
   const islands = roundaboutIslands(links);
   for (const m of RB.meshes) {
@@ -435,7 +439,13 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
       for (const pts of chunks.values()) for (const m of RX.buildStuds(pts, onNight)) { add(m); stream.items.push({ mesh: m, range: 320, c: m.boundingSphere.center, r: m.boundingSphere.radius }); nStud += m.count / 2; }
       stats.studs = nStud;
     }
-    const sh = buildMedianShrubs(cws, R, quality, openings); stats.shrubs = sh.count; W.medianRail = sh.rail; medianPalms = sh.palms;
+    const near = {}, laneGap = (x, z, y) => {
+      let d = 9;
+      for (const ci of [0, 1]) { const r = index.query(x, z, 24, ci, near); if (r) d = Math.min(d, Math.max(0, CW_IN - r.u)); }
+      for (const seg of linkIndex.candidates(x, z) || []) if (!seg.l.foot && linkIndex.sample(seg, x, z, near) && Math.abs(near.y - y) < 1.5) d = Math.min(d, Math.max(0, near.d - near.hw));
+      return d;
+    };
+    const sh = buildMedianShrubs(cws, R, quality, openings, laneGap); stats.shrubs = sh.count; W.medianRail = sh.rail; medianPalms = sh.palms;
     for (const m of sh.meshes) { const b = m.isInstancedMesh ? m.boundingSphere : m.geometry.boundingSphere; add(m); stream.items.push({ mesh: m, range: quality.low ? 600 : 1100, c: b.center, r: b.radius }); }   // median planting, streamed
   }
   stats.decks = RB.decks.length;
@@ -448,7 +458,11 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
 
   await stage('Planting trees');
   // ---------- trees (parks, maidans, along streets, roadside) ----------
-  const trees = buildTrees({ streamed: !!osm.district, land, streets, index, citySide, occupiedBy: allB, R, quality, extra: citySideBits.treeSpots, built: citySideBits.built, groundAt: (x, z) => terrain.at(x, z) });
+  // every tree of the map passes here: none in a road, none up through a deck
+  if (W.streetTiles) gangaCrossings(W, index, linkIndex, terrain);   // the two roads below the Ganga Path: nothing grows between their ramps
+  const fit = foliageClearance({ index, linkIndex, streetCls, decks: W.newDecks, groundAt: (x, z) => terrain.at(x, z) });
+  river.keepTrees(fit);
+  const trees = buildTrees({ fit, streamed: !!osm.district, land, streets, index, citySide, occupiedBy: allB, R, quality, extra: citySideBits.treeSpots, built: citySideBits.built, groundAt: (x, z) => terrain.at(x, z) });
   if (baking) W.bakeTrees = trees.bake;
   if (W.streetTiles) W.streetTiles.low = !!(quality.low || quality.limited);
   if (trees) { add(trees.mesh); scene.add(trees.group); stats.trees = trees.count; }   // [rx-ground] near LOD group
@@ -465,11 +479,13 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     if (!r || r.c.b[r.i] !== 1 || pastEnd(r)) return null;
     const lo = r.c.gap[r.i] > MEDIAN_MAX ? CW_IN - 0.6 : -r.c.gap[r.i] - 0.3;
     if (r.u < lo || r.u > PARAPET + 0.2) return null;
-    return r.c.elevation(r.i, r.along) + (r.u < CW_IN && r.c.gap[r.i] <= MEDIAN_MAX && !openings.get(r.c).median[r.i] ? 0.22 : 0);
+    return r.c.elevation(r.i, r.along) + bedRise(r.c, openings.get(r.c), r.i, r.u);
   };
   W.groundAt = (x, z) => {
     const plaza = W.dwarGround?.(x,z) ?? W.maidanApron?.(x,z);
     if (plaza != null) return plaza;
+    const corner = W.crossingGround?.(x, z);
+    if (corner != null) return corner;
     for (const island of islands) if (Math.hypot(x - island.x, z - island.z) < island.radius) return island.y + 0.2;
     // A landing under the viaduct can extend past the first pier onto
     // the embankment. Keep asphalt continuous at that change of grade.
@@ -479,10 +495,14 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
       const gap = r.c.gap[r.i], sep = gap > MEDIAN_MAX;
       const lo = sep ? CW_IN - 0.5 : -gap - 0.3;
       const level = r.c.elevation(r.i, r.along);
-      if (r.u >= lo && r.u <= PARAPET + 0.15) return level + (r.u < CW_IN && !sep && !openings.get(r.c).median[r.i] ? 0.22 : 0);
+      if (r.u >= lo && r.u <= PARAPET + 0.15) return level + bedRise(r.c, openings.get(r.c), r.i, r.u);
       if (gh !== null) return gh;
       const t = r.u > 0 ? (r.u - PARAPET - 0.15) / (EMB * 2) : (lo - r.u) / (EMB * 2);
-      if (t < 1) { const g = terrain.at(x, z); return Math.max(g, level - 0.4 - t * (EMB + level - 0.1)); }
+      if (t < 1) {
+        // Like the drawn bank it stays below a ramp cut into it: 30 cm over a ramp's foot it threw a bus into the air.
+        const g = terrain.at(x, z), bank = level - 0.4 - t * (EMB + level - 0.1);
+        return bank > g ? Math.max(g, Math.min(bank, W.pitchLimit(x, z))) : g;
+      }
     }
     if (gh !== null) return gh;
     const surface = W.maidanEntry?.(x,z) ?? terrain.at(x, z);
@@ -660,7 +680,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     return px || pz ? { x: px, z: pz } : null;
   };
   const bq = {};
-  const deckBounds = (x, z, r, foot) => {
+  const deckBounds = (x, z, r, foot, y = -Infinity) => {
     const s = index.query(x, z, 90, -1, bq);
     if (!s) return null;
     const c = s.c, i = s.i, gap = c.gap[i];
@@ -668,6 +688,8 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     // the concrete wall down the middle of the viaduct, open at its turnings
     const { bare, face } = viaductDivider(c), { median } = openings.get(c), turning = median[i] || median[Math.max(0, i - 1)];
     const wall = face[i] && !turning;
+    // the grille rail along the planted median: solid to cars and to people, unless they are above it in a jump
+    const rail = W.medianRail?.holds(c, i) && y < c.elevation(i, s.along) + (foot ? .45 : .8) ? W.medianRail.u : null;
     const lo = gap > MEDIAN_MAX ? CW_IN - (foot ? 0.1 : -0.25) + r : wall ? face[i] + (foot ? 0 : 0.15) + r : foot ? -gap
       : (gap > -CW_IN + 0.25 && !bare[i] ? CW_IN + 0.25 + r : -1e9);
     let du = 0, kerb;
@@ -675,6 +697,10 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
       du = lo - s.u;
       // The median is a raised kerb, not a wall: a fast car trips on it and rides over.
       if (!foot && !wall && gap <= MEDIAN_MAX) kerb = c.elevation(i, s.along) + 0.22;
+    }
+    if (rail !== null && Math.abs(s.u - rail) < r + .05) {
+      const out = s.u > rail ? rail + .05 + r - s.u : rail - .05 - r - s.u;
+      if (Math.abs(out) > Math.abs(du) || kerb !== undefined) { du = out; kerb = undefined; }
     }
     if (du < 0 && foot && river.gateAt(x, z)) du = 0;   // [real-river] walk through a ghat's parapet gap
     let px = c.nx[i] * du, pz = c.nz[i] * du;
@@ -708,7 +734,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     return null;
   };
   W.bounds = (x, z, r, foot, prevX, y = 0) => {
-    if (foot) { const w = walls.push(x, z, r, y); if (w) return w; }
+    { const w = walls.push(x, z, r, y); if (w) return w; }   // the drawn walls of the ramps, for cars too
     if (!foot) for (const island of islands) {
       if (Math.abs(y - island.y) > 1) continue;
       const dx = x - island.x, dz = z - island.z, distance = Math.hypot(dx, dz);
@@ -719,7 +745,9 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     }
     const nearest = index.query(x, z, 22, -1, bq);
     const main = nearest && Math.abs(y - nearest.c.elevation(nearest.i, nearest.along)) < 1.25;
-    const db = main ? deckBounds(x, z, r, foot) : null;
+    let db = main ? deckBounds(x, z, r, foot, y) : null;
+    // Between two carriageways the edge of the nearer one must not lift a car over the wall of a ramp in the gap.
+    if (db && db.kerb === undefined && walls.between(x, z, x + db.x, z + db.z, y)) db = null;
     if (main && !db) return null;
     const link = linkIndex.query(x, z, y, lq, foot ? undefined : vehicleLink);
     if (link && link.d < link.hw + 1.5) {
@@ -736,7 +764,8 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
       if (!besideRamp && Math.abs(y - link.y) < 1.25 && link.y - ground > 1.2) {
         const k = limit / link.d;
         const push = { x: (x - link.px) * (k - 1), z: (z - link.pz) * (k - 1) };
-        if (!db || Math.hypot(push.x, push.z) < Math.hypot(db.x, db.z)) return push;
+        // nor over its own wall: a car in the strip beside a ramp was lifted through it onto the ramp
+        if ((!db || Math.hypot(push.x, push.z) < Math.hypot(db.x, db.z)) && !walls.between(x, z, x + push.x, z + push.z, y)) return push;
       }
     }
     if (db) return db;
@@ -900,28 +929,25 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
         const plaza = forecourtTrees.get(tile.key);
         const nearTemple = Math.abs((tile.x + .5) * size - origin.x) < size &&
           Math.abs((tile.z + .5) * size - origin.z) < size;
-        // A trunk clear of the kerb can still put a crown through a
-        // raised deck. Check the crown in 3D, including the Atal ramps.
-        const crownClear = row => {
-          if (row[0] >= 5) return true;
-          const scale = Math.hypot(row[1], row[2], row[3]);
-          return !linkIndex.intersects(row[13], row[15], 5 * scale, row[14] + 5, row[14] + 11 * scale);
-        };
-        const outsidePaving = foliage.filter(row => crownClear(row) && !W.kucchaAt?.(row[13], row[15], row[0] < 5 ? 1.6 : 1.1) && !(row[0] < 5 && W.standingAt?.(row[13], row[15], .6)) && !onSprayLot(row[13], row[15], row[0] < 5 ? 2.2 : .6) && !onSabhyataBank(row[13],row[15]) && W.dwarGround?.(row[13], row[15]) == null && !parkLandmarkPaving(row[13], row[15]) &&
+        const outsidePaving = foliage.filter(row => !W.crossingAt?.(row[13], row[15], row[0] < 5 ? 3 : .5) && !W.kucchaAt?.(row[13], row[15], row[0] < 5 ? 1.6 : 1.1) && !(row[0] < 5 && W.standingAt?.(row[13], row[15], .6)) && !onSprayLot(row[13], row[15], row[0] < 5 ? 2.2 : .6) && !onSabhyataBank(row[13],row[15]) && W.dwarGround?.(row[13], row[15]) == null && !parkLandmarkPaving(row[13], row[15]) &&
           W.offRoad(row[13], row[15]) && !W.containsBuilding(row[13], row[15], row[0] < 5 ? 0.5 : 0.15) &&
           !(row[0] < 5 && (inGolgharPark(row[13], row[15]) || maidanOpen(maidanRing, row[13], row[15], 0))) &&
           !(nearTemple && templePlazaContains(row[13] - origin.x, (row[15] - origin.z) / scaleZ)) &&
           !yardContains(row[13] - origin.x, (row[15] - origin.z) / scaleZ, row[0] < 5 ? 5 : 0));
         // The authored trees reuse the tile's existing impostor draw and near-LOD pool.
         if (plaza && foliage.some(row => row[0] < 5)) outsidePaving.push(...plaza);
-        tile.removeTrees = trees.mount(outsidePaving);
-        tile.removeShrubs = citySideBits.mountShrubs(outsidePaving.filter(row => row[0] === 5));
+        W.streetTiles.later(tile, () => {
+          tile.removeTrees = trees.mount(outsidePaving);
+          tile.removeShrubs = citySideBits.mountShrubs(outsidePaving.filter(row => row[0] === 5));
+        });
       }
-      houses.addBuildings(records);
       const grid = new SpatialGrid(40);
       indexFootprints(records, grid); activeCollision.set(tile.key, grid);
       collisionNeighbours.clear();
-      tile.colliders = addHouseColliders(W, records, index);
+      W.streetTiles.later(tile, () => {
+        houses.addBuildings(records);
+        tile.colliders = addHouseColliders(W, records, index);
+      });
     };
     W.streetTiles.onDrop = (tile, records) => {
       tile.removeTrees?.(); tile.removeTrees = null;
@@ -965,6 +991,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   };
   for (const support of [...RB.footSupports, ...RB.portalSupports]) W.addOBB(support.x, support.z, support.r, support.r).top = support.top;
   for (const p of [...RB.columns, ...mainPiers.columns, ...linkColumns]) W.addOBB(p.x, p.z, p.hw, p.hl, p.yaw, p.bottom, p.top - p.bottom);
+  if (W.crossings) stats.crossings = buildCrossings(scene, W, terrain, landmarkMaterials().solid, { low: quality.low, wet });
   if (osm.cityRoutes) {
     const dividers = cityMedians(W, { low: quality.low });
     W.dividers = dividers.strips;
@@ -997,9 +1024,9 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   }
   { // the Ganga Path's median palms, drawn like every other tree: near mesh, far card. None below a bridge.
     const groups = new Map(), o = new THREE.Object3D();
-    for (const [x, y, z, size, yaw, tint] of medianPalms) {
+    for (const [x, y, z, size, yaw, tint, room] of medianPalms) {
       if (W.overheadAt(x, z) != null || linkIndex.intersects(x, z, 2, y + .5, y + 7)) continue;
-      o.position.set(x, y, z); o.rotation.set(0, yaw, 0); o.scale.set(size * 1.12, size, size * 1.12); o.updateMatrix();
+      o.position.set(x, y, z); o.rotation.set(0, yaw, 0); const across = Math.min(size * 1.12, room / PALM_REACH); o.scale.set(across, size, across);   // the fronds stay over the bed o.updateMatrix();
       const k = Math.floor(x / 900) + ':' + Math.floor(z / 900); if (!groups.has(k)) groups.set(k, []);
       groups.get(k).push([4, ...o.matrix.elements, tint * 1.04, tint * 1.1, tint * .84]);
     }

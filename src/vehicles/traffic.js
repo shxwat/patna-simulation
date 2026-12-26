@@ -172,7 +172,7 @@ export class Traffic {
         v.pcol = vd.paint ? vd.paint.clone() : v.type === 'bike' ? paintColor(SCOOTER_PAINTS, SCOOTER_SUM) : paintColor();
         v.wr = vd.parts.find((q) => q.r)?.r || 0.32;
         v.wrot = 0;
-        const distant = !v.parked && A.veh[DISTANT[v.type]];
+        const distant = !v.parked && (vd.far || A.veh[DISTANT[v.type]]);
         if (!distant) return;
         if (!farGroups.has(distant)) farGroups.set(distant, []);
         farGroups.get(distant).push(v);
@@ -478,6 +478,7 @@ export class Traffic {
     v.damageLevel=0;
     this.smoking.delete(v);
     v.condition = null;
+    if (v.ownPaint) { v.pcol.copy(v.ownPaint); v.ownPaint = null; }   // the next car in this slot was never on fire
     v.plumeTime = 0;
     v.hazard = false;
     v.panelHits=v.crush=v.wear=null;

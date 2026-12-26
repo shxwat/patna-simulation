@@ -8,28 +8,71 @@ export const FOOTPATH = [2.2, 2, 1.5, 0, 0, 0];
 // Clear width either side of a street centreline that footprints give way to: carriageway, footpath, a margin.
 export const streetClear = (cls) => STREET_WIDTHS[cls] / 2 + FOOTPATH[cls] + 0.3;
 // A main street's real carriageway, from its mapped lanes or width (assets/osm/city/street-widths.json, s.w), else its
-// class width. The building line does not move: what a street is narrower than its class goes to its footpath
-// (streetFootpath), so the paved frontage, the cleared footprints and streetClear stay as they were.
+// class width. It runs from the divider to the kerb: the flush edge where autos stop and people park counts as road,
+// because it is tarred in one with the lanes and everybody drives on it.
 export const streetWidth = (s) => s.w || STREET_WIDTHS[s.cls];
+// Half the strip that is kept clear of houses. It does not move when a carriageway turns out narrower or wider.
+export const streetReach = (s) => STREET_WIDTHS[s.cls] / 2 + FOOTPATH[s.cls];
+// The raised footpath takes what is left of that strip, up to a width that exists in Patna. All of it used to go to the
+// footpath: 6 - 8 m of pavers on both sides of a 6 m road.
+const WALK = 3.4;
+// From the Kurji bridge to Digha the roadside is a broad strip on which the haat, the gates and the tempo stands are.
+const MARKET_WALK = 5.2;
+const atMarket = ({ name, pts }) => !!pts && /^ashok rajpath$/i.test(name || '') && [pts[0], pts.at(-1)].every(([x, z]) => x > 2380 && z < -3515);
 export const streetFootpath = (s) => s.crossSection?.kind === 'atal-main' ? 0
   : s.crossSection?.kind === 'atal-service' ? 1.6
-  : Math.max(0, FOOTPATH[s.cls] + (STREET_WIDTHS[s.cls] - streetWidth(s)) / 2);
+  : Math.max(0, Math.min(!FOOTPATH[s.cls] ? 0 : atMarket(s) ? MARKET_WALK : WALK, streetReach(s) - streetWidth(s) / 2));
+// Traffic lanes of one direction, as metres from the middle of the way towards the left kerb. On a one-way carriageway
+// the lanes lie against the divider and what is over (streetShoulder) lies at the kerb. The paint is baked from the same rule.
+const LANE = 3.5;
+export function streetLanes(width, oneWay) {
+  if (!oneWay) {
+    if (width < 12.5) return [Math.min(2.6, Math.max(1.2, width / 4))];
+    const lane = Math.min(LANE, (width / 2 - .3) / 2);
+    return [.2 + lane / 2, .2 + lane * 1.5];
+  }
+  if (width < 6.5) return [0];
+  const n = width < 10.4 ? 2 : 3, lane = Math.min(LANE, (width - .6) / n, width / 2), edge = Math.min(.35, (width - lane * n) / 2);
+  return Array.from({ length: n }, (_, i) => edge + lane * (i + .5) - width / 2);
+}
+export function streetShoulder(width, oneWay) {
+  if (!oneWay || width < 6.5) return 0;
+  const lanes = streetLanes(width, true);
+  return width / 2 - lanes.at(-1) - (lanes[1] - lanes[0]) / 2;
+}
+// Where the mapped lines of a divided road lie too close for its two real carriageways, or beside the tar, the table
+// carries the shift of each vertex: widths.moves = [x, z, dx, dz, ...] in decimetres (tools/osm/street-sections.mjs).
+// Streets that share the vertex move with it, so every junction stays joined.
+const settled = new WeakMap();
+const spot = (x, z) => Math.round(x * 10) * 1000003 + Math.round(z * 10);
+export function settleStreet(pts, widths) {
+  if (!widths?.moves) return;
+  let moves = settled.get(widths);
+  if (!moves) {
+    settled.set(widths, moves = new Map());
+    const m = widths.moves;
+    for (let i = 0; i < m.length; i += 4) moves.set(spot(m[i] / 10, m[i + 1] / 10), [m[i + 2] / 10, m[i + 3] / 10]);
+  }
+  for (const p of pts) { const by = moves.get(spot(p[0], p[1])); if (by) { p[0] += by[0]; p[1] += by[1]; } }
+}
 // Whether (x, z) lies on, or within `margin` of, the paved footpath or the carriageway of a street that has one.
 // Elsewhere the ground is bare, and what stands there stands on the terrain.
 export function pavedStreets(W) {
   if (W.paved) return W.paved;
   const C = 40, grid = new Map(), key = (x, z) => Math.floor(x / C) * 100003 + Math.floor(z / C);
-  for (const s of W.streets || []) {
-    if (s.br || s.cls > 2) continue;
-    const reach = streetWidth(s) / 2 + streetFootpath(s);
-    for (let i = 1; i < s.pts.length; i++) {
-      const [ax, az] = s.pts[i - 1], [bx, bz] = s.pts[i], row = [ax, az, bx - ax, bz - az, reach], far = reach + 2;
+  const lay = (pts, reach, use) => {
+    for (let i = 1; i < pts.length; i++) {
+      if (use && !use(i)) continue;
+      const [ax, az] = pts[i - 1], [bx, bz] = pts[i], row = [ax, az, bx - ax, bz - az, reach], far = reach + 2;
       for (let gx = Math.floor((Math.min(ax, bx) - far) / C); gx <= Math.floor((Math.max(ax, bx) + far) / C); gx++)
         for (let gz = Math.floor((Math.min(az, bz) - far) / C); gz <= Math.floor((Math.max(az, bz) + far) / C); gz++) {
           const k = gx * 100003 + gz; if (!grid.has(k)) grid.set(k, []); grid.get(k).push(row);
         }
     }
-  }
+  };
+  for (const s of W.streets || []) if (!s.br && s.cls <= 2) lay(s.pts, streetWidth(s) / 2 + streetFootpath(s));
+  // The ramps of the main road flyovers were streets once: up to where a wall or a stall fits below, their ground is taken.
+  for (const d of W.bridges?.decks || []) if (d.whole) lay(d.p, d.hwV + .6, (i) => Math.min(d.y[i - 1] - W.terrainAt(...d.p[i - 1]), d.y[i] - W.terrainAt(...d.p[i])) < 4);
   return (W.paved = (x, z, margin = 0) => !!grid.get(key(x, z))?.some(([ax, az, dx, dz, reach]) => {
     const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
     return Math.hypot(x - ax - dx * t, z - az - dz * t) < reach + margin;
@@ -39,14 +82,21 @@ export function pavedStreets(W) {
 export const streetWidthKey = (pts) => { const a = pts[0], b = pts.at(-1); return `${a[0].toFixed(1)},${a[1].toFixed(1)}/${b[0].toFixed(1)},${b[1].toFixed(1)}`; };
 // Both the offline union and the runtime road queries must use the same
 // cross-section. Never replace an explicit way profile with a local estimate.
+// Also puts street.pts on the real carriageway (settleStreet): the table is keyed by the mapped end points, so this is
+// the one place that sees a way before and after, and every reader of the table gets the same line.
 export function cityStreetProfile(street, widths, profile) {
   if (street.br || !widths) return profile;
-  const { cls, pts, name } = street;
-  // a width read from aerial pictures beats every estimate; a fitted cross-section (Atal Path) stays
+  const row = crossSection(street, widths, profile);
+  settleStreet(street.pts, widths);
+  return row;
+}
+function crossSection({ cls, pts, name }, widths, profile) {
+  // a road with its own section (tools/osm/street-sections.mjs) or read from aerial pictures beats every estimate; a
+  // fitted cross-section (Atal Path) stays
   const read = widths[streetWidthKey(pts)];
-  if (read?.[1] === 'measured:aerial' && !profile?.[3]) return read;
+  if ((read?.[1] === 'measured:aerial' || read?.[1] === 'section') && !profile?.[3]) return read;
   if (profile) return profile;
-  if (cls <= 2) return widths[streetWidthKey(pts)] || [[12, 9, 7][cls], 'estimated:class'];
+  if (cls <= 2) return read || [[12, 9, 7][cls], 'estimated:class'];
   if (cls === 5) return [1.6, 'estimated:path'];
   let length = 0;
   for (let i = 1; i < pts.length; i++) {

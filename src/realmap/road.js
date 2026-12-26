@@ -57,9 +57,11 @@ export function gangaPathPaint(road, concrete = null) {
 
 // Sample the same mapped road envelopes used for driving. A ramp can open the
 // outside parapet or the median only where it meets that edge at the same level.
+// `reach` is how far the ground beside the inner kerb goes: to the middle of the median, or only to the edge of a ramp that runs
+// there. The bed used to be drawn on over the ramp's asphalt, as a strip of earth with the ramp's wall standing in it.
 export function mainRoadOpenings(cws, links) {
-  const connects = way => way.mainConnection || way.grade?.includes('main');
-  return new Map(cws.map(c => {
+  const connects = way => way.mainConnection || way.grade?.includes('main'), lane = way => !way.foot;
+  const openings = new Map(cws.map(c => {
     const outer = new Uint8Array(c.n), inner = new Uint8Array(c.n), median = new Uint8Array(c.n);
     for (let i = 0; i < c.n - 1; i++) {
       const x = (c.x[i] + c.x[i + 1]) * 0.5, z = (c.z[i] + c.z[i + 1]) * 0.5;
@@ -73,9 +75,34 @@ export function mainRoadOpenings(cws, links) {
       // kerb drawn through the ramp's ribbon stood 0.22 m above the car driving on it
       if (c.gap[i] <= MEDIAN_MAX && ((inner[i] && reaches(-c.gap[i], 0.45)) || reaches((CW_IN - c.gap[i]) / 2, -0.6))) median[i] = 1;
     }
-    return [c, { outer, inner, median }];
+    const reach = new Float32Array(c.n), { bare } = viaductDivider(c);
+    for (let i = 0; i < c.n; i++) {
+      const sep = c.gap[i] > MEDIAN_MAX, end = sep ? CW_IN - STRIP : -c.gap[i], mid = (CW_IN + end) / 2, y = c.elevation(i);
+      const covers = (u, margin) => links.levelAt(c.x[i] + c.nx[i] * u, c.z[i] + c.nz[i] * u, y, margin, null, .5, lane);
+      reach[i] = Math.min(end, CW_IN);
+      if (bare[i] || !covers(mid, Math.max(0, CW_IN - end) / 2 + .4)) continue;
+      for (let u = CW_IN; u > end; u -= .2) if (covers(u, 0)) { reach[i] = u; break; }
+      if (!sep && reach[i] > end && CW_IN - reach[i] < NARROW) { median[i] = 1; if (i) median[i - 1] = 1; }
+    }
+    return [c, { outer, inner, median, reach, back: new Uint8Array(c.n) }];
   }));
+  // Where only the other half of the median is paved, this half ends in a kerb of its own; a narrow one is paved as well.
+  for (const c of cws) {
+    const own = openings.get(c), o = cws.find((w) => w !== c), far = o && openings.get(o); if (!far) continue;
+    let j = -1; const facing = (i) => { let best = Infinity, k = j; const a = j < 0 ? 0 : Math.max(0, j - 30), b = j < 0 ? o.n : Math.min(o.n, j + 31); for (let m = a; m < b; m++) { const d = (o.x[m] - c.x[i]) ** 2 + (o.z[m] - c.z[i]) ** 2; if (d < best) { best = d; k = m; } } return j = k; };
+    const was = Uint8Array.from(own.median), other = far.was ?? far.median; own.was = was;
+    for (let i = 0; i < c.n; i++) {
+      const k = facing(i); if (was[i] || c.gap[i] > MEDIAN_MAX || viaductDivider(c).bare[i]) continue;
+      if (own.reach[i] > -c.gap[i] + .05) own.back[i] = 1;
+      else if (other[k] && o.gap[k] <= MEDIAN_MAX) { if (CW_IN + c.gap[i] < NARROW + .8) own.median[i] = 1; else own.back[i] = 1; }
+    }
+  }
+  return openings;
 }
+const STRIP = 2.6;     // a ramp this close beside a road of its own level: concrete between the two, not a slope
+const NARROW = 2.2;    // no planted bed is narrower
+// The height of the planted bed over the road at offset u, 0 beside it.
+export const bedRise = (c, open, i, u) => u < CW_IN && c.gap[i] <= MEDIAN_MAX && !open.median[i] && u >= open.reach[i] - (open.back[i] ? 0 : 1) ? BED : 0;
 
 // The long viaduct has no planted median. Each deck ends at its own low concrete wall, with a bare strip between the two,
 // and one wall down the middle where the decks nearly touch. The short bridges on the bund carry the planting across.
@@ -106,13 +133,14 @@ function dividerHalf(T, c, i, j, face, ends) {
   const wall = new THREE.Color(0xb9b4aa), floor = new THREE.Color(0x8d8a84), mid = [i, j].map((k) => -c.gap[k] - (c.dir > 0 ? .02 : 0));
   const f = [face[i], face[j]], solid = Math.max(f[0] - mid[0], f[1] - mid[1]) < .62, slope = solid ? .11 : .15;
   // [distance in from the face, height]
-  const prof = [[0, 0], [0, .075], [slope, .30], [slope + .05, DIVIDER_H]], at = (e, u, y) => P(e ? j : i, f[e] - u, y);
+  const prof = [[0, 0], [0, .075], [slope, .30], [slope + .05, DIVIDER_H]], low = [0, 1].map((e) => ends.some(([k]) => k === e) ? LOW : 1);
+  const at = (e, u, y) => P(e ? j : i, f[e] - (solid && u > slope + .06 ? u : u * low[e]), y * low[e]);   // a wall that begins or stops in the open slopes down there
   for (let k = 0; k + 1 < prof.length; k++) {
     const [u0, y0] = prof[k], [u1, y1] = prof[k + 1];
     con.quad(at(0, u0, y0), at(1, u0, y0), at(1, u1, y1), at(0, u1, y1), [out[0], (u1 - u0) * 1.5, out[2]], [[1, y0], [1, y0], [1, y1], [1, y1]], wall);
   }
   const top = slope + .05, back = top + .2;
-  if (solid) con.quad(at(0, top, DIVIDER_H), at(1, top, DIVIDER_H), P(j, mid[1], DIVIDER_H), P(i, mid[0], DIVIDER_H), UP, null, wall);
+  if (solid) con.quad(at(0, top, DIVIDER_H), at(1, top, DIVIDER_H), P(j, mid[1], DIVIDER_H * low[1]), P(i, mid[0], DIVIDER_H * low[0]), UP, null, wall);
   else {
     con.quad(at(0, top, DIVIDER_H), at(1, top, DIVIDER_H), at(1, back, DIVIDER_H), at(0, back, DIVIDER_H), UP, null, wall);
     con.quad(at(0, back, DIVIDER_H), at(1, back, DIVIDER_H), at(1, back, .04), at(0, back, .04), inn, null, floor);
@@ -175,23 +203,35 @@ export function buildRoad(cws, mats, tileSize = 500, opts = {}) {
           const surface = paved ? T.get(mx, mz, 'junction') : med;
           // An opening has no 18 cm kerb. Join the carriageway vertices directly.
           const start = paved ? CW_IN : CW_IN - .18, lip = paved ? .02 : my;
-          surface.quad(P(c, i, start, lip), P(c, i, -g0 - 0.2, my), P(c, j, -g1 - 0.2, my), P(c, j, start, lip), UP, null, paved ? null : cGrass);
+          const cut = !paved && open.back[i], r0 = cut ? open.reach[i] : -g0 - .2, r1 = cut && open.back[j] ? open.reach[j] : cut ? r0 : -g1 - .2;
+          surface.quad(P(c, i, start, lip), P(c, i, r0, my), P(c, j, r1, my), P(c, j, start, lip), UP, null, paved ? null : cGrass);
+          if (cut) {   // the kerb towards the ramp, and asphalt from there to the middle
+            const K = T.get(mx, mz, 'conc'), buv = [[2, c.s[i]], [2, c.s[j]], [2, c.s[j]], [2, c.s[i]]];
+            K.quad(P(c, i, r0, 0), P(c, j, r1, 0), P(c, j, r1, KERB), P(c, i, r0, KERB), inn, buv, cKerb);
+            K.quad(P(c, i, r0, KERB), P(c, j, r1, KERB), P(c, j, r1 + .18, KERB), P(c, i, r0 + .18, KERB), UP, buv, cKerb);
+            T.get(mx, mz, 'junction').quad(P(c, i, r0, .004), P(c, i, -g0 - .2, .004), P(c, j, -g1 - .2, .004), P(c, j, r1, .004), UP);
+          }
           if (!paved) {
           const kuv = [[2, c.s[i]], [2, c.s[j]], [2, c.s[j]], [2, c.s[i]]], K = T.get(mx, mz, 'conc');
           K.quad(P(c, i, CW_IN, 0), P(c, j, CW_IN, 0), P(c, j, CW_IN, KERB), P(c, i, CW_IN, KERB), out, kuv, cKerb);
           K.quad(P(c, i, CW_IN, KERB), P(c, j, CW_IN, KERB), P(c, j, CW_IN - 0.18, KERB), P(c, i, CW_IN - 0.18, KERB), UP, kuv, cKerb);
           K.quad(P(c, i, CW_IN - 0.18, BED - .01), P(c, j, CW_IN - 0.18, BED - .01), P(c, j, CW_IN - 0.18, KERB), P(c, i, CW_IN - 0.18, KERB), inn, kuv, cKerb);
           // the nose of the median at a turning, up to the middle; the other carriageway closes its own half
-          for (const [k, g, dir] of [[i, g0, -1], [j, g1, 1]]) if (!raised(i + dir)) {
+          for (const [k, g, dir] of [[i, cut ? -r0 : g0, -1], [j, cut ? -r1 : g1, 1]]) if (!raised(i + dir)) {
             const nose = [[2, 0], [2, g + CW_IN], [2, g + CW_IN], [2, 0]];
             K.quad(P(c, k, CW_IN, 0), P(c, k, -g, 0), P(c, k, -g, KERB), P(c, k, CW_IN, KERB), [c.tx[k] * dir, 0, c.tz[k] * dir], nose, cKerb);
+            // its top, and the side towards the middle: the other half can end a few metres earlier or later
+            const b = k === i ? j : i, back = (u) => { const p = P(c, k, u, KERB), q = P(c, b, u, KERB), f = .3 / (Math.hypot(q[0] - p[0], q[2] - p[2]) || 1); return p.map((v, n) => v + (q[n] - v) * f); };
+            K.quad(P(c, k, CW_IN, KERB), P(c, k, -g, KERB), back(-g), back(CW_IN), UP, nose, cKerb);
+            if (!cut) K.quad(P(c, i, -g0, 0), P(c, j, -g1, 0), P(c, j, -g1, KERB), P(c, i, -g0, KERB), inn, kuv, cKerb);
           }
           }
         } else {
           // separated carriageways: inner parapet, then open air (viaduct) or an embankment slope
           const a = CW_IN;
           if (withParapets) parapet(T, c, i, j, -1);
-          if (!bridge) {
+          if (beside(open, i)) T.get(mx, mz, 'conc').quad(P(c, i, CW_IN, .02), P(c, i, open.reach[i] - .3, .004), P(c, j, open.reach[j] - .3, .004), P(c, j, CW_IN, .02), UP, [[-2, 0], [-2, 0], [-2, 0], [-2, 0]], cDeck);
+          else if (!bridge) {
             const w = Math.min(EMB * 2, c.gap[i] - 0.5 + CW_IN);
             T.get(mx, mz, 'slope').quad(P(c, i, a - 0.5, -0.4), P(c, j, a - 0.5, -0.4), P(c, j, a - 0.5 - w, -EMB - 0.3 - c.elevation(j)), P(c, i, a - 0.5 - w, -EMB - 0.3 - c.elevation(i)), [inn[0], 1, inn[2]]);
           }
@@ -282,7 +322,9 @@ export function pier(b, x, z, yaw, bot, top, c1, c2, size = {}) {
 export function buildParapets(cws, openings, ghatGap, { tileSize = 500, blocks = () => false } = {}) {
   const tiles = new Tiles(tileSize), concrete = new THREE.Color(0x8d8a84);
   for (const c of cws) {
-    const open = openings.get(c);
+    const open = openings.get(c), stands = (i) => i >= 0 && i + 1 < c.n && !open.outer[i] && (!ghatGap(c, i) || promenadeAt(c, i)), inside = (i) => i >= 0 && i + 1 < c.n && c.gap[i] > MEDIAN_MAX && !open.inner[i] && !beside(open, i);
+    // a wall that stops in the open slopes down over its last piece
+    const ends = (on, i) => [on(i - 1) ? 1 : LOW, on(i + 1) ? 1 : LOW];
     // The town side of the bund has a steel rail; the bridges and 40 m before and after them have the concrete blocks.
     const steel = (i) => {
       if (c.dir === 1 || blocks(c, i)) return false;
@@ -291,7 +333,7 @@ export function buildParapets(cws, openings, ghatGap, { tileSize = 500, blocks =
     };
     for (let i = 0; i + 1 < c.n; i++) {
       const ghat = ghatGap(c, i);
-      if (!open.outer[i] && (!ghat || promenadeAt(c, i))) (steel(i) ? guardRail : parapet)(tiles, c, i, i + 1, 1);
+      if (!open.outer[i] && (!ghat || promenadeAt(c, i))) (steel(i) ? guardRail : parapet)(tiles, c, i, i + 1, 1, ends(stands, i));
       else {
         // A gap in the rail is not a gap in the shoulder. The bank starts
         // below the deck lip even on non-bridge portions of Ganga Path.
@@ -304,7 +346,8 @@ export function buildParapets(cws, openings, ghatGap, { tileSize = 500, blocks =
           edge(i + 1, c.b[i] ? -1 : -.4), edge(i, c.b[i] ? -1 : -.4), [c.nx[i], 0, c.nz[i]], null, concrete);
       }
       if (c.gap[i] > MEDIAN_MAX) {
-        if (!open.inner[i]) parapet(tiles,c,i,i+1,-1);
+        if (inside(i)) parapet(tiles,c,i,i+1,-1,ends(inside, i));
+        else if (beside(open, i)) continue;   // the ramp's own wall stands between the two
         else {
           const rim=(j,u,y)=>[c.x[j]+c.nx[j]*u,c.elevation(j)+y,c.z[j]+c.nz[j]*u];
           tiles.get(c.x[i],c.z[i],'conc').quad(rim(i,CW_IN,.02),rim(i+1,CW_IN,.02),
@@ -340,7 +383,9 @@ function guardRail(T, c, i, j) {
     con.quad(at(.08, -.05, .72), at(.08, .05, .72), at(.22, .05, .72), at(.22, -.05, .72), UP, uv, white);
   }
 }
-function parapet(T, c, i, j, side) {
+const LOW = .3;   // of its height, where a wall runs out
+const beside = (open, i) => open.reach[i] > CW_IN - STRIP + .05 && open.reach[Math.min(open.reach.length - 1, i + 1)] > CW_IN - STRIP + .05 && !open.inner[i];
+function parapet(T, c, i, j, side, [e0, e1] = [1, 1]) {
   const P = (k, off, y) => [c.x[k] + c.nx[k] * off, y + c.elevation(k), c.z[k] + c.nz[k] * off];
   const mx = (c.x[i] + c.x[j]) / 2, mz = (c.z[i] + c.z[j]) / 2, con = T.get(mx, mz, 'conc'), bridge = c.b[i] === 1, h = 1.0;
   const out = [c.nx[i] * side, 0, c.nz[i] * side], inn = [-out[0], 0, -out[2]];
@@ -357,10 +402,11 @@ function parapet(T, c, i, j, side) {
   const prof = [[0, 0], [0, 0.075], [0.17, 0.33], [0.23, h]];
   for (let k = 0; k + 1 < prof.length; k++) {
     const [u0, v0] = prof[k], [u1, v1] = prof[k + 1];
-    con.quad(P(i, a + u0 * s, v0), P(j, a + u0 * s, v0), P(j, a + u1 * s, v1), P(i, a + u1 * s, v1), [inn[0], (u1 - u0) * 1.5, inn[2]], [[-6 + v0 / 2, c.s[i]], [-6 + v0 / 2, c.s[j]], [-6 + v1 / 2, c.s[j]], [-6 + v1 / 2, c.s[i]]], cConc);
+    con.quad(P(i, a + u0 * s * e0, v0 * e0), P(j, a + u0 * s * e1, v0 * e1), P(j, a + u1 * s * e1, v1 * e1), P(i, a + u1 * s * e0, v1 * e0), [inn[0], (u1 - u0) * 1.5, inn[2]], [[-6 + v0 / 2, c.s[i]], [-6 + v0 / 2, c.s[j]], [-6 + v1 / 2, c.s[j]], [-6 + v1 / 2, c.s[i]]], cConc);
   }
-  con.quad(P(i, a + 0.23 * s, h), P(j, a + 0.23 * s, h), P(j, b, h), P(i, b, h), UP, [[-5.5, c.s[i]], [-5.5, c.s[j]], [-5.5, c.s[j]], [-5.5, c.s[i]]], cConc);
-  con.quad(P(i, b, h), P(j, b, h), P(j, b, bot), P(i, b, bot), out, null, cDark);
+  for (const [k, e, dir] of [[i, e0, -1], [j, e1, 1]]) if (e < 1) con.quad(P(k, a, 0), P(k, a + .23 * s * e, h * e), P(k, b, h * e), P(k, b, 0), [c.tx[k] * dir, 0, c.tz[k] * dir], null, cConc);
+  con.quad(P(i, a + 0.23 * s * e0, h * e0), P(j, a + 0.23 * s * e1, h * e1), P(j, b, h * e1), P(i, b, h * e0), UP, [[-5.5, c.s[i]], [-5.5, c.s[j]], [-5.5, c.s[j]], [-5.5, c.s[i]]], cConc);
+  con.quad(P(i, b, h * e0), P(j, b, h * e1), P(j, b, bot), P(i, b, bot), out, null, cDark);
 }
 
 // Instanced median lamp posts. Returns { meshes, lampPos }.
@@ -408,7 +454,8 @@ function mergeAll(list) {
 // stems in the soil. Narrow medians get one row of smaller bushes, wide ones a row along each kerb.
 // Returns ~600 m chunks (soil bed mesh, one instanced bush mesh and the rail each) for streaming, the places of the
 // palms for the shared tree renderer (trees.js mount) and rail.press, which lays the rail down under a car.
-export function buildMedianShrubs(cws, R = Math.random, quality = {}, openings) {
+// laneGap(x, z, y): metres from there to the nearest asphalt of any road at that level.
+export function buildMedianShrubs(cws, R = Math.random, quality = {}, openings, laneGap = () => 9) {
   const cw = cws[0], ow = cws[1], own = rng(52711);
   const step = quality.low ? 1.5 : 0.95, CH = 600, TOP = BED;
   const chunks = new Map(), chunk = (s) => { const k = Math.floor(s / CH); let c = chunks.get(k); if (!c) chunks.set(k, c = { bush: [], P: [], C: [], I: [], rail: { P: [], N: [], U: [], I: [] } }); return c; };
@@ -429,7 +476,8 @@ export function buildMedianShrubs(cws, R = Math.random, quality = {}, openings) 
   const room = (c, o, near) => (i) => {
     const g = c.gap[i], median = openings.get(c).median;
     if (g > MEDIAN_MAX || g < CW_IN * -1 + 0.25 || median[i] || median[Math.max(0, i - 1)]) return 0;
-    if (o) { const oj = near[i]; if (openings.get(o).median[oj] || Math.abs(o.elevation(oj) - c.elevation(i)) > 0.35) return 0; }
+    if (openings.get(c).back[i]) return 0;
+    if (o) { const oj = near[i]; if (openings.get(o).median[oj] || openings.get(o).back[oj] || Math.abs(o.elevation(oj) - c.elevation(i)) > 0.35) return 0; }
     return 2 * (g + CW_IN) - 0.36;
   };
   const bedOf = (c, o, near) => { const { bare } = viaductDivider(c), width = room(c, o, near); return (i) => bare[i] ? 0 : width(i); };
@@ -472,9 +520,11 @@ export function buildMedianShrubs(cws, R = Math.random, quality = {}, openings) 
       const narrow = Math.min(1, bedW(W) / 1.1);
       // grown well over the rail, and no wider than the bed lets them
       const h = (kind === 2 ? 0.8 + R() * 0.3 : 0.85 + R() * 0.45) * (0.98 + 0.22 * narrow);
-      const w = (1.15 + R() * 0.4) * (0.62 + 0.38 * narrow);
+      // and its twigs stop at the kerb
+      const w = Math.min((1.15 + R() * 0.4) * (0.62 + 0.38 * narrow), Math.max(.5, (W / 2 + .16 - Math.abs(ro + across)) / .72));
       const yaw = R() * 6.283;
-      if (bare[i] || bare[i + 1]) unplanted++; else chunk(s).bush.push([x, y, z, w, h, yaw, kind]);
+      const free = bare[i] || bare[i + 1] ? 0 : laneGap(x, z, y);
+      if (bare[i] || bare[i + 1]) unplanted++; else if (free > .4) chunk(s).bush.push([x, y, z, Math.min(w, free / .82), h, yaw, kind]);
     }
   }
   const rail = medianRail(cws, (c) => c === cw ? planted : bedOf(ow, cw, facing(ow, cw)), (c, i) => chunk(c === cw ? cw.s[i] : cw.len - c.s[i]).rail);
@@ -543,7 +593,8 @@ function medianPalms(cw, planted, level, R) {
       if (R() < .08 || (!side && Math.abs(s - lamp) < 1.6)) continue;
       const off = -cw.gap[i] + side * (W / 2 - 1.7) + (R() - .5) * Math.min(.3, W * .2);
       rows.push([cw.x[i] + (cw.x[i + 1] - cw.x[i]) * t + cw.nx[i] * off, level(i) + BED - .05, cw.z[i] + (cw.z[i + 1] - cw.z[i]) * t + cw.nz[i] * off,
-        .36 + R() * .13, R() * 6.283, .86 + R() * .2]);
+        .36 + R() * .13, R() * 6.283, .86 + R() * .2, W / 2 - Math.abs(off + cw.gap[i]) + .1]);
+      if (rows.at(-1)[6] < 1.3) rows.pop();   // the bed is too narrow for a crown
     }
   }
   return rows;
@@ -644,8 +695,8 @@ function medianRail(cws, bedOf, target) {
   };
   depth.customProgramCacheKey = () => 'medianRailDepth1';
 
-  // The median stays a kerb that a fast car climbs. The rail never holds a car: it goes down where one drives over it,
-  // away from the car, and stays down until twelve newer places have been pressed.
+  // The rail holds a car (deckBounds in marine-drive/world.js asks holds()). Only one that comes down on top of it, after
+  // a jump, presses it flat, away from the car, and it stays down until twelve newer places have been pressed.
   const q = {}; let slot = 0;
   const press = (index, car) => {
     if (!car?.dims || car.vx === undefined) return;
@@ -654,7 +705,7 @@ function medianRail(cws, bedOf, target) {
     const c = r.c, i = r.i, lateral = car.vx * c.nx[i] + car.vz * c.nz[i];
     if (Math.abs(lateral) < .25) return;
     const turn = car.yaw - Math.atan2(c.tx[i], c.tz[i]);
-    const reach = Math.abs(Math.cos(turn)) * car.dims.W / 2 + Math.abs(Math.sin(turn)) * car.dims.L / 2 - .08;
+    const reach = Math.abs(Math.cos(turn)) * car.dims.W / 2 + Math.abs(Math.sin(turn)) * car.dims.L / 2 - .45;
     if (Math.abs(r.u - RAIL_U) > reach) return;
     const x = car.x - c.nx[i] * (r.u - RAIL_U), z = car.z - c.nz[i] * (r.u - RAIL_U);
     if (pressed.value.some((p) => (p.z || p.w) && Math.hypot(p.x - x, p.y - z) < 1.1)) return;
@@ -662,7 +713,8 @@ function medianRail(cws, bedOf, target) {
     pressed.value[slot].set(x, z, c.nx[i] * way, c.nz[i] * way);
     slot = (slot + 1) % PRESSED;
   };
-  return { material, depth, press, pressed: pressed.value };
+  const holds = (c, i) => !!stands.get(c)?.[i];
+  return { holds, u: RAIL_U, material, depth, press, pressed: pressed.value };
 }
 
 // [rx-road] road studs (cat's eyes) every 9 m, in the gaps of the dashes: amber on the median edge line,

@@ -5,7 +5,7 @@ import * as THREE from 'three';
 export class DistrictOverview {
   constructor(records) {
     this.records = records;
-    this.cells = new Map();
+    this.cells = new Map(); this.asked = [];
     for (let i = 0; i < records.length; i += 6) {
       if (records[i + 4] === 0) continue;
       for (let x = Math.floor(records[i]/1000); x <= Math.floor(records[i+2]/1000); x++)
@@ -22,9 +22,9 @@ export class DistrictOverview {
     // Only materialise matrices for a district within skyline range. A full
     // pair of citywide instance buffers would retain tens of MB on low GPUs.
     const geometry = new THREE.BoxGeometry(1,1,1);
-    // The shared building material multiplies by a vertex colour. Without the attribute WebGL supplies black.
-    geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(geometry.attributes.position.count*3).fill(1),3));
-    const matrix = new THREE.Matrix4(), color = new THREE.Color(0xafa69a);
+    // The shared building material multiplies by a vertex colour: every block of the skyline has the same one.
+    const tone = new THREE.Color(0xafa69a), count = geometry.attributes.position.count;
+    geometry.setAttribute('color', new THREE.BufferAttribute(Float32Array.from({ length: count * 3 }, (_, i) => [tone.r, tone.g, tone.b][i % 3]), 3));
     for (const [field, r] of [['proxy',this.records], ['coarse',clusters]]) {
       const groups = new Map();
       for (let i = 0; i < r.length; i += 6) {
@@ -38,22 +38,32 @@ export class DistrictOverview {
         if (tile) tile[field+'Rows'] = Uint32Array.from(rows);
       }
     }
+    // Returns the number of blocks it wrote. A dozen districts can come into range at once when the player crosses
+    // into another square, so the matrices are written straight into the buffer and the caller spreads the rest.
     districts.ensureSkyline = (tile, field) => {
       const rows = tile[field+'Rows'];
-      if (!rows || tile[field]) return;
+      if (!rows || tile[field]) return 0;
       const r = field === 'proxy' ? this.records : clusters;
-      const mesh = new THREE.InstancedMesh(geometry,material,rows.length);
-      rows.forEach((i,j) => {
-        const x=(r[i]+r[i+2])/20, z=(r[i+1]+r[i+3])/20, h=r[i+4]/10;
-        matrix.makeScale(Math.max(1,(r[i+2]-r[i])*.08),h,Math.max(1,(r[i+3]-r[i+1])*.08));
-        matrix.setPosition(x,ground+h/2,z);
-        mesh.setMatrixAt(j,matrix); mesh.setColorAt(j,color);
-      });
-      mesh.computeBoundingSphere();
+      const mesh = new THREE.InstancedMesh(geometry,material,rows.length), m = mesh.instanceMatrix.array;
+      const box = new THREE.Box3();
+      const { min, max } = box;
+      for (let j = 0, o = 0; j < rows.length; j++, o += 16) {
+        const i = rows[j], x=(r[i]+r[i+2])/20, z=(r[i+1]+r[i+3])/20, h=r[i+4]/10;
+        const w = Math.max(1,(r[i+2]-r[i])*.08), d = Math.max(1,(r[i+3]-r[i+1])*.08);
+        m[o] = w; m[o+5] = h; m[o+10] = d; m[o+15] = 1;
+        m[o+12] = x; m[o+13] = ground+h/2; m[o+14] = z;
+        if (x-w/2 < min.x) min.x = x-w/2; if (x+w/2 > max.x) max.x = x+w/2;
+        if (z-d/2 < min.z) min.z = z-d/2; if (z+d/2 > max.z) max.z = z+d/2;
+        if (ground+h > max.y) max.y = ground+h;
+      }
+      min.y = ground;
+      mesh.boundingBox = box; mesh.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+      mesh.matrixAutoUpdate = false;
       mesh.name = 'Distant district';
       mesh.userData.districtProxy = true;
       tile[field] = mesh;
       scene.add(mesh);
+      return rows.length;
     };
   }
   contains(x,z,pad = 0) {
@@ -62,10 +72,18 @@ export class DistrictOverview {
       if (x >= r[i]/10-pad && x <= r[i+2]/10+pad && z >= r[i+1]/10-pad && z <= r[i+3]/10+pad) return true;
     return false;
   }
-  near(x,z,range,out) {
-    for (let i = Math.floor((x-range)/100); i <= Math.floor((x+range)/100); i++)
-      for (let j = Math.floor((z-range)/100); j <= Math.floor((z+range)/100); j++)
-        for (const index of this.cells.get(i*100003+j) || []) out.add(index);
-    return out;
+  // The records in the 100 m squares around a place, each once. The minimap asks every frame and stays in the same
+  // squares for seconds, so the last few answers are kept.
+  near(x,z,range) {
+    const x0 = Math.floor((x-range)/100), x1 = Math.floor((x+range)/100), z0 = Math.floor((z-range)/100), z1 = Math.floor((z+range)/100);
+    const known = this.asked.find(q => q.x0 === x0 && q.x1 === x1 && q.z0 === z0 && q.z1 === z1);
+    if (known) return known.list;
+    const found = new Set();
+    for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) for (const index of this.cells.get(i*100003+j) || []) found.add(index);
+    const list = [...found];
+    if (range < 60) return list;   // someone at a wall, not the map
+    if (this.asked.length > 3) this.asked.shift();
+    this.asked.push({ x0, x1, z0, z1, list });
+    return list;
   }
 }

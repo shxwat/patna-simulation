@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { horizon } from '../stream/horizon.js';
+import { InstanceThin } from './instance-thin.js';
 
 // Door handles, number plates and shop signs keep their own draw calls all the way
 // to the horizon. Skip a mesh for one render when it covers less than a pixel of
@@ -31,12 +33,31 @@ function depthMaterial(mesh) {
   mesh.customDepthMaterial = depths.get(key);
 }
 
+const IDENTITY = new THREE.Matrix4(), PERSON = 2.4;   // metres from the feet, arms and what is carried included
+// A bus fits. What reaches further from its own origin is a piece of the city, often filled anew around the player.
+const BODY = 12;
+const ball = new THREE.Sphere(), local = new THREE.Vector3();
+function spread(root, mesh) {
+  const { geometry } = mesh;
+  if (!geometry.attributes.position) return 0;
+  if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+  const m = mesh.matrixWorld, r = root.matrixWorld.elements;
+  return local.copy(geometry.boundingSphere.center).applyMatrix4(m).distanceTo(ball.center.set(r[12], r[13], r[14])) + geometry.boundingSphere.radius * m.getMaxScaleOnAxis() + .3;
+}
+// Whether a caster can reach the sun's map as it is drawn this time. Without a new map nothing casts.
+function inSun(sun, box, x, y, z, r) {
+  if (!sun) return false;
+  return box ? sun.intersectsBox(box) : sun.intersectsSphere(ball.set(local.set(x, y, z), r));
+}
+
 // These sit inside the head or flat on it, so the skin already casts their shadow.
 const INNER = /^(Eyes|Lashes|Hairline)/;
 
 export class DetailCull {
   constructor(tiles) {
     this.tiles = tiles;
+    this.thin = new InstanceThin();
+    if (tiles) tiles.thin = this.thin;
     this.roots = new Map();
     this.casters = new Set();
     this.inner = new Map();
@@ -76,7 +97,9 @@ export class DetailCull {
         for (const root of this.inner.keys()) if (root.parent !== scene) this.inner.delete(root);
       }
       const root = list[this.cursor++];
-      if (!root.isLight && !this.tiles?.meshes.has(root)) this.register(root);
+      if (root.isLight) continue;
+      if (this.tiles?.meshes.has(root)) this.thin.consider(root);
+      else this.register(root);
     }
   }
 
@@ -84,8 +107,15 @@ export class DetailCull {
     // Batches are fixed once built. Groups gain parts as models arrive.
     if (root.isMesh && this.roots.has(root)) return;
     const parts = [], inner = [];
+    // how far the whole of a person or a vehicle reaches from its own origin
+    let body = root.isMesh ? 0 : .01;
     root.traverse(o => {
+      // hiding a lamp would rebuild every lit shader
+      if (o.isLight || o.isSprite || o.isPoints || o.isLine) body = 0;
       if (!o.isMesh) return;
+      this.thin.consider(o);
+      if (o.isInstancedMesh || !o.frustumCulled) body = 0;
+      else if (body > 0) body = o.isSkinnedMesh ? Math.max(body, PERSON) : Math.max(body, spread(root, o));
       if (o.castShadow) depthMaterial(o);
       if (o.isSkinnedMesh && INNER.test(o.name)) inner.push(o);
       if (o.material.colorWrite === false && o.material.depthWrite === false) this.casters.add(o.material);
@@ -100,7 +130,9 @@ export class DetailCull {
       // Headlight pools and flares stay in the scene by day with nothing to add to it.
       const light = o.material.isMeshBasicMaterial && o.material.blending === THREE.AdditiveBlending ? o.material : null;
       if (!o.isInstancedMesh) {
-        parts.push({ mesh: o, center, radius, reach: geometry.boundingSphere.radius, light });
+        // a batch laid out in world space can be told by its box, tighter than its ball
+        const box = o === root && !o.matrixAutoUpdate && geometry.boundingBox && o.matrixWorld.equals(IDENTITY) ? geometry.boundingBox : null;
+        parts.push({ mesh: o, center, radius, reach: geometry.boundingSphere.radius, light, box, geometry, version: geometry.attributes.position.version });
         return;
       }
       // Shader-placed instances don't have a size that can be read here.
@@ -113,7 +145,9 @@ export class DetailCull {
       parts.push({ mesh: o, center: o.boundingSphere.center, radius: radius * scale, reach: o.boundingSphere.radius, light });
     });
     if (inner.length) this.inner.set(root, inner);
-    if (parts.length) this.roots.set(root, parts);
+    // an empty group has no size yet
+    if (body < .1 || body > BODY) body = 0;
+    if (parts.length || body) { this.roots.set(root, parts); parts.body = body; parts.children = root.children.length; }
     else this.roots.delete(root);
   }
 
@@ -125,9 +159,20 @@ export class DetailCull {
     // Scene targets never exceed the canvas, and a reflection face is smaller still.
     const pixels = renderer.getDrawingBufferSize(this.size).y * camera.projectionMatrix.elements[5] / MIN_PIXELS;
     const eye = camera.matrixWorld.elements, ex = eye[12], ey = eye[13], ez = eye[14];
-    for (const [root, parts] of this.roots) {
-      if (!root.visible) continue;
-      for (const { mesh, center, radius, reach, light } of parts) {
+    const sun = this.tiles?.light;
+    this.thin.begin(camera, pixels * MIN_PIXELS / 2, sun, horizon);
+    this.roots.forEach((parts, root) => {
+      if (!root.visible) return;
+      // a person or a vehicle behind the houses, all of it at once, unless its shadow can be seen
+      if (parts.body && horizon.on && root.children.length === parts.children) {
+        const w = root.matrixWorld.elements;
+        ball.center.set(w[12], w[13], w[14]); ball.radius = parts.body * Math.max(1, root.matrixWorld.getMaxScaleOnAxis());
+        if (horizon.hidesBall(w[12], w[13], w[14], ball.radius) && !sun?.intersectsSphere(ball)) {
+          root.visible = false; this.hidden.push(root);
+          return;
+        }
+      }
+      for (const { mesh, center, radius, reach, light, box, geometry, version } of parts) {
         if (!mesh.visible || !mesh.frustumCulled) continue;
         if (light && (light.opacity === 0 || (light.color.r === 0 && light.color.g === 0 && light.color.b === 0))) {
           mesh.visible = false;
@@ -141,14 +186,20 @@ export class DetailCull {
         const scale = Math.max(m[0]*m[0] + m[1]*m[1] + m[2]*m[2], m[4]*m[4] + m[5]*m[5] + m[6]*m[6], m[8]*m[8] + m[9]*m[9] + m[10]*m[10]);
         const limit = radius * pixels + reach;
         const d = dx*dx + dy*dy + dz*dz;
-        if (d < limit * limit * scale || (mesh.castShadow && d < SHADOW_REACH * SHADOW_REACH)) continue;
+        if (mesh.castShadow && d < (SHADOW_REACH + reach) ** 2 && inSun(sun, box, ex + dx, ey + dy, ez + dz, reach * Math.sqrt(scale))) continue;
+        if (d < limit * limit * scale) {
+          if (!root.isMesh || !(box ? horizon.hidesBox(box) : horizon.hidesBall(ex + dx, ey + dy, ez + dz, reach * Math.sqrt(scale)))) continue;
+          // Its owner gave it another shape since it was measured: measure again, and draw it meanwhile.
+          if (geometry && (geometry !== mesh.geometry || geometry.attributes.position?.version !== version)) { this.roots.delete(root); continue; }
+        }
         mesh.visible = false;
         this.hidden.push(mesh);
       }
-    }
+    });
   }
 
   end() {
+    this.thin.end();
     for (const mesh of this.hidden) mesh.visible = true;
     this.hidden.length = 0;
   }

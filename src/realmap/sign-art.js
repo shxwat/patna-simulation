@@ -132,8 +132,8 @@ export const SIGN = {
   board: [...grid(64, 0, 4, 512, ROW), ...grid(16, 2560, 4, 512, ROW)], hoarding: grid(8, 1408, 4, 512, 256), wallAd: grid(8, 1920, 4, 512, 160),
   poster: grid(16, 2240, 16, 128, 160), flex: grid(8, 2400, 8, 256, 160),
 };
-// The barricade sheet and the drain covers take the place of two flex sheets that never hang on a house.
-SIGN.barricade = SIGN.flex[6]; SIGN.drain = rect(1806, 2400, 242, 160); SIGN.lamp = rect(1793, 2402, 11, 11);
+// Drain covers: three whole slabs, or three with one missing. They and the barricade sheet take the place of two flex sheets that never hang on a house.
+SIGN.barricade = SIGN.flex[6]; SIGN.drain = [rect(1834, 2400, 130, 160), rect(1920, 2400, 128, 160)]; SIGN.lamp = rect(1793, 2402, 11, 11);
 
 let seed = 7;
 const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
@@ -244,7 +244,7 @@ function paintAll(C) {
       for (let k = 0; k < 256; k += 16) { C.fillStyle = 'rgba(0,0,0,.1)'; C.fillRect(x + k, y, 3, 160); }
       age(C, x, y, 256, 160, 1.6); return;
     }
-    if (i === 7) {   // covered drain: concrete slabs, one broken, one missing
+    if (i === 7) {   // covered drain: four whole concrete slabs, one missing, one broken
       C.fillStyle = '#1b1a16'; C.fillRect(x, y, 256, 160);
       for (let k = 0; k < 6; k++) {
         if (k === 4) { C.fillStyle = '#23261c'; C.fillRect(x + k * 43, y + 16, 40, 128); C.fillStyle = 'rgba(190,190,180,.6)'; C.fillRect(x + k * 43 + 9, y + 60, 9, 6); C.fillStyle = 'rgba(40,90,190,.7)'; C.fillRect(x + k * 43 + 20, y + 90, 11, 7); continue; }
@@ -252,7 +252,7 @@ function paintAll(C) {
         for (let q = 0; q < 40; q++) { C.fillStyle = `rgba(${rand() < .5 ? 60 : 180},${rand() < .5 ? 54 : 170},50,.16)`; C.fillRect(x + k * 43 + 1 + rand() * 36, y + 8 + rand() * 140, 1 + rand() * 7, 1 + rand() * 7); }
       }
       C.fillStyle = '#fff2d6'; C.fillRect(x, y, 14, 16);   // the LED face of the street lamps
-      C.fillStyle = '#1b1a16'; C.beginPath(); C.moveTo(x + 88, y + 160); C.lineTo(x + 124, y + 160); C.lineTo(x + 108, y + 104); C.fill();
+      C.fillStyle = '#1b1a16'; C.beginPath(); C.moveTo(x + 216, y + 160); C.lineTo(x + 240, y + 160); C.lineTo(x + 219, y + 118); C.fill();
       return;
     }
     g.addColorStop(0, g0); g.addColorStop(1, g1); C.fillStyle = g; C.fillRect(x, y, 256, 160);

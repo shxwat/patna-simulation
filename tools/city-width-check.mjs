@@ -31,7 +31,7 @@ for (const [cls,br,flat,name,id,profile] of ways) {
   const w = streetWidth({cls,w:resolved[0]});
   assert.ok(w>0 && Number.isFinite(w));
   // Main roads merge into their neighbours too often to sample blindly; the ones measured by hand must be drawn as measured.
-  const measured = resolved[1] === 'measured:aerial';
+  const measured = resolved[1] === 'measured:aerial' || resolved[1] === 'section';
   // A way's own estimate stands unless the road was read from the pictures.
   if (profile && !measured) assert.equal(w,profile[0]);
   if (measured) want.push([name, w, pts]);

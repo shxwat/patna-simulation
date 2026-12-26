@@ -219,7 +219,7 @@ export function dighaHaat(scene, W, terrain, { low = false } = {}) {
       if (i < next) return;
       // the stall's whole footprint, and a way through behind it
       const ok = [-1.55, 0, 1.55].every((t) => [-1.1, 1.05].every((d) => clear(p.x + p.tx * t - p.nx * d, p.z + p.tz * t - p.nz * d, .3)));
-      if (!ok) return;
+      if (!ok || [-5, 5].some((t) => W.streetCls(p.x + p.tx * t, p.z + p.tz * t, .3) >= 0)) return;   // nor on the rounded corner of a side street
       spots.push({ ...p, y: terrain.at(p.x, p.z) + (paved(p.x, p.z) ? .15 : 0) });
       next = i + (++bunch % 5 ? 8 : 15 + Math.floor(R() * 9));   // 4 m from stall to stall, a gap after five
     });

@@ -267,7 +267,10 @@ export function buildPromenade(scene, W, quality = {}, opts = {}) {
       F.at(s, 0, a);
       const S = T.get(a.x, a.z, 'stone'), w = [a.tx * dir, 0, a.tz * dir];
       S.quad(P(a, PU0, PY), P(a, PU1, PY + 0.3), P(a, PU1, BANK_TOP), P(a, PU0, -0.4), w, null, cWall);
-      S.quad(P(a, PU0, -0.4), P(a, PU1, BANK_TOP), P(a, PU0 + 20, -10.3), P(a, PU0 + 20, -10.3), w, null, cWall);
+      // no higher than the pitching where a ramp cuts through it (world.js pitchLimit): the plain triangle stood over the ramp as a fin
+      const low = (p) => { p[1] = Math.min(p[1], W.pitchLimit?.(p[0], p[2]) ?? Infinity); return p; }, N = 10;
+      const on = (u0, y0, f) => low(P(a, u0 + (PU0 + 20 - u0) * f, y0 + (-10.3 - y0) * f));
+      for (let k = 0; k < N; k++) S.quad(on(PU0, -.4, k / N), on(PU1, BANK_TOP, k / N), on(PU1, BANK_TOP, (k + 1) / N), on(PU0, -.4, (k + 1) / N), w, null, cWall);
     }
   }
   // stairs down the embankment
@@ -416,7 +419,9 @@ function installQueries(W, F, stairs, runAt) {
     const p = promY(x, z); if (p !== null) return p;
     const g = g0(x, z), r = roadAt(x, z);
     if (!r || W.underpass?.open(x, z) || r.u <= PU1 || r.u >= PITCH_END || !promenadeAt(eb, r.i) || W.river?.ghatAt(x, z) != null) return g;
-    return Math.max(g, BANK_TOP + (-10.3 - BANK_TOP) * (r.u - PU1) / (PITCH_END - PU1));
+    // like the drawn stones, below a ramp cut into them: over a ramp's foot they stood 30 cm high and a bus struck them
+    const stones = BANK_TOP + (-10.3 - BANK_TOP) * (r.u - PU1) / (PITCH_END - PU1);
+    return stones > g ? Math.max(g, Math.min(stones, W.pitchLimit?.(x, z) ?? Infinity)) : g;
   };
   W.bounds = (x, z, r, foot, prevX, y = 0) => {
     if (foot && y > -4) {

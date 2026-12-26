@@ -5,10 +5,10 @@ import { trade } from './localities.js';
 import { rng } from '../core/geo.js';
 import { pick, roadOf, shares } from '../vehicles/traffic-mix.js';
 import { neighbourhoodTraffic } from './neighbourhood.js';
-import { inBazaar, spotBlocked } from './market.js';
+import { inBazaar, solidIn, spotBlocked } from './market.js';
 import { SpatialGrid } from './city.js';
 import { OpenLane, polyPoints } from './lanes.js';
-import { pavedStreets, roadFrame, streetWidth } from './network.js';
+import { pavedStreets, roadFrame, settleStreet, streetFootpath, streetLanes, streetWidth } from './network.js';
 import { person } from '../people/person.js';
 
 const joins = [
@@ -68,19 +68,27 @@ function appendRuns(routes, pieces, name, localSpeed, offsets, ramps = []) {
   }
 }
 
-// The middle of the left half of a two-way street.
-const middle = w => Math.min(2.6, Math.max(1.2, w / 4));
+// Lanes of one direction as functions of the width at each point: as many as fit the narrowest stretch, against the
+// divider on a one-way carriageway, on the left half of a two-way street (streetLanes, the painted lines agree).
+const lanesFor = (width, oneWay) => streetLanes(width, oneWay).map((_, i, all) => w => {
+  const here = streetLanes(w, oneWay);
+  return here[Math.min(here.length - 1, Math.round(i * (here.length - 1) / Math.max(1, all.length - 1)))];
+});
+const typical = pieces => { let sum = 0, len = 0; for (const { points } of pieces) for (let i = 1; i < points.length; i++) { const d = Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]); sum += d * points[i][3]; len += d; } return sum / (len || 1); };
 
 export function baileyRoad(world, decks) {
   const roads = [], footways = [], keyMap = new Map();
-  const connections = new Set([...joins, ...service].map(wayKey));
+  // the ends above are as mapped; the ways may have been moved onto their real carriageways
+  const settled = list => list.map(ends => { const p = ends.map(e => [...e]); settleStreet(p, world.osm?.streetWidths); return p; });
+  const joined = settled(joins), below = settled(service);
+  const connections = new Set([...joined, ...below].map(wayKey));
   for (const st of world.streets) {
     if (st.br || st.cls > 1 || st.pts.length < 2) continue;
     const ends = [st.pts[0], st.pts.at(-1)];
     if (pointKey(ends[0]) === pointKey(ends[1])) continue;
     const named = /^Bailey Road/i.test(st.name || ''), key = wayKey(ends);
     if (!named && !connections.has(key)) continue;
-    const way = { ...st, ends, points: st.pts.map(([x, z]) => [x, z, world.terrainAt(x, z) + .045]) };
+    const way = { ...st, ends, points: st.pts.map(([x, z]) => [x, z, world.terrainAt(x, z) + .045, streetWidth(st)]) };
     keyMap.set(key, way);
     if (named) {
       roads.push(way);
@@ -88,18 +96,19 @@ export function baileyRoad(world, decks) {
     }
   }
   if (!roads.length) return null;
-  for (const ends of joins) {
+  for (const ends of joined) {
     const road = keyMap.get(wayKey(ends));
     if (road) { roads.push(road); footways.push(road); }
   }
-  const spurs = service.map(ends => keyMap.get(wayKey(ends))).filter(Boolean);
+  const spurs = below.map(ends => keyMap.get(wayKey(ends))).filter(Boolean);
   for (const road of spurs) footways.push(road);
   for (const deck of decks) if (/^Bailey Road Flyover$/i.test(deck.name) && deck.oneway) {
-    roads.push({ ends: [deck.p[0], deck.p.at(-1)], points: polyPoints(deck, 0, deck.len) });
+    roads.push({ ends: [deck.p[0], deck.p.at(-1)], points: polyPoints(deck, 0, deck.len).map(p => [p[0], p[1], p[2], 7.4]) });
   }
 
   const routes = [];
-  appendRuns(routes, roads, 'Bailey Road through', 9.7, [1.85, -1.85]);
+  // Two through lanes on every stretch, decks included, always the two beside the divider.
+  appendRuns(routes, roads, 'Bailey Road through', 9.7, [1, 0].map(i => w => streetLanes(w, true)[i] ?? 0));
   appendRuns(routes, spurs, 'Bailey Road surface', 7.2, [1.1]);
   return { routes, footways };
 }
@@ -142,18 +151,20 @@ export function cityStreetActivity(world) {
     if (link.embankment && link.ow && /^Atal Path\b/i.test(link.n)) addAtal(link.p.map(([x, z], i) => [x, z, link.y[i]]), link.lanes);
   }
   for (const [pattern, name, speed] of CITY_CORRIDORS) {
-    const pieces = [];
+    const one = [], two = [];
     for (const street of world.streets) {
       if (street.br || street.cls > 2 || street.pts.length < 2 || !pattern.test(street.name || '')) continue;
       const [first, last] = [street.pts[0], street.pts.at(-1)];
       if (pointKey(first) === pointKey(last)) continue;
       const points = street.pts.map(([x, z]) => [x, z, world.terrainAt(x, z) + 0.045, streetWidth(street)]);
+      const ahead = { ends: [first, last], points }, back = { ends: [last, first], points: points.slice().reverse() };
       // a one-way carriageway drawn against its traffic is driven the mapped way
-      pieces.push(street.ow === -1 ? { ends: [last, first], points: points.reverse() } : { ends: [first, last], points });
+      if (street.ow) one.push(street.ow === -1 ? back : ahead); else two.push(ahead, back);
       footways.push(street);
     }
     // Packed streets retain source way order. Follow that order and stay left of the centreline.
-    appendRuns(routes, pieces, name, speed, [w => Math.min(1.55, middle(w))]);
+    if (one.length) appendRuns(routes, one, name, speed, lanesFor(typical(one), true));
+    if (two.length) appendRuns(routes, two, name, speed, lanesFor(typical(two), false));
   }
   // Every other main street (trunk, primary, secondary) carries borrowed local traffic too, on its real carriageway:
   // a two-way street both ways on the left half, the one-way carriageway of a divided road (OSM oneway, s.ow) its
@@ -184,10 +195,7 @@ export function cityStreetActivity(world) {
   for (const g of groups.values()) {
     const width = g.width.reduce((a, b) => a + b, 0) / g.width.length, speed = [8.5, 7.2, 6.2][g.cls];
     const label = g.name || ['City arterial', 'City street', 'City street'][g.cls];
-    const half = w => Math.min(2.1, w / 4);
-    // The Kurji - Digha pair runs close together with a divider between: both lanes keep a little more to the kerb.
-    const keep = g.one && /^ashok rajpath$/i.test(g.name) ? .35 : 0;
-    const offsets = g.one ? (width >= 6.5 ? [w => half(w) + keep, w => keep - half(w)] : [0]) : [middle];
+    const offsets = lanesFor(width, g.one);
     const before = routes.length;
     appendRuns(routes, g.fwd, label, speed, offsets, ramps);
     if (g.back.length) appendRuns(routes, g.back, label, speed, offsets);
@@ -199,8 +207,40 @@ export function cityStreetActivity(world) {
     appendRuns(routes, pieces, 'Atal Path', 13, offsets);
     for (let i = before; i < routes.length; i++) routes[i].general = true;
   }
-  return { routes, footways };
+  return { routes: clearOfRamps(routes, world.bridges.decks), footways };
 }
+
+// The foot of a flyover comes down in the middle of its road, and its walls stand in the lane of the street that starts
+// beside it. Such a lane ends before the wall and goes on after it.
+function clearOfRamps(routes, decks) {
+  const C = 12, feet = new Map(), key = (x, z) => Math.floor(x / C) * 100003 + Math.floor(z / C);
+  for (const d of decks) if (!d.foot && d.y) d.p.forEach(([x, z], i) => { const k = key(x, z); if (!feet.has(k)) feet.set(k, []); feet.get(k).push(x, z, d.y[i], d.hwV + 1.15); });
+  const barred = (x, z, y) => {
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      const a = feet.get(key(x + i * C, z + j * C)) || [];
+      for (let k = 0; k < a.length; k += 4) { const up = a[k + 2] - y; if (up > .35 && up < 3.4 && Math.hypot(a[k] - x, a[k + 1] - z) < a[k + 3]) return true; }
+    }
+    return false;
+  };
+  return routes.flatMap((lane) => {
+    const free = [];
+    for (let i = 0; i < lane.n; i += 2) free.push(!barred(lane.x[i], lane.z[i], lane.y[i]));
+    if (free.every(Boolean)) return [lane];
+    const out = [];
+    for (let a = 0; a < free.length; a++) {
+      if (!free[a]) continue;
+      let b = a; while (free[b + 1]) b++;
+      if ((b - a) * 2 * lane.spacing >= 65) {
+        const points = [];
+        for (let i = a * 2; i <= b * 2; i += 2) points.push([lane.x[i], lane.z[i], lane.y[i]]);
+        out.push(Object.assign(new OpenLane(points, lane.name, false), { localSpeed: lane.localSpeed, parallel: lane.parallel, curbLane: lane.curbLane, general: lane.general }));
+      }
+      a = b;
+    }
+    return out;
+  });
+}
+
 // A shoulder-side lane is a poor fixed-heading start where the road curves.
 export function atalDriveLane(world) {
   return world.cityStreetActivity?.routes.filter(lane =>
@@ -423,29 +463,28 @@ export function streetThelaSpots(W, roads, quality) {
     if (/flyover|underpass|overbridge|setu|bridge/i.test(road.name || '')) continue;
     const market = /^(fraser|dak ?bung|east |west |boring|bailey|ashok|kankarbagh|exhibition|rajendra)/i.test(road.name || '');
     const step = quality.low ? 65 : market ? 26 : 48;
+    // A cart's wheels reach 1.5 m to its right and .7 m to its left: it stands whole on a broad walk, and on the open ground beyond a narrow one.
+    const walk = streetFootpath(road), padOn = (side) => walk > 2.4 ? Math.max(1.42, walk - (side > 0 ? 1.65 : 1.15)) : Math.max(3.15, walk + 1.1);
     for (let i = 1; i < road.pts.length; i++) {
       const [ax, az] = road.pts[i - 1], [bx, bz] = road.pts[i];
       const length = Math.hypot(bx - ax, bz - az);
       if (length < 18) continue;
       const dx = (bx - ax) / length, dz = (bz - az) / length;
       for (let along = 8; along < length - 8; along += step) {
-        let placed = false;
-        for (const pad of market ? [3.15, 2.35, 1.9] : [3.15, 2.45]) {
-          const distance = streetWidth(road) / 2 + pad;
-          for (const side of road.crossSection?.outside ? [-road.crossSection.outside] : [1, -1]) {
-            const x = ax + dx * along + dz * side * distance, z = az + dz * along - dx * side * distance;
-            const key = Math.floor(x / (market ? 20 : 30)) + ':' + Math.floor(z / (market ? 20 : 30));
-            const y = W.terrainAt(x, z) + (paved(x, z) ? .15 : .01);
-            if (cells.has(key) || W.dividerAt?.(x, z) || W.streetCls(x, z, 1.35) >= 0
-                || W.trafficSurfaceAt(x, z, y, .55) || spotBlocked(W, x, z, 1.35)
-                || W.landClassAt(x, z) === 1 || W.overheadAt(x, z) != null) continue;
-            const th = Math.atan2(dx, dz);
-            spots.push({ x, z, y, th, side, dx, dz, trade:trade(road.name,x,z), kind: 'street', label: labels[spots.length % labels.length] });
-            cells.add(key);
-            placed = true;
-            break;
-          }
-          if (placed) break;
+        for (const side of road.crossSection?.outside ? [-road.crossSection.outside] : [1, -1]) {
+          const distance = streetWidth(road) / 2 + padOn(side);
+          const x = ax + dx * along + dz * side * distance, z = az + dz * along - dx * side * distance;
+          const key = Math.floor(x / (market ? 20 : 30)) + ':' + Math.floor(z / (market ? 20 : 30));
+          const y = W.terrainAt(x, z) + (paved(x, z) ? .15 : .01);
+          if (cells.has(key) || W.dividerAt?.(x, z) || W.streetCls(x, z, 1.35) >= 0
+              || [-6.5, -3.6, 3.6, 6.5].some((d) => W.streetCls(x + dx * d, z + dz * d, 1.35) >= 0)   // the bow of a side street's corner
+              || W.trafficSurfaceAt(x, z, y, .55) || spotBlocked(W, x, z, 1.35)
+              || W.landClassAt(x, z) === 1 || W.overheadAt(x, z) != null) continue;
+          const th = Math.atan2(dx, dz);
+          if (solidIn(W, x + dz * .3, z - dx * .3, th, 1.25, 1.05, y)) continue;   // the whole cart, off the park wall
+          spots.push({ x, z, y, th, side, dx, dz, trade:trade(road.name,x,z), kind: 'street', label: labels[spots.length % labels.length] });
+          cells.add(key);
+          break;
         }
       }
     }
@@ -514,7 +553,9 @@ export function streetCrowdLayout(W, roads, quality, stalls) {
   // Until a streamed tile is published its surface is unknown, so no slot opens there yet.
   const onCarriageway = (x, z) => W.pedestrianRoadAt(x, z, W.walkAt(x, z, W.terrainAt(x, z)));
   const known = (x, z) => !W.streetTiles?.readyAt || W.streetTiles.readyAt(x, z);
+  let tests = 0;   // surface questions asked by this call
   const clear = (x, z) => {
+    tests++;
     const y = W.terrainAt(x, z);
     return known(x, z) && !onCarriageway(x, z) && !W.containsBuilding?.(x, z, .55) && !W.bounds(x, z, .45, true, x, y);
   };
@@ -544,8 +585,9 @@ export function streetCrowdLayout(W, roads, quality, stalls) {
       if (active.size >= cap) return;
       near.clear();
       const candidates = [];
+      tests = 0;
       for (const slot of grid.around(focus.x, focus.z, 265, near)) {
-        if (active.has(slot)) continue;
+        if (active.has(slot) || slot.retry > t) continue;
         const d = distance(slot);
         if (d >= 265) continue;
         slot.priority = d - (slot.post ? 400 : 0) - (slot.vendor ? 28 : 0);
@@ -560,7 +602,10 @@ export function streetCrowdLayout(W, roads, quality, stalls) {
       };
       for (const slot of candidates) {
         if (active.size >= cap || crowd.people.length >= crowd.layout.capacity - 10) break;
+        // One free footpath takes some two hundred questions: a few slots per tick, except where the player has just arrived.
+        if (t > arrivalUntil && tests > 500) { next = t + .05; break; }
         const { x, z, dx, dz, yaw } = slot;
+        slot.retry = t + (known(x, z) ? 4 : 0);   // what is blocked now is still blocked at the next tick
         const clearStrip = (px, pz) => clear(px, pz) && clear(px + dz * .38, pz - dx * .38) && clear(px - dz * .38, pz + dx * .38);
         if (slot.post) {
           if (!clear(x,z)) continue;

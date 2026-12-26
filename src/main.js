@@ -1,6 +1,6 @@
 import { fitAmbulance } from './vehicles/ambulance.js';
 import { engineFire } from './render/engine-fire.js';
-import { burst, engineState, inRepairBay, recordImpact, wear } from './gameplay/vehicle-condition.js';
+import { leak, burst, engineState, inRepairBay, recordImpact, wear } from './gameplay/vehicle-condition.js';
 import { issuePlate, vehiclePlate } from './vehicles/registration.js';
 import { createCameraRig, angleDelta as ad } from './render/camera-rig.js';
 import { frameBudget } from './core/frame-budget.js';
@@ -1018,7 +1018,7 @@ crowd.pool.onStep = pos => {
   if (sound.on && mode === 'foot' && sound.ears?.distanceToSquared(pos) < 25) sound.play(footSurface(pos), pos, .08);
 };
 police.arrest = new Arrest(scene, interactions);
-police.mend = (unit) => { unchar(unit.model); repair(unit.model); };
+police.mend = (unit) => { if (unit.ownPaint) { unit.pcol.copy(unit.ownPaint); unit.ownPaint = null; } unchar(unit.model); repair(unit.model); };
 
 // Whether anybody stands where a vehicle of this size would be put down. `leaving` is the car it replaces.
 const occupiedFor = (vehicle, leaving = vehicle) => (p) => {
@@ -1372,7 +1372,7 @@ SOOT.onBeforeCompile = (sh) => {
 { const warm = new THREE.Mesh(new THREE.BoxGeometry(.01, .01, .01), SOOT); warm.visible = false; warm.receiveShadow = warm.castShadow = true; warm.userData.warmOnLoad = true; warm.name = 'Burnt shell warm-up'; scene.add(warm); }
 const shellOf = (v) => v.group ? v : isPatrol(v) && v.model?.chassis ? v.model : null;
 function char(v) {
-  v.pcol?.setRGB(.012, .011, .01);
+  if (v.pcol) { v.ownPaint ??= v.pcol.clone(); v.pcol.setRGB(.012, .011, .01); }
   v = shellOf(v);
   if (!v || v.burnt) return;
   carProbe?.detach();
@@ -1412,6 +1412,10 @@ function emitCondition(v, dt, focus) {
   return true;
 }
 function updateCondition(dt, focus) {
+  for (const v of parked) if (v.rigid && leak(v, dt, t) && v === car && mode === 'car' && !v.rigid.told && engineState(v, t) !== 'ok') {
+    v.rigid.told = true; hud.toast('Fuel is leaking · Get out before it burns');
+  }
+  for (const v of traffic.vehicles) if (v.rigid && v.active && leak(v, dt, t) && engineState(v, t) !== 'ok') traffic.smoking.add(v);
   for (const v of parked) if (v.condition) emitCondition(v, dt, focus);
   for (const v of traffic.smoking) {
     if (!v.active || !emitCondition(v, dt, focus)) traffic.smoking.delete(v);
@@ -1637,9 +1641,10 @@ function step(dt, draw = true, present = true) {
   for (const p of parked) syncDents(p);
   if (present) flushDents(camera.position);
   if (car.rigid && mode === 'car') {
-    if (car.rigid.up < .4 && car.rigid.hullTouch && !car.rigid.warned) {
-      hud.toast('Vehicle tipped • F get out · R back on the road');
-      car.rigid.warned = true;
+    const lies = car.rigid.up < .5 && car.rigid.hullTouch ? car.rigid.up < -.4 ? 'roof' : 'side' : null;
+    if (lies && car.rigid.warned !== lies) {
+      hud.toast(lies === 'roof' ? 'On its roof · Get out, or rock it over left and right' : 'On its side · Rock it left and right to right it', 3.2);
+      car.rigid.warned = lies;
     } else if (car.rigid.up > .8) car.rigid.warned = false;
   }
   // one crash per hit: a car scraping along a wall reports an impact every tick
@@ -1773,7 +1778,7 @@ function step(dt, draw = true, present = true) {
     hud.prompt(storyPrompt);
   } else if (mode === 'car') {
     hud.speed(car.speed * 3.6, vehicleName(car.variant) || carName(car.type));
-    hud.prompt(police.detained || touch.state.active || interactions.active || garages?.busy ? '' : car.blockedTime > .65 ? 'S  Back up · A/D  Turn' : car.speed < .9 && supportsInteraction(car) ? 'F  Get out' : '');
+    hud.prompt(police.detained || touch.state.active || interactions.active || garages?.busy ? '' : car.blockedTime > .65 ? 'S  Back up · A/D  Turn' : car.speed < .9 && supportsInteraction(car) ? overturned(car) ? 'A/D  Rock · F  Climb out · R  Reset' : 'F  Get out' : '');
   } else {
     const n = tower?.prompt || tower?.airborne ? null : nearestEnterable();
     hud.prompt(tower?.prompt || (n && !police.detained && !interactions.active ? takeLabel(n) : ''));
@@ -2230,6 +2235,33 @@ if (Q.has('capture') || Q.has('debug')) {
     // one display frame of `seconds` through the real play path (blended poses, camera per frame)
     frame(seconds) { cameraInStep = false; drawFrame(seconds, advanceSimulation(seconds)); cameraInStep = Q.has('capture'); } };
 }
+// Behind the loading screen or the travel shade: build the houses around the player with the whole frame, then draw the
+// view to every side once. What three.js uploads and links at first sight would otherwise stop the first seconds of play.
+// `play` steps and draws the frames itself; without it the running loop does.
+async function settle(limit, play = false) {
+  if (Q.has('capture') || !world.houses) return;
+  const { houses } = world, until = performance.now() + limit, nextFrame = () => new Promise(requestAnimationFrame);
+  houses.rush = true;
+  try {
+    let quiet = 0;
+    do {
+      await nextFrame();
+      const begun = performance.now();
+      if (play) { step(1 / 60); drawFrame(1 / 60); }
+      quiet = houses.missing > 190 && !chunks.urgent && performance.now() - begun < 30 ? quiet + 1 : 0;
+    } while (quiet < 6 && performance.now() < until && !contextLost);
+    const eye = camera.clone(), target = renderer.getRenderTarget();
+    eye.far = 700; eye.updateProjectionMatrix();
+    for (let side = 1; side < 6 && !contextLost; side++) {
+      await nextFrame();
+      eye.position.copy(camera.position);
+      eye.rotation.set(0, camS.yaw + side * Math.PI / 3, 0, 'YXZ'); eye.updateMatrixWorld();
+      renderer.setRenderTarget(post ? sceneTarget : null);
+      try { renderer.render(scene, eye); } finally { renderer.setRenderTarget(target); }
+    }
+    for (let i = 0; play && i < 4; i++) { await nextFrame(); step(1 / 60); drawFrame(1 / 60); }
+  } finally { houses.rush = false; }
+}
 let storySelected = false;
 async function runOpening() {
   if (!showTitle) return;
@@ -2597,12 +2629,14 @@ if (REAL) fullmap.travel = createFastTravel({
   get wrecked() { return car.condition?.health === 0 || engineState(car, t) === 'fire'; },
   get paused() { return menu.open || !!career?.open || contextLost || document.hidden; },
   sync() { syncPause(); clearInput(); },
+  settle,
 });
 await runOpening();
 readyDents(car, renderer);   // a crash in the first second of play costs no more than a later one
 if (!Q.has('capture')) {
   loadProgress(.985, mode === 'foot' ? 'Entering Patna' : 'Starting the engine');
   step(1 / 60);
+  await settle(6000, true);
   await new Promise(resolve => requestAnimationFrame(resolve));
   last = performance.now();
   requestAnimationFrame(frame);

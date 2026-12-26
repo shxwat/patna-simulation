@@ -5,6 +5,7 @@
 // approx: where each patch and plant is.
 import * as THREE from 'three';
 import { rng } from '../core/geo.js';
+import { CW_IN, PARAPET } from './data.js';
 import { plantTree } from './kurji-ground.js';
 import { shrubGeometry, foliageMaterial } from './trees.js';
 import { blend, fadedTurf, nearGroup, patches, skin, tone } from './setu-kit.js';
@@ -40,6 +41,8 @@ export function setuBank(scene, W, terrain, { low = false } = {}) {
     if (y > .3 || W.containsBuilding(x, z, .5) || W.landClassAt?.(x, z) === 1) continue;
     if (W.trafficSurfaceAt(x, z, y, .7) || W.trafficSurfaceAt(x, z, y + 1.5, .7) || W.trafficSurfaceAt(x, z, y + 3, .5) || W.streetCls(x, z, .5) >= 0 && y < g + .3) continue;
     const road = W.index?.query(x, z, 170, 0); if (road && road.u > 5) continue;   // the pitching towards the river stays as it is
+    // Below the Ganga Path itself no bank is drawn: that ground is inside the fill, and what grew there came up through the asphalt.
+    if ([0, 1].some((ci) => { const m = W.index?.query(x, z, 40, ci), gap = m?.c.gap[m.i]; return m && m.c.b[m.i] !== 1 && m.u < PARAPET + 1.4 && m.u > (gap > 14 ? CW_IN - 1.7 : -gap - 1); })) continue;
     S[k] = y;
   }
   const points = [], index = [], at = new Map(), plants = [];
@@ -64,8 +67,10 @@ export function setuBank(scene, W, terrain, { low = false } = {}) {
   const g = skin(points, index), mesh = new THREE.Mesh(g, fadedTurf()); mesh.renderOrder = 1; mesh.name = 'Setu slopes grass'; mesh.receiveShadow = true;
   if (g.attributes.normal.getY(0) < 0) { const a = g.index.array; for (let i = 0; i < a.length; i += 3) [a[i], a[i + 1]] = [a[i + 1], a[i]]; g.computeVertexNormals(); }
   nearGroup(scene, 'Setu slopes grass', (X0 + X1) / 2, (Z0 + Z1) / 2, 1500, [mesh]);
+  // A bush keeps off every lane, and its top below the girders of a ramp over it. Too wide for the place: a smaller one, or none.
+  const roomy = ([x, y, z, size]) => { for (let h = 0; h < size * .82 + 1.6; h += .7) if (W.trafficSurfaceAt(x, z, y + h, size * 1.05 + .3)) return false; return W.streetCls(x, z, size + .2) < 0; };
   // shrubs in stretches, so that only those ahead are drawn
-  const parts = new Map(); for (const p of plants) { const k = Math.floor(p[2] / 120); if (!parts.has(k)) parts.set(k, []); parts.get(k).push(p); }
+  const parts = new Map(); for (const p of plants) { while (p[3] > .8 && !roomy(p)) p[3] *= .7; if (!roomy(p)) continue; const k = Math.floor(p[2] / 120); if (!parts.has(k)) parts.set(k, []); parts.get(k).push(p); }
   const shape = shrubGeometry(rng(18)), o = new THREE.Object3D(), c = new THREE.Color();
   for (const list of parts.values()) {
     const m = new THREE.InstancedMesh(shape, foliageMaterial('shrub', .6), list.length), x = list.reduce((v, p) => v + p[0], 0) / list.length, z = list.reduce((v, p) => v + p[2], 0) / list.length;

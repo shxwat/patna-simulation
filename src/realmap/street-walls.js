@@ -5,7 +5,7 @@
 import { underJunctionSpan } from './junction-spans.js';
 import * as THREE from 'three';
 import { box, merge, rng } from '../core/geo.js';
-import { pavedStreets, streetFootpath, streetWidth } from './network.js';
+import { pavedStreets, streetFootpath, streetReach, streetWidth } from './network.js';
 import { frontageBlocked } from './market.js';
 import { BORING_PLOTS } from './boring-road-plots.js';
 import { edges } from './maidan-gates.js';
@@ -252,7 +252,8 @@ export function streetWalls(scene, W, quality) {
   };
   for (const road of W.streets) {
     if (road.br || road.cls > 2 || EXPRESS.test(road.name || '')) continue;
-    const off = streetWidth(road) / 2 + Math.max(streetFootpath(road) + .5, 4.75);
+    // on the old building line: a walk has a natural width, the ground between it and the wall is the frontage
+    const off = Math.max(streetReach(road) + .5, streetWidth(road) / 2 + Math.max(streetFootpath(road) + .5, 4.75));
     for (let k = 1; k < road.pts.length; k++) {
       const [ax, az] = road.pts[k - 1], [bx, bz] = road.pts[k], L = Math.hypot(bx - ax, bz - az), n = Math.floor(L / BAY);
       if (n < 3) continue;

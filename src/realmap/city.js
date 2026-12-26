@@ -76,7 +76,7 @@ export function buildStreets(streets, T, groundAt) {
 export { buildStreetSurface } from './street-surface.js';
 
 export { insetRing } from './building-surface.js';
-import { extrude } from './building-surface.js';
+import { HOME_BAYS, SHOP_BAYS, extrude } from './building-surface.js';
 export function decodeBuildings(list) {
   return list.map(([type, hdm, tagged, flat, name]) => ({ type, h: hdm / 10, tagged, pts: ring(flat), name, osm: true }));
 }
@@ -337,9 +337,10 @@ export function buildSignMeshes(signs) {
   return meshes;
 }
 
-// Shop-front strip texture: 4 bays per repeat, a mix of weathered shutters and recessed Indian market interiors.
+// Shop-front strip texture: 10 bays per repeat (SHOP_BAYS in building-surface.js). Weathered shutters and open market
+// interiors, and at HOME_BAYS a gate and a barred window for the lanes.
 export function shopTextures() {
-  const W = 1024, H = 256, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const W = 256 * SHOP_BAYS, H = 256, c = document.createElement('canvas'); c.width = W; c.height = H;
   const e = document.createElement('canvas'); e.width = W; e.height = H;
   const g = c.getContext('2d'), ge = e.getContext('2d');
   ge.fillStyle = '#000'; ge.fillRect(0, 0, W, H);
@@ -390,6 +391,36 @@ export function shopTextures() {
       ge.fillStyle = '#ffdfb0'; ge.fillRect(X + 34, 58, 188, 7);
     }
   }
+  const wall = (X, tone, foot) => {   // limewash with rain marks, over a dark plinth
+    g.fillStyle = tone; g.fillRect(X, 0, 256, H); g.fillStyle = foot; g.fillRect(X, 206, 256, 50);
+    for (let k = 0; k < 14; k++) { g.fillStyle = `rgba(52,48,40,${.05 + k % 4 * .03})`; g.fillRect(X + k * 71 % 250, 0, 3 + k % 3 * 3, 40 + k * 53 % 150); }
+  };
+  const [first] = HOME_BAYS, cloth = (first + 2) * 256, coaching = cloth + 256;
+  HOME_BAYS.forEach((bay, k) => {
+    const gate = bay * 256, bars = gate + 256, [tone, foot, leaf, rib, grille] = [['#a59c88', '#6d5f52', '#3d6250', '#2d4a3d', '#5d7484'], ['#a8977c', '#5e3a30', '#74372c', '#55271f', '#8a8478']][k];
+    wall(gate, tone, foot);   // double door of sheet steel over two steps, meter box and house number beside it
+    g.fillStyle = '#3c3a36'; g.fillRect(gate + 58, 48, 140, 176);
+    g.fillStyle = leaf; g.fillRect(gate + 64, 54, 62, 166); g.fillRect(gate + 130, 54, 62, 166);
+    g.fillStyle = rib; for (const x of [70, 136]) for (const y of [64, 142]) g.fillRect(gate + x, y, 50, 4), g.fillRect(gate + x, y + 62, 50, 4);
+    g.fillStyle = '#c4bca8'; g.fillRect(gate + 124, 128, 8, 14);
+    g.fillStyle = '#8f897c'; g.fillRect(gate + 46, 222, 164, 16); g.fillStyle = '#a29c8e'; g.fillRect(gate + 34, 238, 188, 18);
+    g.fillStyle = '#8d8676'; g.fillRect(gate + 40, 34, 176, 10); g.fillStyle = '#34383a'; g.fillRect(gate + 212, 104, 20, 30);
+    wall(bars, tone, foot);   // barred window under a sunshade
+    g.fillStyle = '#8d8676'; g.fillRect(bars + 50, 50, 156, 11); g.fillStyle = 'rgba(40,36,30,.35)'; g.fillRect(bars + 56, 61, 144, 9);
+    g.fillStyle = '#cfc7b4'; g.fillRect(bars + 66, 70, 124, 94); g.fillStyle = '#23282b'; g.fillRect(bars + 73, 77, 110, 80);
+    g.fillStyle = grille; for (let x = 78; x < 182; x += 11) g.fillRect(bars + x, 77, 3, 80);
+    for (const y of [98, 134]) g.fillRect(bars + 73, y, 110, 3);
+  });
+  for (const [X, bg, fg, name] of [[cloth, '#6d3c6c', '#f2ece0', 'श्री साड़ी सेंटर'], [coaching, '#d8d2c2', '#7e2020', 'आदर्श कोचिंग सेंटर']]) {
+    g.fillStyle = '#7d766a'; g.fillRect(X, 0, 256, H); g.fillStyle = bg; g.fillRect(X + 6, 3, 244, 34);
+    g.fillStyle = fg; g.font = 'bold 21px "Kohinoor Devanagari", "Noto Sans Devanagari", sans-serif'; g.textAlign = 'center'; g.fillText(name, X + 128, 28, 226);
+  }
+  g.fillStyle = '#1c1815'; g.fillRect(cloth + 12, 42, 232, 208); g.fillStyle = '#6b6256'; g.fillRect(cloth + 12, 206, 232, 44);
+  ['#a2453f', '#c08a3a', '#3f6b6a', '#8d4a77', '#cfc3a4', '#456089', '#7c8a4a'].forEach((t, k) => { g.fillStyle = t; g.fillRect(cloth + 22 + k * 31, 58, 26, 92 + k * 37 % 40); });
+  ge.fillStyle = '#3b2f20'; ge.fillRect(cloth + 12, 42, 232, 160); ge.fillStyle = '#ffe6c0'; ge.fillRect(cloth + 34, 46, 188, 6);
+  g.fillStyle = '#7e8a92'; g.fillRect(coaching + 12, 42, 232, 208);
+  for (let y = 42; y < 246; y += 7) { g.fillStyle = 'rgba(38,42,46,.34)'; g.fillRect(coaching + 12, y, 232, 2); }
+  g.fillStyle = 'rgba(66,52,36,.4)'; g.fillRect(coaching + 12, 226, 232, 24);
   const mk = (cv) => { const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8; return t; };
   return { map: mk(c), emissive: mk(e) };
 }
