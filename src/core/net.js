@@ -52,12 +52,12 @@ export async function importOnline(load) {
   return load();
 }
 
-function patch(Loader, describe) {
+function patch(Loader, describe, near) {
   const load = Loader.prototype.load;
   Loader.prototype.load = function (url, onLoad, onProgress, onError) {
     if (/^(data|blob):/.test(url)) return load.call(this, url, onLoad, onProgress, onError);
     let tries = 0;
-    const attempt = () => load.call(this, url, onLoad, onProgress, (event) => {
+    const attempt = () => load.call(this, (!tries && near?.(url)) || url, onLoad, onProgress, (event) => {
       const error = describe(event, url);
       if (tries < WAITS.length && passing(error)) pause(WAITS[tries++]).then(attempt);
       else if (onError) onError(error); else console.error(error);
@@ -68,5 +68,6 @@ function patch(Loader, describe) {
 export function retryLoaders({ FileLoader, ImageLoader }) {
   patch(FileLoader, (error) => error);
   // An <img> reports only an Event; give callers (and the failure screen) an error that names the file.
-  patch(ImageLoader, (event, url) => event instanceof Error ? event : new Error('Could not load image ' + url));
+  patch(ImageLoader, (event, url) => event instanceof Error ? event : new Error('Could not load image ' + url),
+    (url) => globalThis.__near?.(url));   // index.html: the nearer server, once; fetch() knows it by itself
 }

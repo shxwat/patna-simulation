@@ -101,6 +101,37 @@
   });
 })();
 </script>
+<script>
+// A released build has a second address (deploy/cloudflare/build.mjs) that often answers from a much nearer server than the
+// game's own domain. When it answers in time, models, streets and pictures come from there; whatever it does not
+// deliver is asked for at the game's own domain as before.
+(() => {
+  const host = window.__assetHost, folder = window.__assetFolder;
+  if (!host || location.origin === host || !window.fetch) return;
+  const direct = window.fetch.bind(window), asked = new Map();
+  const near = window.__near = (url) => {   // the nearer address of a file, or null
+    if (!window.__nearHost) return null;
+    const { origin, pathname } = new URL(url, document.baseURI), before = asked.get(pathname), now = performance.now();
+    if (origin !== location.origin || !pathname.startsWith(folder)) return null;
+    asked.set(pathname, now);
+    return before && now - before < 20000 ? null : host + pathname;   // asked for again at once: the first try came to nothing
+  };
+  window.fetch = (input, init) => {
+    const request = input instanceof Request ? input : null, method = init?.method || request?.method || 'GET';
+    const url = method === 'GET' && init?.cache !== 'reload' && near(request ? request.url : String(input));
+    if (!url) return direct(input, init);
+    const signal = init?.signal || request?.signal;
+    return direct(url, { signal, credentials: 'omit' }).then((r) => r.ok ? r : direct(input, init), (error) => {
+      if (signal?.aborted) throw error;
+      window.__nearHost = '';
+      return direct(input, init);
+    });
+  };
+  const answer = direct(host + folder + 'ui/loading/slides.json', { method: 'HEAD', credentials: 'omit', cache: 'no-store' })
+    .then((r) => { if (r.ok) window.__nearHost = host; }).catch(() => {});
+  window.__nearAsked = Promise.race([answer, new Promise((go) => setTimeout(go, 1500))]);
+})();
+</script>
 <script nomodule>document.addEventListener('DOMContentLoaded', function () { window.__gpFatal && window.__gpFatal(null, 'old'); });</script>
 <script type="importmap">{"imports":{"three":"./lib/three.module.min.js","./src/ui/menu.js":"./src/ui/menu.js?v=glass-2","./src/ui/career.js":"./src/ui/career.js?v=glass-2","./src/ui/loading.js":"./src/ui/loading.js?v=glass-2"}}</script>
 <style>

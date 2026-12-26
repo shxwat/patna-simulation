@@ -28,6 +28,7 @@ const dryRun = process.argv.includes('--dry-run');
 
 const BUCKET = process.env.R2_BUCKET || 'patna-simulation-media';
 const MEDIA_ORIGIN = process.env.R2_PUBLIC_ORIGIN || 'https://media.patnasimulation.site';
+const PAGES_ORIGIN = { main: 'https://patna-simulation.pages.dev', stage: 'https://stage.patna-simulation.pages.dev' };
 const PAGES_MAX = 25 * 1024 * 1024;
 const LOADING_FILM = /assets\/ui\/loading\/city[^/]*\.mp4$/;
 const MIME = { '.mp4': 'video/mp4', '.webm': 'video/webm', '.glb': 'model/gltf-binary', '.wasm': 'application/wasm',
@@ -78,6 +79,10 @@ if (target === 'main' && process.env.MAINTENANCE === '1') {
   const redirects = [];
   let files = 0, bytes = 0;
   const { version, code } = buildGame(ROOT, DIST);
+  // The same deployment under Pages' own name. In India the custom domain is often served from Europe, this one from Kolkata:
+  // the page asks for its assets there when it answers (index.html).
+  const page = join(DIST, 'index.html');
+  writeFileSync(page, readFileSync(page, 'utf8').replace('<script>', `<script>window.__assetHost='${PAGES_ORIGIN[target]}';window.__assetFolder='/${version}/assets/';</script>\n<script>`));
   for (const file of walk(join(DIST,version))) {
     const rel = posix(relative(DIST, file));
     const size = statSync(file).size;

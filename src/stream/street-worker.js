@@ -12,8 +12,10 @@ import { maidanOutline, patchLandmarks, dropParkDetections } from '../realmap/la
 import { buildingWater, filterWaterBuildings } from '../realmap/building-water.js';
 
 const STALL_MS = 20000;   // a download that delivers nothing for this long is given up
-async function unpack(url, signal, arrived) {
-  const res = await fetch(url, { signal });
+async function unpack(url, signal, arrived, near) {
+  // near: the second, often much closer address of a released build (index.html)
+  let res = near ? await fetch(near + new URL(url).pathname, { signal, credentials: 'omit' }).catch(() => null) : null;
+  if (!res?.ok) res = await fetch(url, { signal });
   if (!res.ok) throw Object.assign(new Error('District download failed (' + res.status + ')'), { status: res.status });
   arrived();
   const watched = new TransformStream({ transform(chunk, out) { arrived(); out.enqueue(chunk); } });
@@ -45,9 +47,9 @@ self.onmessage = async ({ data }) => {
   requests.set(id, controller);
   try {
     const [input, allBuildings, foliageBuffer] = await Promise.all([
-      url ? unpack(url, controller.signal, arrived).then(r => r.arrayBuffer()) : null,
-      data.buildings ? unpack(data.buildings, controller.signal, arrived).then(r => r.json()) : [],
-      data.foliage ? unpack(data.foliage, controller.signal, arrived).then(r => r.arrayBuffer()) : new ArrayBuffer(0),
+      url ? unpack(url, controller.signal, arrived, data.near).then(r => r.arrayBuffer()) : null,
+      data.buildings ? unpack(data.buildings, controller.signal, arrived, data.near).then(r => r.json()) : [],
+      data.foliage ? unpack(data.foliage, controller.signal, arrived, data.near).then(r => r.arrayBuffer()) : new ArrayBuffer(0),
     ]);
     // procedural infill is flagged `estimated`: hidden entirely (drawn and solid alike) when the player turns it off
     const candidates = data.hideEstimated ? allBuildings.filter((b) => !b.estimated && !b.infill) : allBuildings;
