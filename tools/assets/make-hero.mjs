@@ -10,7 +10,8 @@ import draco3d from 'draco3dgltf';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const CROWD = path.join(ROOT, 'assets/models/crowd');
-const SHIRT = [0x1f, 0x31, 0x4b];   // rich deep navy-slate cotton
+const SHIRT = [0xd9, 0xd5, 0xcb];   // off-white cotton, which the sun does not burn out
+const TRIM = [0x1c, 0x2b, 0x47];    // navy cuffs and button placket
 const ATLAS = 2049;                 // divisible cleanly by 3 -> 683 px per tile
 const T = ATLAS / 3;
 
@@ -232,9 +233,9 @@ for (let y = 0; y < ATLAS; y++) {
       const weave = (twill - 0.5) * 8.5 + (hash2(x, y) - 0.5) * 4.0;
       const R = albedo.data[i], G = albedo.data[i + 1], B = albedo.data[i + 2];
       // Desaturate any stray edge noise & darken slightly to crisp indigo wash
-      albedo.data[i] = clampByte(R * 0.82 + weave);
-      albedo.data[i + 1] = clampByte(G * 0.82 + weave);
-      albedo.data[i + 2] = clampByte(B * 0.86 + weave * 1.1);
+      albedo.data[i] = clampByte(R * 0.58 + weave * .8);
+      albedo.data[i + 1] = clampByte(G * 0.60 + weave * .8);
+      albedo.data[i + 2] = clampByte(B * 0.68 + weave * .9);
       addBump(i, Math.cos((x + y) * 1.95) * 8.0, Math.cos((x + y) * 1.95) * 8.0);
       surface.data[i] = 255;
       surface.data[i + 1] = clampByte(216 + (twill - 0.5) * 18);
@@ -313,6 +314,40 @@ const posAcc = srcPrim.getAttribute('POSITION');
 const normAcc = srcPrim.getAttribute('NORMAL');
 const uvAcc = srcPrim.getAttribute('TEXCOORD_0');
 const idxAcc = srcPrim.getIndices();
+
+// A trim figure: the scan has a belly that stands out further than the chest. Everything he wears follows.
+for (let i = 0; i < posAcc.getCount(); i++) {
+  const [x, y, z] = posAcc.getElement(i, []);
+  if (Math.abs(x) > .24) continue;
+  const waist = smoothstep(.80, .95, y) * (1 - smoothstep(1.06, 1.22, y)), chest = smoothstep(1.16, 1.27, y) * (1 - smoothstep(1.36, 1.44, y));
+  posAcc.setElement(i, [x * (1 - .055 * waist + .035 * chest), y, z > 0 ? z * (1 - .24 * waist + .05 * chest) : z]);
+}
+
+// The navy trim of the shirt, found by where each texel lies on the body.
+{
+  const at = [[], [], []], uv = [[], [], []];
+  for (let t = 0; t < idxAcc.getCount(); t += 3) {
+    for (let k = 0; k < 3; k++) { const v = idxAcc.getScalar(t + k); posAcc.getElement(v, at[k]); uvAcc.getElement(v, uv[k]); }
+    if (uv.some(([u, v]) => u > 1 / 3 || v < 2 / 3)) continue;
+    const [A, B, C] = uv.map(([u, v]) => [u * ATLAS, v * ATLAS]), area = (B[0] - A[0]) * (C[1] - A[1]) - (C[0] - A[0]) * (B[1] - A[1]);
+    if (!area) continue;
+    for (let y = Math.floor(Math.min(A[1], B[1], C[1])) - 2; y <= Math.max(A[1], B[1], C[1]) + 2; y++) for (let x = Math.floor(Math.min(A[0], B[0], C[0])) - 2; x <= Math.max(A[0], B[0], C[0]) + 2; x++) {
+      if (x < 0 || x >= T || y < 2 * T || y >= ATLAS) continue;
+      const b = ((x - A[0]) * (C[1] - A[1]) - (C[0] - A[0]) * (y - A[1])) / area, c = ((B[0] - A[0]) * (y - A[1]) - (x - A[0]) * (B[1] - A[1])) / area, a = 1 - b - c;
+      if (Math.min(a, b, c) < -.12) continue;
+      const [px, py, pz] = [0, 1, 2].map((k) => a * at[0][k] + b * at[1][k] + c * at[2][k]), ax = Math.abs(px);
+      const cuff = ax > .297 || (ax > .284 && ax < .289);
+      const placket = pz > .02 && py > 1.31 && py < 1.46 && ax > .014 && ax < .0175;
+      const button = pz > .02 && [1.34, 1.385, 1.43].some((v) => Math.hypot(px, py - v) < .0052);
+      if (!cuff && !placket && !button) continue;
+      const i = (y * ATLAS + x) * 4;
+      if (albedo.data[i + 3] === 254) continue;   // painted already by the triangle beside it
+      const shade = albedo.data[i + 1] / SHIRT[1];
+      for (let k = 0; k < 3; k++) albedo.data[i + k] = clampByte(TRIM[k] * shade);
+      albedo.data[i + 3] = 254;
+    }
+  }
+}
 
 // Weld vertex normals across split UV seams on head / hair (removes angular polygon crest above brow)
 {

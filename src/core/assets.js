@@ -26,6 +26,7 @@ import { mergeGeometries } from '../../lib/addons/BufferGeometryUtils.js';
 import { fallbackMotion } from '../people/rig.js';
 import { checkpointOfficer } from '../pedestrians/constable.js';
 import { loadPedestrianCast } from '../pedestrians/cast.js';
+import { secondSaree } from '../pedestrians/suits.js';
 import { loadScanReview } from '../pedestrians/scan-review.js';
 import { waterNormal } from './tex.js';
 import { SCORPIO_S11, Z_BLACK } from '../vehicles/scorpio-s11.js';
@@ -857,6 +858,7 @@ async function loadPeople() {
     });
     return { name, root, ...(own?.clips?.idle && own?.clips?.walk ? own : fallbackMotion(root)) };
   });
+  secondSaree(A.people);
   for (const model of [...A.people,...adultReview]) applyPortrait(model,atlas);
   // the player: his own model on man_pattern's body and rig, so he moves with that template's baked clips
   A.hero = A.people.pop();

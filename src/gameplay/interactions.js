@@ -115,7 +115,14 @@ export class VehicleInteractions {
     return around.sort((a, b) => Math.abs(a[0].z - start.z) - Math.abs(b[0].z - start.z))[0];
   }
 
+  // Between two parked bikes there is no room to walk upright past them, but enough to squeeze in sideways, and in
+  // a tight row one leg goes over from the gap.
   access(v, side, exiting, pv = null) {
+    return this.accessWith(v, side, exiting, pv, this.walker.r) ||
+      (v.type === 'bike' ? this.accessWith(v, side, exiting, pv, .24) || (exiting ? null : this.accessWith(v, side, false, pv, .08)) : null);
+  }
+
+  accessWith(v, side, exiting, pv, room) {
     const profile = profileFor(v);
     const door = pv?.getDoor(side);
     if (pv && !door && !['auto','bike'].includes(v.type)) return null;
@@ -124,10 +131,10 @@ export class VehicleInteractions {
     const swingZ = door?.pivot.position.z ?? baseZ + .60;
     const length = door?.length ?? Math.min(1.25, v.dims.L * .25);
     const z = door ? clamp(baseZ, swingZ-length+.14, swingZ-.27) : baseZ;
-    const clearSide = side * (v.dims.W / 2 + this.walker.r + .07);
+    const clearSide = side * (v.dims.W / 2 + room + .07);
     const stand = { x: clearSide, z: z + (door ? -.18 : -.11), side };
     const at = toWorld(v, stand.x, stand.z);
-    if (!this.pointClear(v, at.x, at.z, this.walker.r, .25, true)) {
+    if (!this.pointClear(v, at.x, at.z, room, .25, true)) {
       // A stopped patrol can overlap the front corner of a narrow auto.
       // Step back along its open side, checking the new landing and route.
       if (!exiting || door || v.type !== 'auto') return null;
@@ -143,7 +150,7 @@ export class VehicleInteractions {
         if (!this.sweepClear(v,door,opening)) return null;
       }
     }
-    const route = exiting ? [stand] : this.route(v, stand);
+    const route = exiting ? [stand] : this.route(v, stand, room === this.walker.r ? this.walker : { x: this.walker.x, z: this.walker.z, r: room });
     return route && { stand, side, route, profile, door, z };
   }
 

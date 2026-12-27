@@ -171,6 +171,13 @@ try {
             for (const o of W.near(sz)) {
               if (!window.__sweepContact(sx, sz, 0.35, o, {}, y + 0.045)) continue;
               kind = o.divider ? 'divider' : 'prop';
+              // The end of a ramp stands in the middle of the street it rises from. The street goes on beside it:
+              // that is a road when a car has a clear way along the wall on one side.
+              if (kind === 'prop' && o.hl > 1.5 && [-1, 1].some((side) => [2.4, 4, 5.6].some((off) => [-6, -3, 0, 3, 6].every((t) => {
+                const px = sx + o.c * off * side + o.s * t, pz = sz - o.s * off * side + o.c * t;
+                return !W.containsBuilding(px, pz, 1) && !W.bounds(px, pz, 1, false, px, y + 0.045) &&
+                  ![...W.near(pz)].some((q) => window.__sweepContact(px, pz, 1, q, {}, y + 0.045));
+              })))) { kind = undefined; continue; }
               if (!o.divider) break;
             }
           if (kind) hits.push([Math.round(sx * 10) / 10, Math.round(sz * 10) / 10, cls, name, kind]);

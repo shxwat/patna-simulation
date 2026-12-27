@@ -13,25 +13,28 @@ const OLDER = shades(['#e2ddd2', '#d9cfb6', '#c2cbd2', '#b59f7c', '#8f8f8a', '#7
 // ref: how bright the cloth's own texture is (linear luminance), so that a palette colour comes out as written
 const tee = (palettes, more) => ({ palettes, cloth: { NPC_Wardrobe: { cut: 'tee', ref: .1, weave: true } }, ...more });
 const worn = (palettes, ref, weave = false, more) => ({ palettes, cloth: { NPC_Wardrobe: { cut: 'jeans', ref, weave } }, ...more });
+const SUIT = { cut: 'kurti', ref: .5, print: true };
+const kurta = (ref, cut, more) => ({ palettes: LADIES, salwar: true, cloth: { NPC_Wardrobe: { cut, ref, print: true }, NPC_Suit: SUIT }, ...more });
 export const CLOTHES = {
   'campus-cyclist': tee(MEN), 'campus-reader': tee(LADIES), 'campus-runner': tee(LADIES),
   'riverfront-walker': tee(MEN), 'snack-vendor': tee(MEN), 'neighbourhood-parent': worn(MEN, .05), 'tea-vendor': worn(MEN, .034),
   'retired-clerk': worn(OLDER, .6, true), 'office-commuter': { palettes: SUITS, cloth: { NPC_Wardrobe: { cut: 'suit', ref: .021 } }, leather: true },
-  'market-shopper': tee(LADIES, { leggings: true }), 'office-associate': tee(LADIES), 'retired-teacher': tee(LADIES),
-  'office-administrator': worn(LADIES, .05, false, { leggings: true }),
+  // the women in a salwar suit (suits.js): the shirt is the bodice of the kurta, whatever is below it the salwar
+  'market-shopper': kurta(.1, 'tee', { leggings: true }), 'office-associate': kurta(.1, 'tee'), 'retired-teacher': kurta(.1, 'tee'),
+  'office-administrator': kurta(.05, 'jeans', { leggings: true }),
   'patna-clerk': { palettes: MEN, cloth: { NPC_Wardrobe: { cut: 'all', ref: .125 }, NPC_Trousers: { cut: 'legs', ref: 1 } } },
   'patna-vendor': { palettes: OLDER, cloth: { NPC_Wardrobe: { cut: 'all', ref: .22 }, NPC_Lungi: { cut: 'legs', ref: .06 } }, lungi: true },
-  'patna-shop-worker': { palettes: LADIES, salwar: true, cloth: { NPC_Trousers: { cut: 'legs', ref: .5 }, NPC_Wardrobe: { cut: 'all', ref: .125, print: true }, NPC_Kurti: { cut: 'border', ref: .1, print: true } } },
+  'patna-shop-worker': { palettes: LADIES, salwar: true, cloth: { NPC_Trousers: { cut: 'legs', ref: .5 }, NPC_Wardrobe: { cut: 'all', ref: .125, print: true }, NPC_Suit: SUIT } },
   'patna-saree-shopper': { palettes: LADIES, cloth: { NPC_Wardrobe: { cut: 'all', ref: .026 }, NPC_Saree: { cut: 'border', ref: .07, print: true }, NPC_Pallu: { cut: 'border', ref: .07, print: true } } },
 };
 export function clothOf(tpl, name) {
   if (!tpl.clothes) return null;
   if (tpl.clothOf?.[name] !== undefined) return tpl.clothOf[name];
-  const { cloth, leggings = false, salwar = leggings, lungi = false, leather = false } = tpl.clothes;
+  const { cloth, leggings = false, salwar = leggings, lungi = false, leather = false, sleeve = null } = tpl.clothes;
   const own = cloth[name] || (name === 'NPC_Skin' ? { cut: 'skin' } : name === 'NPC_Shoes' ? { cut: 'shoes' } : null);
-  return (tpl.clothOf ||= {})[name] = own && { ...own, leggings, salwar, lungi, leather };
+  return (tpl.clothOf ||= {})[name] = own && { ...own, leggings, salwar, lungi, leather, ...(own.cut === 'skin' && sleeve && { sleeve }) };
 }
-export const clothKey = (cloth) => '-cloth-' + cloth.cut + (cloth.ref || '') + (cloth.weave ? 'w' : '') + (cloth.leggings ? 'l' : '') + (cloth.salwar ? 's' : '') + (cloth.lungi ? 'g' : '') + (cloth.leather ? 'h' : '') + (cloth.print ? 'p' : '');
+export const clothKey = (cloth) => '-cloth-' + cloth.cut + (cloth.ref || '') + (cloth.weave ? 'w' : '') + (cloth.leggings ? 'l' : '') + (cloth.salwar ? 's' : '') + (cloth.lungi ? 'g' : '') + (cloth.leather ? 'h' : '') + (cloth.print ? 'p' : '') + (cloth.sleeve ? cloth.sleeve.map((v) => v.toFixed(3)).join() : '');
 
 // The same choice in the shader and here (the cards need it): no sines, so both round alike.
 const PICK = [[37.17, 61.73, 23.39], [53.11, 17.91, 71.27]];
@@ -59,8 +62,14 @@ const TOP = {
   jeans: 'float top = 1. - smoothstep(1.35, 1.75, ink.b / max(ink.r, .004));',
   suit: 'float top = 1. - smoothstep(.09, .2, inkLight);',
   border: 'float top = 1. - smoothstep(4.4, 6., ink.r / max(ink.b, .004));',
+  kurti: 'float top = 1. - smoothstep(1.35, 1.75, ink.b / max(ink.r, .004)), gold = smoothstep(4.4, 6., ink.r / max(ink.b, .004));',
   all: 'float top = 1.;', legs: 'float top = 0.;',
 };
+// a sleeve down to the elbow, on the skin of the arm: where the arm starts, its direction, and how far the cloth goes
+const sleeveOf = ([x, y, dx, dy, to]) => `
+      vec2 onArm = vec2(abs(vRest.x), vRest.y) - vec2(${x.toFixed(4)}, ${y.toFixed(4)}), armward = vec2(${dx.toFixed(4)}, ${dy.toFixed(4)});
+      float down = dot(onArm, armward), sleeve = step(.03, down) * step(down, ${to.toFixed(4)}) * step(abs(onArm.x * armward.y - onArm.y * armward.x), .1);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vCloth * mix(.92, .5, step(${(to - .014).toFixed(4)}, down)), sleeve); clothInk = mix(clothInk, ${INK.cloth.toFixed(1)}, sleeve);`;
 export const SKIN_TONE = (pick) => `mix(vec3(.66, .60, .56), vec3(1.10, 1.08, 1.06), ${pick})`;
 export function clothShader(shader, cloth, colour, card = false) {   // colour: a THREE.Color, or null for one per instance
   if (colour) shader.uniforms.clothColour = { value: colour };
@@ -68,7 +77,7 @@ export function clothShader(shader, cloth, colour, card = false) {   // colour: 
     shader.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>
       vCloth = ${colour ? 'clothColour' : 'instanceColor'}; vRest = position;
       vPick = fract(vec2(dot(vCloth, ${vec(PICK[0])}), dot(vCloth, ${vec(PICK[1])})));`);
-  const lower = card ? `vec3(${LEG})` : LOWER(cloth), trousers = ['tee', 'jeans', 'legs'].includes(cloth.cut);
+  const lower = card ? `vec3(${LEG})` : LOWER(cloth), trousers = ['tee', 'jeans', 'legs', 'kurti'].includes(cloth.cut);
   const ink = `
       #ifdef USE_MAP
         vec3 ink = sampledDiffuseColor.rgb;
@@ -81,7 +90,7 @@ export function clothShader(shader, cloth, colour, card = false) {   // colour: 
       ${card ? '' : `diffuseColor.rgb *= ${SKIN_TONE('vPick.y')};`}
       float clothInk = ${INK.skin};
       ${cloth.leggings ? `float leg = (1. - smoothstep(.77, .79, vRest.y)) * smoothstep(.135, .15, vRest.y) * (1. - step(.3, abs(vRest.x)));
-      diffuseColor.rgb = mix(diffuseColor.rgb, ${lower}, leg); clothInk = mix(clothInk, ${INK.legs}, step(.5, leg));` : ''}`
+      diffuseColor.rgb = mix(diffuseColor.rgb, ${lower}, leg); clothInk = mix(clothInk, ${INK.legs}, step(.5, leg));` : ''}${cloth.sleeve ? sleeveOf(cloth.sleeve) : ''}`
     : cloth.cut === 'shoes' ? `${ink}
       // the orange pair becomes ordinary leather; cards are baked in one colour for all, dark brown
       vec3 hide = ${card ? 'vec3(.042, .028, .021)' : `vPick.x < .4 ? vec3(.022, .02, .02) : vPick.x < .75 ? vec3(.065, .034, .02) : vec3(.17, .10, .055)`};
@@ -100,7 +109,8 @@ export function clothShader(shader, cloth, colour, card = false) {   // colour: 
       if (vPick.x < .6) dye = mix(dye, vPick.x < .3 ? vec3(.62, .42, .13) : dye * .25 + .5, buti * .85);` : ''}
       vec3 made = dye * clamp(inkLight / ${cloth.ref.toFixed(4)}, ${cloth.cut === 'tee' ? .55 : .2}, 1.7);
       ${cloth.cut === 'tee' ? 'made = mix(made, vCloth * .55, piping);' : ''}
-      vec3 below = ${trousers ? `${lower} * mix(1., clamp(inkLight / ${cloth.cut === 'legs' ? cloth.ref.toFixed(2) : '.16'}, .3, 1.7), .65)` : 'ink'};
+      vec3 below = ${trousers ? `${lower} * mix(1., clamp(inkLight / ${cloth.cut === 'legs' || cloth.cut === 'kurti' ? cloth.ref.toFixed(2) : '.16'}, .3, 1.7), ${cloth.salwar ? '.22' : '.65'})` : 'ink'};
+      ${cloth.cut === 'kurti' ? 'made = mix(made, ink * .8, gold);' : ''}
       diffuseColor.rgb = mix(below, made, clamp(top, 0., 1.));
       float clothInk = top > .5 ? 1. : ${trousers ? INK.legs : INK.plain};`;
   // stands in for the plain multiplication by the instance or vertex colour

@@ -437,7 +437,7 @@ export class StreetSense {
         const d = Math.hypot(p.x - s.x, p.z - s.z);
         if (d > reach || d < 0.6) continue;
         // The first few hesitate least: an empty ring round a burning car looks deserted.
-        if (R() > (s.n < 6 ? 2.2 : 1) * (0.16 + 0.3 * crowd.personality(p)[2]) * (wet ? 0.35 : 1) * (1.25 - d / reach) * (d > 34 ? .3 : 1)) continue;
+        if (R() > (s.n < 6 ? s.kind === 'blast' ? 3.4 : 2.2 : 1) * (0.16 + 0.3 * crowd.personality(p)[2]) * (wet ? 0.35 : 1) * (1.25 - d / reach) * (d > 34 ? .3 : 1)) continue;
         if (!this.place(p, s, near, far) || !this.openWay(p, this.spot)) {
           // From across the road they watch where they are.
           if (d < near || d > far + 10 || W.pedestrianRoadAt?.(p.x, p.z, p.y)) continue;

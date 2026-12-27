@@ -209,12 +209,12 @@ async function play({ names, x, z }) {
       const out = run(60, () => {
         const u = police.active.filter((v) => v.active).sort((a, b) => D(a, walker) - D(b, walker))[0];
         if (u && D(u, walker) > 40 && put < 5) {
-          for (const [ahead, side] of [[20, 0], [20, 3], [20, -3], [26, 0], [26, 3], [26, -3], [15, 0]]) {
+          for (const [ahead, side] of [[20, 4], [20, -4], [20, 3], [20, -3], [26, 4], [26, -4], [26, 0]]) {
             const px = u.x + Math.sin(u.yaw) * ahead + Math.cos(u.yaw) * side, pz = u.z + Math.cos(u.yaw) * ahead - Math.sin(u.yaw) * side;
             if (free(px, pz, u.y)) { put++; stand('foot', { x: px, z: pz, y: u.y, yaw: u.yaw }); break; }
           }
         }
-        return !arrest.source;
+        return !arrest.source || walker.tumble > 0;   // on his back he cannot run
       });
       if (!arrest.source) return { fail: ['no officer got out in a minute'], put };
       const o = arrest.officer.root.position, from = { x: o.x, z: o.z };

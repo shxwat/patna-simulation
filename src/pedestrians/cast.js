@@ -2,6 +2,7 @@ import { delivery } from '../core/delivery.js';
 import { loadModels } from '../core/model-pack.js';
 import { officerBlink } from './officer-face.js';
 import * as THREE from 'three';
+import { dressInSuits } from './suits.js';
 import { CLOTHES, cutHair, dressedMaterial, tuckShirt } from './clothes.js';
 
 export async function loadPedestrianCast(root, loader, loadMotion, { adults = false, group = 'all' } = {}) {
@@ -50,7 +51,7 @@ export async function loadPedestrianCast(root, loader, loadMotion, { adults = fa
     const clothes = CLOTHES[id];
     return [{ name: id, root: model, role, gender, palettes: clothes?.palettes || palettes, clothes, pedestrian: true, adults, ...motion[id] }];
   });
-  cutHair(cast); tuckShirt(cast);
+  cutHair(cast); tuckShirt(cast); dressInSuits(cast);
   return cast;
 }
 

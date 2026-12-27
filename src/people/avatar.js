@@ -10,6 +10,7 @@ import { GroundReaction } from './reaction.js';
 import { gaitName } from '../pedestrians/gait.js';
 import { createOfficerEyes, lookAtTraffic, officerBlink } from '../pedestrians/officer-face.js';
 import { poseHand } from './hand-pose.js';
+import { carry } from './poise.js';
 import { poseFace } from '../pedestrians/cast.js';
 
 const Y = new THREE.Vector3(0, 1, 0);
@@ -880,7 +881,7 @@ export class Avatar {
     const ry = this.root.position.y, s = this.root.scale.x;
     if (!gait && motion.standing && groundAt && this.sole) this.settleFeet(dt);
     else for (const f of this.feet) { f.sx = -1; f.lift = 0; }
-    let drop = 0, lift = Infinity;
+    let drop = 0, lift = Infinity, slack = Infinity;
     this.feet.forEach((f, i) => {
       if (!f.ankle || !f.shin || !f.thigh) return;
       const curve = gait?.contacts[i];
@@ -911,12 +912,20 @@ export class Avatar {
       }
       f.ground = this.footGround(f, at.x, at.z, groundAt);
       drop = Math.min(drop, f.ground - ry);
-      if (contact > 0.5) lift = Math.min(lift, f.ground + f.rise - sole);
+      if (contact > 0.5) {
+        lift = Math.min(lift, f.ground + f.rise - sole);
+        if (this.poise > .01) {
+          // how much taller he would stand on a straight leg
+          f.thigh.getWorldPosition(want3); f.shin.getWorldPosition(pole);
+          slack = Math.min(slack, (want3.distanceTo(pole) + pole.distanceTo(current)) * .994 - want3.distanceTo(current));
+        }
+      }
     });
     // pelvis: up by what the standing feet need (the clip's own sole depth, so the legs keep their authored
     // length instead of bending at the knee), down to the lower foot's ground (legs cannot stretch to reach it),
     // eased so a step reads as a step
-    const want = THREE.MathUtils.clamp(Math.min(lift === Infinity ? 0 : lift, drop + 0.06 * s), -0.42 * s, 0.06 * s);
+    const tall = slack === Infinity ? 0 : THREE.MathUtils.clamp(slack, 0, .045) * this.poise * (1 - THREE.MathUtils.smoothstep(this.sprint || 0, 2.1, 3.1));
+    const want = THREE.MathUtils.clamp(Math.min(lift === Infinity ? 0 : lift, drop + 0.06 * s), -0.42 * s, 0.06 * s) + tall;
     this.hipDrop = THREE.MathUtils.damp(this.hipDrop || 0, want, want < (this.hipDrop || 0) ? 16 : 9, dt);
     if (Math.abs(this.hipDrop) < 1e-4) this.hipDrop = 0;
     if (hips && this.hipDrop) {
@@ -1059,7 +1068,7 @@ export class Avatar {
       this.flinchClip = Math.random() < 0.5 && this.tpl.combat.hitHead || this.tpl.combat.recoil;
       this.heavy = !!motion.heavy; this.flinchTwist = (Math.random() - 0.5) * (this.heavy ? 0.7 : 0.35);
     }
-    const running = gaitFor(this.tpl, speed, gait);
+    const running = gaitFor(this.tpl, speed, gait); this.sprint = speed;
     const still = act === 'idle' && this.tpl.clips[idle] ? idle : act;
     const want = speed > 0.095 ? running : this.tpl.clips[still] && !this.tpl.combat[still] ? still : 'idle';
     if (motion.phase === undefined) advanceGait(this, this.tpl, speed * dt, speed, gait, this.root.scale.x);
@@ -1136,6 +1145,13 @@ export class Avatar {
       this.bones.Head?.rotateX(-lean * .24 * runFade);
       this.bones.Head?.rotateZ(turn * .12);
     }
+    // the player's own bearing (people/poise.js), wherever nothing else has a use for his arms
+    const free = motion.poise && !fighting && !this.pt && !landing && flinch < .02 && (speed > .095 || act === 'idle' || act === 'talk');
+    this.poise = THREE.MathUtils.damp(this.poise || 0, free ? 1 : 0, 10, dt);
+    if (this.poise > .01) {
+      const pace = 1 - THREE.MathUtils.smoothstep(speed, 2.1, 3.1);
+      carry(this, this.poise * pace * motion.poise, this.poise * pace * motion.poise, THREE.MathUtils.smoothstep(speed, .2, .8));
+    }
     // a runner's torso stays near upright (the sprint clips hunched it ~33° forward at full speed)
     if (speed > 2.2 && !this.pt && this.fw < 0.15 && !motion.down) uprightSpine(this.bones, this.root.rotation.y, speed, motion.balance?.lean || 0, THREE.MathUtils.smoothstep(speed, 2.2, 3.2));
     if (!this.tpl.story && this.bones.RightHandIndex1) {
@@ -1144,7 +1160,7 @@ export class Avatar {
       const idleHands = speed > .095 || act === 'idle' || act === 'talk' || act === 'wave';
       const tension = Math.max(this.fw, this.pt ? 1 : 0, .35 * THREE.MathUtils.smoothstep(speed, 1.6, 5));
       for (const side of ['Left', 'Right']) {
-        if (idleHands) poseHand(this.bones, side, act === 'wave' && side === 'Right' ? 'open' : 'rest', .74);
+        if (idleHands) poseHand(this.bones, side, act === 'wave' && side === 'Right' ? 'open' : motion.poise ? 'easy' : 'rest', motion.poise ? 1 : .74);
         if (tension) poseHand(this.bones, side, 'fist', tension);
       }
     }
