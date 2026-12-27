@@ -93,7 +93,10 @@ function postOffice(scene, W, M, S, terrain) {
       const x = (i + .5) * step - e.L / 2, k = new LandmarkKit();
       k.archPanel(2.3, 2.5, x, .6, .07, DARK).arch(2.3, 2.5, .3, x, .6, .02, .2, RED).archPanel(1.35, 1.75, x, 6.3, .07, 0x33424a).arch(1.35, 1.75, .22, x, 6.3, .02, .16, RED);
       k.box(1.9, .16, .4, x, 6.1, .2, WHITE); k.box(.07, 1.9, .05, x, 6.3, .1, WHITE); k.box(1.3, .07, .05, x, 7.5, .1, WHITE);
-      near.solid.push(...k.solid.map((g) => e.to(g)));
+      // somebody still sorts the post after dark: a drawn curtain, lit from behind
+      if (i % 3 !== 2) k.face(S.regions.curtain, 1.16, 1.5, x, 6.36, .085);
+      if (i % 4 === 1) k.face(S.regions.curtain, 1.9, 1.9, x, .75, .085);
+      near.solid.push(...k.solid.map((g) => e.to(g))); near.print.push(...k.print.map((g) => e.to(g.toNonIndexed())));
     }
   }
   const P = edgesOf(ring).find((e) => Math.hypot(e.mx + F.x + 1870.35, e.mz + F.z + 779.7) < 1), porch = new LandmarkKit();
