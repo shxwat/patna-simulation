@@ -9,7 +9,7 @@ import { CARS } from '../src/core/car-roster.js';
 // maintenance site, deployment configuration or original asset files.
 import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
-import { resolve, join } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { motionPack, packCast, packModels, publish } from './assets/pack-cast.mjs';
 
 if (!process.argv[2]) throw Error('Usage: node tools/build-game.mjs <new-directory>');
@@ -62,6 +62,15 @@ delivery.audio = convert('audio','.wav','flac',(file,dest) => {
   if (!pcm(file).equals(pcm(dest))) throw Error('Audio round trip failed: ' + file);
 });
 writeFileSync(join(src,'core/delivery.js'), 'export const delivery = '+JSON.stringify(delivery)+';\n');
+// Modules name each other by address and need no import map. Pages turns the page's preloads into headers, which the
+// browser acts on before it has read the map: from its cache, on a reload, every module was then linked without the map
+// and the game never started.
+for (const folder of ['src','lib']) for (const file of readdirSync(join(out,folder),{recursive:true}).filter(f=>f.endsWith('.js'))) {
+  const path = join(out,folder,file), source = readFileSync(path,'utf8');
+  const three = relative(dirname(path),join(out,'lib/three.module.min.js')).replaceAll('\\','/');
+  const linked = source.replace(/(\bfrom\s*|\bimport\s*\(?\s*)(['"])three\2/g, (_,word) => word+"'"+(three.startsWith('.') ? three : './'+three)+"'");
+  if (linked !== source) writeFileSync(path,linked);
+}
 // Keep module paths at their original depth for relative asset/worker URLs.
 const hash = createHash('sha256');
 for (const file of readdirSync(src,{recursive:true,withFileTypes:true}).filter(f=>f.isFile())
@@ -70,7 +79,10 @@ for (const file of readdirSync(src,{recursive:true,withFileTypes:true}).filter(f
 }
 const code = 'code-' + hash.digest('hex').slice(0,20);
 renameSync(src,join(out,code));
-writeFileSync(join(out,'index.html'),readFileSync('index.html','utf8').replaceAll('./src/', './'+code+'/'));
+writeFileSync(join(out,'index.html'),readFileSync('index.html','utf8')
+  // the folder's name is the version of every module in it
+  .replace(/(<script type="importmap">)[^<]*/, '$1{"imports":{}}').replace(/(\.\/src\/[^"?]+\.js)\?v=[^"]*/g, '$1')
+  .replaceAll('./src/', './'+code+'/'));
 const immutable = 'public, max-age=31536000, immutable';
 writeFileSync(join(out,'_headers'),readFileSync('_headers','utf8')+'\n/'+code+'/*\n  Cache-Control: '+immutable+'\n');
 console.log(code, 'built in', out);

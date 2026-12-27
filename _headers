@@ -6,6 +6,8 @@
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
+# Pages repeats the page's preloads in a Link header of 20 kB; the page itself names them early enough.
+  ! Link
 
 # Pages already sends .js as JavaScript and .css as CSS. Forcing a type on /src/* would break the
 # stylesheets that live there.
