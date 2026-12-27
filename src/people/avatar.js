@@ -1150,7 +1150,7 @@ export class Avatar {
     this.poise = THREE.MathUtils.damp(this.poise || 0, free ? 1 : 0, 10, dt);
     if (this.poise > .01) {
       const pace = 1 - THREE.MathUtils.smoothstep(speed, 2.1, 3.1);
-      carry(this, this.poise * pace * motion.poise, this.poise * pace * motion.poise, THREE.MathUtils.smoothstep(speed, .2, .8));
+      carry(this, this.poise * pace, this.poise * pace, THREE.MathUtils.smoothstep(speed, .2, .8));
     }
     // a runner's torso stays near upright (the sprint clips hunched it ~33° forward at full speed)
     if (speed > 2.2 && !this.pt && this.fw < 0.15 && !motion.down) uprightSpine(this.bones, this.root.rotation.y, speed, motion.balance?.lean || 0, THREE.MathUtils.smoothstep(speed, 2.2, 3.2));

@@ -451,7 +451,7 @@ export class VehicleInteractions {
     w.vx = w.vz = w.vy = w.speed = 0; w.ground = true; w._px = w.x;
     w.group.position.copy(pos); w.group.rotation.set(0,yaw,0,'YXZ');
     w.group.scale.setScalar(slot || 1);
-    w.av.move(0, dt, 'idle', 'walk', 0, {lockFeet:false});
+    w.av.move(0, dt, 'idle', 'walk', 0, {lockFeet:false, poise:1});
   }
 
   handle(j, av, amount, inside = false, adjust = false) {
@@ -962,6 +962,8 @@ export class VehicleInteractions {
     for (let i = 1; i < j.route.length; i++) left += Math.hypot(j.route[i].x - j.route[i-1].x, j.route[i].z - j.route[i-1].z);
     j.jog = left > (j.jog ? 1.3 : 3.2);
     this.walker.update(dt, {...input, mx:0,mz:0,run:false,crouch:false,guarding:false,jump:false,goal:{...pos,yaw,pace:j.jog?2.75:0,pass:j.route.length>1,room:j.room,row:j.row}}, cameraYaw, this.world, this.traffic, solids, this.crowd.nearby(w.x,w.z,w.y,1.65));
+    // the last shuffle turns him on the spot: keep the soles on the road through it
+    if (j.phase === 'align') groundShoes(w.av,this.world,v.y);
     if (j.phase === 'approach' && j.route.length === 1 && distance < .16) this.next(j,'align');
     // Some handles are only just in reach, so use up the last few centimetres
     // before stopping. A crowd in the way may hold the walker slightly off.
