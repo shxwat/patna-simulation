@@ -45,8 +45,13 @@ export function createCameraRig({
     cameraNear = [],
     cameraBoxes = [],
     cameraPush = {};
+  // Whether a house stands at a point of the boom, below its roof.
+  const houseAt = (p) => {
+    const b = world.buildingAt(p.x, p.z);
+    return !!b && p.y < world.terrainAt(p.x, p.z) + b.h + 0.3;
+  };
   function easeCameraObstruction(subject, focus, desired, dt) {
-    let usable = 1;
+    let usable = 1, housed = false;
     const length = focus.distanceTo(desired);
     const steps = Math.min(18, Math.ceil(length / 0.65));
     const props = world.near((focus.z + desired.z) / 2);
@@ -55,9 +60,23 @@ export function createCameraRig({
     for (const v of traffic.near(focus.x, focus.z, length + 2, cameraNear))
       if (v !== subject) cameraBodies.push(v);
     for (let k = 0; k < cameraBodies.length; k++) vehicleBox(cameraBodies[k], (cameraBoxes[k] ||= {}));
-    scan: for (let i = 2; i <= steps; i++) {
+    // Houses have no boxes. Backed against a shop, the lens stood behind it and the car was out of sight.
+    const outside = world.buildingAt && world.terrainAt && !houseAt(focus);
+    scan: for (let i = 1; i <= steps; i++) {
       const p = cameraHit.lerpVectors(focus, desired, i / steps),
         y = p.y - 0.18;
+      if (outside && houseAt(p)) {
+        let lo = (i - 1) / steps, hi = i / steps;
+        for (let n = 0; n < 4; n++) {
+          const mid = (lo + hi) / 2;
+          if (houseAt(cameraHit.lerpVectors(focus, desired, mid))) hi = mid;
+          else lo = mid;
+        }
+        usable = Math.max(0.12, lo - 0.45 / length);
+        housed = true;
+        break;
+      }
+      if (i < 2) continue;
       for (const w of props) {
         if (
           (w.top ?? 3) > y &&
@@ -80,6 +99,10 @@ export function createCameraRig({
     const arm = camS.arm ?? 1;
     camS.arm = THREE.MathUtils.damp(arm, usable, usable < arm ? (camS.boxed ? 60 : 26) : 7, dt);
     desired.lerp(focus, 1 - camS.arm);
+    // Drawn in close over a car the lens would look along its roof: it stands a little above it, under the shop's awning.
+    const over = housed && subject.dims ? THREE.MathUtils.clamp((0.6 - usable) * 2.5, 0, 1) * Math.max(0, 0.75 - (desired.y - focus.y)) : 0;
+    camS.over = THREE.MathUtils.damp(camS.over || 0, over, 5, dt);
+    desired.y += camS.over;
   }
   // True when no building stands on the line from a roadside lens to its subject.
   function cineClear(x, y, z, px, py, pz) {

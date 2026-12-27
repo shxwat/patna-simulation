@@ -724,7 +724,11 @@ export class PlayerVehicle {
         const at = THREE.MathUtils.clamp(off, -L/2 + rad, L/2 - rad);
         point.x = this.x + at*fx - nx*rad; point.y = bottom + Math.min(.55, height*.4); point.z = this.z + at*fz - nz*rad;
         wall.x = nx; wall.z = nz;
+        const was = this.vx, wasZ = this.vz, body = this.rigid;
         const hit = resolveStatic(this, point, wall, physics, 'static', 1, wall);
+        // On a bank the climb ends with the drive: a car stopped by the wall at the top went on upwards and over on its roof.
+        const climb = body.grounded ? body.gradeX * (this.vx - was) + body.gradeZ * (this.vz - wasZ) : 0;
+        if (climb < 0 && body.vy > 0) body.vy = Math.max(0, body.vy + climb);
         if (hit > 3.5) {
           // Crush the panel that reached the wall, then let the car settle into its own dent.
           const gave = Math.min(wall.gave, d + hit / 50);

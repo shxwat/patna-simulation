@@ -101,6 +101,15 @@ body.touch:has(#airChip[style*="flex"]) #prompt { max-width: 156px; text-align: 
   body:not(.touch) #wanted:not([data-state="Busted"]) { max-width: 210px }
   body:not(.touch) #toast { max-width: calc(100vw - 340px) }
 }
+/* narrower still, as wide as a phone: both dials smaller, side by side */
+@media (max-width: 520px) {
+  body:not(.touch) #mapWrap { left: 18px; bottom: 26px; width: 148px; height: 148px }
+  body:not(.touch) #speedo { right: 10px; bottom: 26px; zoom: .8 }
+  body:not(.touch) :is(#prompt, #wpDist) { bottom: 236px !important }
+  body:not(.touch):has(#wpDist:not(.hidden)) #prompt { bottom: 300px !important }
+  body:not(.touch) #zoneBox { bottom: 350px }
+  body:not(.touch) #toast { left: 18px; top: 146px; max-width: calc(100vw - 36px) }
+}
 /* nobody opens a door while unconscious */
 body:has(.vital[data-kind="health"] span:not(:empty)) #prompt { visibility: hidden }
 

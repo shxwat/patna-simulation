@@ -124,6 +124,8 @@ body.touch #pause :is(.seg button, .switch i) { min-height: 44px; display: grid;
 @container (max-width: 560px) {
   #pause .sheet { grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr) }
   #pause .sheet { --word: clamp(44px, 6cqh, 50px) }
+  /* the longest title and the clock share a line */
+  #pause h2 { font-size: clamp(38px, 17cqw, 96px) }
   #pause .here { grid-area: 3 / 1 }
   #pause .pane { grid-area: 3 / 1; margin-top: 14px }
   #pause:is([data-page="settings"], [data-page="controls"]) nav { flex-direction: row; overflow-x: auto }

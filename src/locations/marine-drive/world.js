@@ -364,6 +364,14 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     river.buildPitching(W.pitchLimit);
   }
   const islands = roundaboutIslands(links);
+  // Within the drawn kerb of a golambar, which is no exact circle, or so far outside it.
+  const onIsland = (island, x, z, outside = 0) => {
+    const dx = x - island.x, dz = z - island.z, d = Math.hypot(dx, dz);
+    if (d < island.radius + outside) return true;
+    if (d > island.radius * 1.5 + outside) return false;
+    const k = 1 - outside / d;
+    return insideFootprint(island.edge, island.x + dx * k, island.z + dz * k);
+  };
   for (const m of RB.meshes) {
     add(m);
     if (m.isMesh && !m.isInstancedMesh) {
@@ -488,7 +496,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     if (plaza != null) return plaza;
     const corner = W.crossingGround?.(x, z);
     if (corner != null) return corner;
-    for (const island of islands) if (Math.hypot(x - island.x, z - island.z) < island.radius) return island.y + 0.2;
+    for (const island of islands) if (onIsland(island, x, z)) return island.y + 0.2;
     // A landing under the viaduct can extend past the first pier onto
     // the embankment. Keep asphalt continuous at that change of grade.
     const gh = river.ghatAt(x, z);
@@ -781,8 +789,10 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   W.bounds = (x, z, r, foot, prevX, y = 0) => {
     { const w = walls.push(x, z, r, y); if (w) return w; }   // the drawn walls of the ramps, for cars too
     { const w = earth(x, z, y); if (w) return w; }
-    if (!foot) for (const island of islands) {
+    for (const island of islands) {
       if (Math.abs(y - island.y) > 1) continue;
+      // Its kerb stops a car. Anyone on foot steps over it: the road's own edge ran through it like a wall nobody saw.
+      if (foot) { if (onIsland(island, x, z, .8)) return null; continue; }
       const dx = x - island.x, dz = z - island.z, distance = Math.hypot(dx, dz);
       if (distance < island.radius + r) {
         const push = (island.radius + r - distance) / (distance || 1);
@@ -817,7 +827,8 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
         const far = link.d - limit, part = Math.min(1, .8 / far) * (k - 1);
         const push = { x: (x - link.px) * part, z: (z - link.pz) * part };
         // nor over its own wall: a car in the strip beside a ramp was lifted through it onto the ramp
-        if ((!db || Math.hypot(push.x, push.z) < Math.hypot(db.x, db.z)) && !walls.between(x, z, x + push.x, z + push.z, y))
+        // (the whole way in counts, not this step of it: at the foot of the wall the two pushed a car to and fro until it tipped)
+        if ((!db || Math.hypot(push.x, push.z) < Math.hypot(db.x, db.z)) && !walls.between(x, z, link.px + (x - link.px) * k, link.pz + (z - link.pz) * k, y))
           // Where a slip road's edge has no wall and the next road lies level beyond it: drive on. A flyover always has one.
           return !foot && slipRoads.has(link.l) && flush(link.px, link.pz, y, -push.x, -push.z, link.hw + .8) ? null : push;
       }

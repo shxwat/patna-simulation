@@ -551,6 +551,8 @@ function buildRoof(root, M, solid, { RISE, ring, centre, lu, lv, world, ground }
   const stall = (w, h, d, du, y0, dv, color, m = M.painted) => { const [u, v] = rot(du, dv); k.box(m, w, h, d, u, y + y0, v, color, face2); };
   stall(2.5, 0.12, 0.95, 0, 0, 0, 0x6b4a30);
   for (const s of [-1.18, 1.18]) { stall(0.07, 2.35, 0.07, s, 0, -0.4, 0x7a5737); stall(0.07, 2.2, 0.07, s, 0, 0.42, 0x7a5737); }
+  // a hook on the bar for each pack, and the loop it hangs by
+  for (const du of [-0.95, -0.4, 0.15]) { stall(0.022, 0.022, 0.5, du, 1.79, -0.12, 0xb9bec2, M.metal); stall(0.022, 0.05, 0.022, du, 1.8, 0.12, 0xb9bec2, M.metal); for (const s of [-0.03, 0.03]) stall(0.022, 0.13, 0.012, du + s, 1.68, 0.075, 0xe8761e); stall(0.082, 0.02, 0.03, du, 1.8, 0.075, 0xe8761e); }
   stall(2.45, 0.06, 0.06, 0, 1.72, -0.36, 0x7a5737); stall(2.45, 1.0, 0.03, 0, 0.12, -0.4, 0x8a6440);
   for (const [i, color] of [0xf47b20, 0xf3f1ea, 0x12803a].entries()) { const [u, v] = rot(-0.87 + i * 0.87, 0); k.add(M.painted, new THREE.BoxGeometry(0.87, 0.025, 1.25).rotateX(0.13).rotateY(face2).translate(u, y + 2.36, v), color); }
   { const [u, v] = rot(0, 0.66); k.add(M.poster2, new THREE.PlaneGeometry(2.3, 0.42).rotateY(face2).translate(u, y + 2.14, v)); }
