@@ -1003,10 +1003,12 @@ export class Walker {
     if (this.speed < .03 && !target) this.speed = this.vx = this.vz = 0;
     const beforeX = this.x, beforeZ = this.z;
     this.x += this.vx * dt; this.z += this.vz * dt;
-    const tmp = {};
+    // sideways into the gap of a row of bikes: narrower, and past the ones on either side
+    const tmp = {}, r = Math.min(this.r, inp.goal?.room || 9), row = inp.goal?.row;
     let propHeight = -Infinity;
     for (const o of world.near(this.z)) {
-      const p = circleOBB(this.x, this.z, this.r, o, tmp, this.y);
+      if (row?.includes(o)) continue;
+      const p = circleOBB(this.x, this.z, r, o, tmp, this.y);
       if (!p) continue;
       const height = o.top - this.y;
       if (this.ground && target > .3 && height > 0 && height < .22 && o.hw < .6 && o.hl < .6) {
@@ -1015,7 +1017,7 @@ export class Walker {
       }
       this.x += p.x; this.z += p.z;
     }
-    const b = bounds(this.x, this.z, this.r, world, true, this._px, this.y);
+    const b = bounds(this.x, this.z, r, world, true, this._px, this.y);
     if (b) { this.x += b.x; this.z += b.z; }
     if (world.wallBetween?.(beforeX, beforeZ, this.x, this.z, this.y)) { this.x = beforeX; this.z = beforeZ; }
     if (down && this.ground) lieClear(world, this, dt);
@@ -1037,12 +1039,12 @@ export class Walker {
     if (!down) this.strike(touching);
     // the legs of a man lying down take up road too
     this.fall = down ? Math.min(1, (this.tumbleFor - this.tumble) * 2.5) * THREE.MathUtils.smoothstep(this.tumble, .3, 1.2) : 0;
-    if (separatePedestrian(this, touching, this.r)) {
+    if (separatePedestrian(this, touching, r)) {
       this.speed *= 0.28;
-      const retreat = bounds(this.x, this.z, this.r, world, true, beforeX, this.y);
-      if (retreat || world.near(this.z).some((wall) => circleOBB(this.x, this.z, this.r, wall, tmp, this.y))) {
+      const retreat = bounds(this.x, this.z, r, world, true, beforeX, this.y);
+      if (retreat || world.near(this.z).some((wall) => !row?.includes(wall) && circleOBB(this.x, this.z, r, wall, tmp, this.y))) {
         const prior = { x: beforeX, y: this.y, z: beforeZ, yaw: this.yaw };
-        if (!separatePedestrian(prior, touching, this.r)) { this.x = beforeX; this.z = beforeZ; }
+        if (!separatePedestrian(prior, touching, r)) { this.x = beforeX; this.z = beforeZ; }
       }
     }
     this._px = this.x;

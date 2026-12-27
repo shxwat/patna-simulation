@@ -58,13 +58,17 @@
     load: ['Couldn’t load Patna Simulation', 'Part of the game didn’t download. Check your connection and try again.'],
     crash: ['Something went wrong', 'The drive stopped because of an unexpected error. Reloading the page usually fixes it.'],
   };
-  // A start that failed is tried once more by itself, and goes on from Play when Play had been pressed. A missing file
-  // gets a moment first: for some seconds after a release not every server has all of it.
-  function again(wait) {
+  // A start that failed is tried again by itself, and goes on from Play when Play had been pressed. A crash gets one
+  // more try. A missing file gets four, each after a longer wait: for some seconds after a release not every server has
+  // all of it.
+  function again(waits) {
+    let wait;
     if (navigator.onLine === false || !document.getElementById('loading')) return false;
     try {
-      if (Date.now() - Number(sessionStorage.getItem('patna.retry')) < 180000) return false;
-      sessionStorage.setItem('patna.retry', Date.now());
+      const [last, tries] = (sessionStorage.getItem('patna.retry') || '0 0').split(' ').map(Number), n = Date.now() - last < 180000 ? tries || 1 : 0;
+      if (n >= waits.length) return false;
+      wait = waits[n];
+      sessionStorage.setItem('patna.retry', Date.now() + ' ' + (n + 1));
       if (window.__playAsked || document.getElementById('loading').dataset.entering) sessionStorage.setItem('patna.play', '1');
     } catch { return false; }   // no storage: it could reload for ever
     setTimeout(() => location.reload(), wait);
@@ -80,7 +84,7 @@
     if (done) return; done = true;
     if (error) console.error('[' + kind + ']', error);
     window.__theme?.end(1);
-    if (kind === 'load' ? again(3000) : error && kind === 'crash' && again(0)) return;
+    if (kind === 'load' ? again([3000, 6000, 12000, 20000]) : error && kind === 'crash' && again([0])) return;
     const [title, text] = reasons[kind] || reasons.crash;
     show(title, text, kind === 'webgl' || kind === 'old' ? null : kind === 'load' ? 'Retry' : 'Reload', false, kind === 'crash' ? describe(error) : '');
   };

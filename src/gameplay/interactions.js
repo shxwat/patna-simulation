@@ -65,7 +65,7 @@ export class VehicleInteractions {
   pointClear(vehicle, x, z, radius, height, crowds = false) {
     const ground = this.world.heightAt(x, z, vehicle.y);
     if (Math.abs(ground - vehicle.y) > .56 || bounds(x, z, radius, this.world, true, vehicle.x, ground)) return false;
-    if (this.world.near(z).some(wall => wall !== vehicle.obb && circleOBB(x, z, radius, wall, undefined, vehicle.y + height))) return false;
+    if (this.world.near(z).some(wall => wall !== vehicle.obb && !(this.row || this.active?.row)?.includes(wall) && circleOBB(x, z, radius, wall, undefined, vehicle.y + height))) return false;
     if (this.obstacles(vehicle, x, z).some(v => circleOBB(x, z, radius, vehicleBox(v)))) return false;
     return !crowds || !this.crowd.nearby(x, z, ground, radius + .29).some(p => p.mode !== 'flee');
   }
@@ -118,8 +118,10 @@ export class VehicleInteractions {
   // Between two parked bikes there is no room to walk upright past them, but enough to squeeze in sideways, and in
   // a tight row one leg goes over from the gap.
   access(v, side, exiting, pv = null) {
-    return this.accessWith(v, side, exiting, pv, this.walker.r) ||
-      (v.type === 'bike' ? this.accessWith(v, side, exiting, pv, .24) || (exiting ? null : this.accessWith(v, side, false, pv, .08)) : null);
+    const found = this.accessWith(v, side, exiting, pv, this.walker.r) || (v.type === 'bike' ? this.accessWith(v, side, exiting, pv, .24) : null);
+    if (found || exiting || v.type !== 'bike') return found;
+    this.row = (this.world.parkedBikes || []).filter((b) => b !== v && !b.gone && Math.hypot(b.x - v.x, b.z - v.z) < 4).map((b) => b.obb);
+    try { return this.accessWith(v, side, false, pv, .08); } finally { this.row = null; }
   }
 
   accessWith(v, side, exiting, pv, room) {
@@ -151,7 +153,7 @@ export class VehicleInteractions {
       }
     }
     const route = exiting ? [stand] : this.route(v, stand, room === this.walker.r ? this.walker : { x: this.walker.x, z: this.walker.z, r: room });
-    return route && { stand, side, route, profile, door, z };
+    return route && { stand, side, route, profile, door, z, ...(room < this.walker.r && { room: room + .02, row: this.row }) };
   }
 
   frontPassenger(v, pv, baseZ) {
@@ -796,10 +798,10 @@ export class VehicleInteractions {
     }
     const at = toWorld(v, j.stand.x, j.stand.z), y = this.footing(at.x, at.z, v.y);
     const heading = v.yaw - j.side * Math.PI * .49;
-    if (j.phase === 'reach' && j.elapsed < .055 && !this.pointClear(v,at.x,at.z,.38,.24,true)) {
+    if (j.phase === 'reach' && j.elapsed < .055 && !this.pointClear(v,at.x,at.z,Math.min(.38, j.room || 1),.24,true)) {
       this.finish(j,false); this.message('The way is blocked'); return false;
     }
-    if (j.phase === 'transfer' && (drift > .55 || j.elapsed > .12 && !this.pointClear(v,at.x,at.z,.29,.23))) {
+    if (j.phase === 'transfer' && (drift > .55 || j.elapsed > .12 && !this.pointClear(v,at.x,at.z,Math.min(.29, j.room || 1),.23))) {
       const toSeat = j.exiting || j.progress > .35;
       j.recovery = { from:j.progress, to:toSeat ? 1 : 0, completed:toSeat !== j.exiting };
       this.next(j,'recover');
@@ -959,7 +961,7 @@ export class VehicleInteractions {
     let left = distance;
     for (let i = 1; i < j.route.length; i++) left += Math.hypot(j.route[i].x - j.route[i-1].x, j.route[i].z - j.route[i-1].z);
     j.jog = left > (j.jog ? 1.3 : 3.2);
-    this.walker.update(dt, {...input, mx:0,mz:0,run:false,crouch:false,guarding:false,jump:false,goal:{...pos,yaw,pace:j.jog?2.75:0,pass:j.route.length>1}}, cameraYaw, this.world, this.traffic, solids, this.crowd.nearby(w.x,w.z,w.y,1.65));
+    this.walker.update(dt, {...input, mx:0,mz:0,run:false,crouch:false,guarding:false,jump:false,goal:{...pos,yaw,pace:j.jog?2.75:0,pass:j.route.length>1,room:j.room,row:j.row}}, cameraYaw, this.world, this.traffic, solids, this.crowd.nearby(w.x,w.z,w.y,1.65));
     if (j.phase === 'approach' && j.route.length === 1 && distance < .16) this.next(j,'align');
     // Some handles are only just in reach, so use up the last few centimetres
     // before stopping. A crowd in the way may hold the walker slightly off.
