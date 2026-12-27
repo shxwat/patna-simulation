@@ -59,7 +59,7 @@
     crash: ['Something went wrong', 'The drive stopped because of an unexpected error. Reloading the page usually fixes it.'],
   };
   // A start that failed is tried again by itself, and goes on from Play when Play had been pressed. A crash gets one
-  // more try. A missing file gets four, each after a longer wait: for some seconds after a release not every server has
+  // more try. A missing file gets three, each after a longer wait: for some seconds after a release not every server has
   // all of it.
   function again(waits) {
     let wait;
@@ -84,7 +84,7 @@
     if (done) return; done = true;
     if (error) console.error('[' + kind + ']', error);
     window.__theme?.end(1);
-    if (kind === 'load' ? again([3000, 6000, 12000, 20000]) : error && kind === 'crash' && again([0])) return;
+    if (kind === 'load' ? again([3000, 5000, 10000]) : error && kind === 'crash' && again([0])) return;
     const [title, text] = reasons[kind] || reasons.crash;
     show(title, text, kind === 'webgl' || kind === 'old' ? null : kind === 'load' ? 'Retry' : 'Reload', false, kind === 'crash' ? describe(error) : '');
   };

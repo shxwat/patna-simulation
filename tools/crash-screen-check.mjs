@@ -2,7 +2,7 @@
 //   node tools/crash-screen-check.mjs          (~20 s, page only: src/main.js is replaced by a few lines)
 // stray    errors the game never notices (browser, extensions, resize observers) leave the title and the slides alone
 // crash    a start that crashes reloads once by itself, goes on from Play, and only then shows the screen, with the reason
-// missing  a game module that does not download is tried once more after a moment, and is then a download problem
+// missing  a game module that does not download is tried three times more, each after a longer wait, and is then a download problem
 import assert from 'node:assert/strict';
 import { launch, openPage } from './headless.mjs';
 
@@ -56,8 +56,8 @@ checks.push(['a crash after Play: one more try, then the reason', async () => {
   assert.equal(await page.locator('#press:visible, #playCity:visible').count(), 1);
 }], ['a module that is not there', async () => {
   const { page, opened } = await visit(null);
-  await page.waitForSelector('.fail', { timeout: 12000 });
-  assert.match(await page.evaluate(card), /Couldn’t load.*Retry/); assert.equal(opened(), 2);
+  await page.waitForSelector('.fail', { timeout: 45000 });
+  assert.match(await page.evaluate(card), /Couldn’t load.*Retry/); assert.equal(opened(), 4);
   assert.notEqual(await page.evaluate(() => window.__theme?.playing), true, 'no music behind the message');
 }], ['a module that arrives a moment later', async () => {
   const { page, opened } = await visit('');
