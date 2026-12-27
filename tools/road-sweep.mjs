@@ -159,7 +159,8 @@ try {
         }
         const gaps = [];
         for (const [sx, sz, cls, name] of list) {
-          if (W.streetLiftAt(sx,sz) == null) gaps.push([sx,sz,cls,name]);
+          // a sample can fall exactly on the seam of two triangles: a hole is one that is still there 2 cm to every side
+          if ([[0,0],[.02,0],[-.02,0],[0,.02],[0,-.02]].every(([dx,dz]) => W.streetLiftAt(sx+dx,sz+dz) == null)) gaps.push([sx,sz,cls,name]);
           const y = W.terrainAt(sx, sz),
             house = W.containsBuilding(sx, sz, 0.3);
           // The player checks both the terrain bounds and the local collision grid.
