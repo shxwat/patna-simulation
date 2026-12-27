@@ -420,13 +420,13 @@ body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:spawnRevea
   const Q = new URLSearchParams(location.search), get = (id) => document.getElementById(id), has = (...names) => names.some((name) => Q.has(name));
   const loading = get('loading'), start = get('start'), modes = get('modes'), play = get('playCity');
   if (window.__gpBlocked || has('capture')) return;
-  // Slides: the subject and what is behind it are two pictures that drift apart. Small devices get one flat picture.
-  const flat = matchMedia('(pointer: coarse)').matches || navigator.deviceMemory < 4, names = ['kafila', 'chase', 'leap', 'ganga', 'taxi'];
+  // Slides: pictures of the game itself (tools/film/slides.js). Small devices get the smaller ones.
+  const small = matchMedia('(pointer: coarse)').matches || navigator.deviceMemory < 4, names = ['kafila', 'chase', 'leap', 'ganga', 'taxi'];
   names.push(...names.splice(0, Math.floor(Math.random() * names.length)));
   const show = document.createElement('div'); show.className = 'slides'; show.setAttribute('aria-hidden', 'true');
   names.forEach((name, i) => {
     const slide = document.createElement('div'); slide.style.setProperty('--i', i); slide.dataset.slide = name;
-    for (const part of flat ? ['-flat'] : ['', '-front']) { const img = new Image(); img.alt = ''; img.decoding = 'async'; img.dataset.src = './assets/ui/loading/slides/' + name + part + '.webp'; slide.append(img); }
+    const img = new Image(); img.alt = ''; img.decoding = 'async'; img.dataset.src = './assets/ui/loading/slides/' + name + (small ? '-small' : '') + '.webp'; slide.append(img);
     show.append(slide);
   });
   loading.querySelector('.loadHero').append(show);

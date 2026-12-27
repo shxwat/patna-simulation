@@ -1,13 +1,8 @@
 #!/bin/bash
-# The loading slides (assets/ui/loading/slides) from the trailer's takes: one frame each, the subject cut out, both painted.
-cd "$(dirname "$0")/../.."; set -e; S=.captures/film/shots; D=.captures/film/slides; O=assets/ui/loading/slides; mkdir -p $D/frame $D/mask $O
-swiftc -O tools/film/cutout.swift -o $D/cutout
-while read -r take at; do
-  ffmpeg -v error -y -ss $at -i $S/$take.mp4 -frames:v 1 $D/frame/$take.png < /dev/null
-  $D/cutout $D/frame/$take.png $D/mask/$take
-done <<< "k_blueboss 1.3
-c_side 1.28
-t_jump 1.05
-boat 4.0
-taxi 1.36"
-python3 tools/film/slides.py $D/frame $D/mask $O "$@"
+# The loading slides (assets/ui/loading/slides): slides.js shoots them in the film studio, this makes the files.
+cd "$(dirname "$0")/../.."; set -e; S=.captures/slides; O=assets/ui/loading/slides; P=8941; mkdir -p $S/stills $S/shots
+FILM_SIZE=2560x1440 FILM_Q=ultra FILM_OUT=$S node tools/film/studio.mjs $P > $S/log 2>&1 &
+until grep -q ready $S/log; do sleep 1; done
+for s in ${@:-kafila chase leap ganga taxi}; do { cat tools/film/slides.js; echo "return F.slide('$s')"; } | curl -sf http://127.0.0.1:$P/ --data-binary @-; done
+curl -s http://127.0.0.1:$P/quit
+python3 -I tools/film/slides.py $S/stills $O
