@@ -241,14 +241,21 @@ export function patchLandmarks(list, maidan, courtModel = false) {
 
 // The far skyline's packed bounds (district-overview.js: int32 [x0, z0, x1, z1, h] in decimetres + a tile key,
 // stride 6): raise the landmark boxes to the same height.
+// A quarter of a million boxes pass here while the player waits: a cheap look at the distance comes before every exact test.
+const about = (x, z, c, r) => x - c.x < r && c.x - x < r && z - c.z < r && c.z - z < r && Math.hypot(x - c.x, z - c.z) < r;
+const ringed = (ring) => {
+  const xs = ring.map((p) => p[0]), zs = ring.map((p) => p[1]), x0 = Math.min(...xs) - 1, x1 = Math.max(...xs) + 1, z0 = Math.min(...zs) - 1, z1 = Math.max(...zs) + 1;
+  return (x, z) => x > x0 && x < x1 && z > z0 && z < z1 && inside(ring, x, z);
+};
+const inCityBlock = Object.values(CITY_BLOCKS).map(ringed), inGolghar = ringed(GOLGHAR_PARK);
 export function patchOverview(bounds, maidan, courtModel = false) {
   for (let i = 0; i + 5 < bounds.length; i += 6) {
     const cx = (bounds[i] + bounds[i + 2]) / 20, cz = (bounds[i + 1] + bounds[i + 3]) / 20;
-    for (const L of LANDMARK_SPECS) if (Math.hypot(cx - L.x, cz - L.z) < 8) bounds[i + 4] = Math.round((PLINTH + L.floors * FH) * 10);
+    for (const L of LANDMARK_SPECS) if (about(cx, cz, L, 8)) bounds[i + 4] = Math.round((PLINTH + L.floors * FH) * 10);
     if (courtModel && isCourtMain(cx, cz, (bounds[i + 2] - bounds[i]) / 10)) bounds[i + 4] = -1;
     if (conventionWing(bounds[i]/10,bounds[i+1]/10,bounds[i+2]/10,bounds[i+3]/10,true)) bounds[i+4] = 0;
-    if (maidanContains(maidan, cx, cz) || LANDMARK_CLEAR.some(c => Math.hypot(cx - c.x, cz - c.z) < c.r) || inGolgharPark(cx, cz)
-      || Object.values(CITY_BLOCKS).some((ring) => inside(ring, cx, cz))) bounds[i + 4] = 0;
+    if (maidanContains(maidan, cx, cz) || LANDMARK_CLEAR.some((c) => about(cx, cz, c, c.r)) || inGolghar(cx, cz)
+      || inCityBlock.some((within) => within(cx, cz))) bounds[i + 4] = 0;
   }
 }
 

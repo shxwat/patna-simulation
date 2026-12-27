@@ -88,7 +88,7 @@ function pointAt(d, s) {
 export function deckNearest(d, x, z) {
   let bs = 0, bd = Infinity;
   for (let i = 0; i + 1 < d.p.length; i++) {
-    const [ax, az] = d.p[i], [bx, bz] = d.p[i + 1], dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1;
+    const a = d.p[i], b = d.p[i + 1], ax = a[0], az = a[1], bx = b[0], bz = b[1], dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1;
     const t = clamp(((x - ax) * dx + (z - az) * dz) / L2, 0, 1), dd = (x - ax - dx * t) ** 2 + (z - az - dz * t) ** 2;
     if (dd < bd) { bd = dd; bs = d.s[i] + t * (d.s[i + 1] - d.s[i]); }
   }

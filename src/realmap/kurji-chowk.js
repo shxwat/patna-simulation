@@ -124,6 +124,9 @@ export function kurjiChowk(scene, W, terrain, solid, { low = false } = {}) {
 
   // ---- dividers on both divided arms: a line midway between the carriageways, open where a way or a lane crosses
   const middle = (a, b, s0, s1) => {
+    // the lanes that can cross it: every point of the line lies between the two arms
+    const ends = [a.at(s0), a.at(s1)], xs = [...a.pts, ...b.pts, ...ends.map((p) => [p.x, p.z])], [x0, x1, z0, z1] = [0, 1].flatMap((i) => [Math.min(...xs.map((p) => p[i])) - 6, Math.max(...xs.map((p) => p[i])) + 6]);
+    const lanes = W.streets.filter((r) => !r.br && !(r.ow && r.pts.length > 4) && r.pts.some(([x, z]) => x > x0 && x < x1 && z > z0 && z < z1));
     const runs = []; let run = [], last = null;
     for (let s = s0; s < s1; s += .1) {
       const p = a.at(s); let best = null, d = 99;
@@ -131,7 +134,7 @@ export function kurjiChowk(scene, W, terrain, solid, { low = false } = {}) {
       const x = (p.x + best[0]) / 2, z = (p.z + best[1]) / 2;
       if (last && Math.hypot(x - last[0], z - last[1]) < .5) continue;
       last = [x, z];
-      const cut = d < 5.2 || d > 11 || W.dividerAt?.(x, z) || W.overheadAt?.(x, z) != null || W.streets.some((r) => { if (r.br || r.ow && r.pts.length > 4) return false; for (let i = 1; i < r.pts.length; i++) { const [ax, az] = r.pts[i - 1], [bx, bz] = r.pts[i], l2 = (bx - ax) ** 2 + (bz - az) ** 2 || 1, t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / l2)); if (Math.hypot(ax + (bx - ax) * t - x, az + (bz - az) * t - z) < 4.6 && Math.min(near([ax, az], x, z), near([bx, bz], x, z)) < 9) { const e = r.pts.some((q) => near(q, x, z) < 5.2); if (e) return true; } } return false; });
+      const cut = d < 5.2 || d > 11 || W.dividerAt?.(x, z) || W.overheadAt?.(x, z) != null || lanes.some((r) => { if (!r.pts.some((q) => near(q, x, z) < 5.2)) return false; for (let i = 1; i < r.pts.length; i++) { const [ax, az] = r.pts[i - 1], [bx, bz] = r.pts[i], l2 = (bx - ax) ** 2 + (bz - az) ** 2 || 1, t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / l2)); if (Math.hypot(ax + (bx - ax) * t - x, az + (bz - az) * t - z) < 4.6 && Math.min(near([ax, az], x, z), near([bx, bz], x, z)) < 9) return true; } return false; });
       if (cut) { if (run.length > 12) runs.push(run); run = []; } else run.push([x, z]);
     }
     if (run.length > 12) runs.push(run);

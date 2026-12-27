@@ -21,7 +21,7 @@ import { buildingWater, clearWaterBoxes, floodplainMask } from '../../realmap/bu
 //   setNight, setLight, update, treeFocus, updateScenery
 // plus real-map extras: bounds, offRoad, zoneAt, spawn, resetPose, drawMinimap, lanePaths, osm.
 import * as THREE from 'three';
-import { A, pbrTop } from '../../core/assets.js';
+import { A, pbrTop, releaseCast } from '../../core/assets.js';
 import { Avatar } from '../../people/people.js';
 import * as TX from '../../core/tex.js';
 import { rng } from '../../core/geo.js';
@@ -61,7 +61,16 @@ import { ghatSites, riverRoadOptions, buildRiverside } from '../../realmap/river
 
 const MEDIAN_MAX = 14;
 
+// The build stands waiting for these three on its first page: they come with the map, not after it.
+let landmarks = null;
+const landmarkModels = () => landmarks ||= Promise.all([
+  loadCityLandmark('patna-high-court', 'Patna High Court'),
+  loadCityLandmark('golghar', 'Golghar, Patna'),
+  loadCityLandmark('karuna-stupa', 'Karuna Stupa'),
+]);
+
 export function loadRealMap(base, survey) {
+  if (!new URLSearchParams(location.search).has('bakeCity')) landmarkModels();
   preloadTrees();
   stoneTextures();
   rippleTexture();
@@ -83,11 +92,8 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   const osm = opts.osm || await loadOSM();
   let R = rng(20251204);
   const baking = new URLSearchParams(location.search).has('bakeCity');
-  const landmarkRequest = baking ? [] : Promise.all([
-    loadCityLandmark('patna-high-court', 'Patna High Court'),
-    loadCityLandmark('golghar', 'Golghar, Patna'),
-    loadCityLandmark('karuna-stupa', 'Karuna Stupa'),
-  ]);
+  const landmarkRequest = baking ? [] : landmarkModels();
+  groundSet().fetched.then(releaseCast);   // the ground downloads while the city goes up, the people behind it
   const W = { real: true, osm, obbs: [], grid: new Map(), circles: [], parked: [], nightSet: [], tick: [], lampPos: [], stallSpots: [], vendorSteam: [] };
   W.setWetness = amount => { wet.value = W.wetness = amount; };
   const onNight = (f) => W.nightSet.push(f);

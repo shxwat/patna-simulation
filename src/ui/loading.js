@@ -1,7 +1,8 @@
 // The loading screen: the film behind the title, the tips under the slides (index.html), a progress bar that only ever
 // moves forward, and the failure panel.
 
-// Returns progress(fraction, label): the bar fills to `fraction` (0..1) and shows `label` as the stage.
+// Returns progress(fraction, label): the bar fills to `fraction` (0..1). `label` names the stage for screen readers and the
+// checks; the player sees the figure and the tip, no list of chores (loading.css).
 export function createLoadingBar() {
   const tip = document.getElementById('loadTip');
   const touch = matchMedia('(pointer: coarse)').matches;
@@ -45,9 +46,9 @@ export function createLoadingBar() {
     if (film.error) stop(); else look();
   }
   const ui = { fill: document.getElementById('loadFill'), stage: document.getElementById('loadStage'), value: 0 };
-  // note(text): a line about the connection in place of the stage, until note(null)
+  // note(text): a line about the connection, which does stand on the screen, until note(null)
   let stage = ui.stage?.textContent, noted = null;
-  const say = () => { const text = noted ?? stage; if (ui.stage?.isConnected && ui.stage.textContent !== text) ui.stage.textContent = text; };
+  const say = () => { const text = noted ?? stage; ui.stage?.toggleAttribute('data-note', noted !== null); if (ui.stage?.isConnected && ui.stage.textContent !== text) ui.stage.textContent = text; };
   loadProgress.note = (text) => { noted = text; say(); };
   return loadProgress;
   function loadProgress(fraction, label) {

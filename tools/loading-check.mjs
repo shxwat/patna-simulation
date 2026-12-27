@@ -59,7 +59,13 @@ for (const [width, height, mobile] of [
     assert.equal(await page.evaluate(() => document.activeElement.id), 'playCity');
     assert.equal(await page.locator('#loadPercent').innerText(), '47%');
     assert.equal(await page.locator('.bar').getAttribute('aria-valuenow'), '47');
-    assert.equal(await page.locator('#loadStage').textContent(), 'Building the road');
+    // the stage is read out, not shown; word about the connection does stand there
+    const stage = () => page.locator('#loadStage').evaluate((span) => [span.textContent, span.getBoundingClientRect().width > 1]);
+    assert.deepEqual(await stage(), ['Building the road', false]);
+    await page.evaluate(() => window.testProgress.note('Connection trouble. Trying again'));
+    if (!mobile && width > 1000) assert.deepEqual(await stage(), ['Connection trouble. Trying again', true]);
+    await page.evaluate(() => window.testProgress.note(null));
+    assert.deepEqual(await stage(), ['Building the road', false]);
     const status = await page.evaluate(() => {
       const film = document.querySelector('video');
       const bounds = (sel) => document.querySelector(sel).getBoundingClientRect();

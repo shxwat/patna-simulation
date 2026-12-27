@@ -149,8 +149,13 @@
   window.__nearAsked = Promise.race([answer, new Promise((go) => setTimeout(go, 1500))]);
 })();
 </script>
+<script>
+// The city's own modules (a released build names them, deploy/cloudflare/game.mjs). main.js imports them once it runs, and each
+// would name the next only when it has arrived: eight rounds to the server one after another.
+for (const href of window.__cityModules || []) if (!/[?&](map|loc)=compact/.test(location.search)) document.head.append(Object.assign(document.createElement('link'), { rel: 'modulepreload', href }));
+</script>
 <script nomodule>document.addEventListener('DOMContentLoaded', function () { window.__gpFatal && window.__gpFatal(null, 'old'); });</script>
-<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","./src/ui/menu.js":"./src/ui/menu.js?v=pause-3","./src/ui/career.js":"./src/ui/career.js?v=glass-2","./src/ui/loading.js":"./src/ui/loading.js?v=slides-1"}}</script>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","./src/ui/menu.js":"./src/ui/menu.js?v=pause-3","./src/ui/career.js":"./src/ui/career.js?v=glass-2","./src/ui/loading.js":"./src/ui/loading.js?v=quiet-1"}}</script>
 <style>
 @font-face{font-family:Teko;src:url("./assets/fonts/teko.woff2") format("woff2");font-weight:300 700;font-display:swap}
 @font-face{font-family:Hind;src:url("./assets/fonts/hind-medium.woff2") format("woff2");font-weight:400 500;font-display:swap}

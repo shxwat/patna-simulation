@@ -10,8 +10,12 @@ export function buildGame(root, dist) {
   execFileSync(process.execPath, ['tools/build-game.mjs', game], {cwd: root, stdio: 'inherit'});
   const code = readdirSync(game).find(name => /^code-[0-9a-f]{20}$/.test(name));
   if (!code) throw Error('Missing versioned game modules');
-  const preload = execFileSync(process.execPath,
-    ['--experimental-vm-modules', join(root,'deploy/cloudflare/preload.mjs'), game], {encoding:'utf8'});
+  const follow = (...lazy) => execFileSync(process.execPath,
+    ['--experimental-vm-modules', '--no-warnings', join(root,'deploy/cloudflare/preload.mjs'), game, ...lazy], {encoding:'utf8'});
+  const preload = follow();
+  // main.js imports the city itself while it runs. The page names those modules by script: as links in the page they would
+  // swell the header Pages makes of them (_headers).
+  const city = follow('./locations/marine-drive/index.js', './locations/junction-district.js').trim();
   for (const item of readdirSync(game)) {
     if (![code, 'assets', 'lib'].includes(item)) renameSync(join(game,item), join(dist,item));
   }
@@ -31,6 +35,7 @@ export function buildGame(root, dist) {
   const index = join(dist,'index.html');
   const html = readFileSync(index,'utf8')
     .replace(/(<script type="importmap">.*?<\/script>)/, '$1\n' + preload)
+    .replace('<script>', () => '<script>window.__cityModules=' + city + ';</script>\n<script>')
     .replaceAll('./'+code+'/', './'+version+'/'+code+'/')
     .replaceAll('./lib/', './'+version+'/lib/')
     .replaceAll('./assets/', './'+version+'/assets/');

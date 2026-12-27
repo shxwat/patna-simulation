@@ -57,7 +57,7 @@ import { Sound } from './audio/index.js';
 import { createFullMap } from './ui/fullmap.js';
 import { createFastTravel } from './ui/fast-travel.js';
 import { createSourceOverlay } from './ui/source-overlay.js';
-import { loadAll, loadHi, glassMarksAlpha, A, VARIANTS, seatedPerson, bikeRider, wearHelmet, streamPedestrians } from './core/assets.js';
+import { loadAll, loadHi, glassMarksAlpha, A, VARIANTS, seatedPerson, bikeRider, wearHelmet, streamPedestrians, releaseCast } from './core/assets.js';
 import { createCityLife, LIGHT } from './env/city-life.js';
 import { clothOf, dressedMaterial } from './pedestrians/clothes.js';
 import { remember, blendIn, blendOut } from './core/interp.js';
@@ -250,6 +250,7 @@ scene.fog = new THREE.FogExp2(0x0b1018, 0.002);
 loadProgress(FILES, 'Building the road');
 const world = REAL ? await realmap.location.build(scene, { quality, data: realmap.data, sky: skyU, query: Q, progress: (label, phase) => loadProgress(FILES + (1 - FILES) * .92 * phase / 6, label) }).catch(startupFailed) : buildWorld(scene, quality, skyU);
 bootMark('built');
+releaseCast();   // where the world has not done it
 if (REAL) world.location = realmap.location;
 // streaming: GPU residency + predictive preload of the streamed tiles, chunk events and persistent entity
 // state (src/stream/). It switches itself on only when the streamed tiles outgrow the memory budget (decided
@@ -2208,9 +2209,10 @@ await prepareSpawnTiles();
     return added;
   }).catch((error) => { console.warn('[pedestrians]', error); return 0; });
   loadProgress(.965, 'Bringing the streets to life');
-  // Interactive starts can continue with the base cast. Deterministic
+  // Interactive starts can continue with the base cast, but people who come during the first minute bring their shaders
+  // with them: a moment more behind the loading screen costs less than that stutter. Deterministic
   // captures still wait for the full roster when the network is slow.
-  const wait = Q.has('capture') ? 8000 : 300;
+  const wait = Q.has('capture') ? 8000 : 2500;
   living?.dispatch.prepare();
   await Promise.race([castReady, new Promise(resolve => setTimeout(resolve, wait))]);
 }

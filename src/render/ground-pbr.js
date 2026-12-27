@@ -38,8 +38,9 @@ export function groundSet() {
     return t;
   };
   const alb = mk(true), nrm = mk(false);
-  const decode = async (url) => {
-    const blob = await (await fetch(url)).blob();
+  const files = [], decode = async (url) => {
+    const file = fetch(url).then((r) => r.blob()); files.push(file);
+    const blob = await file;
     const bmp = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
     const cv = new OffscreenCanvas(RES, RES), cx = cv.getContext('2d', { willReadFrequently: true });
     cx.drawImage(bmp, 0, 0, RES, RES); bmp.close?.();
@@ -64,7 +65,7 @@ export function groundSet() {
   })).then(() => { alb.needsUpdate = true; nrm.needsUpdate = true; }).catch((e) => console.warn('[ground] textures', e));
   const tile = new Float32Array(8);
   LAYERS.forEach(([, s], k) => { tile[k] = 1 / s; });
-  shared = { alb, nrm, ready, tile, tint, mean, near: { tex: null, size: { value: 128 }, on: { value: 0 } }, town: townMap() };
+  shared = { alb, nrm, ready, fetched: Promise.allSettled(files), tile, tint, mean, near: { tex: null, size: { value: 128 }, on: { value: 0 } }, town: townMap() };
   return shared;
 }
 

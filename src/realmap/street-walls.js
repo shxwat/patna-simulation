@@ -247,8 +247,8 @@ export function streetWalls(scene, W, quality) {
     if (garage(x, z, nx, nz) || hidesMaidan(x, z, nx, nz)) return false;
     const y = W.terrainAt(x, z);
     // open ground must continue behind the wall: a building set back a few metres keeps its forecourt and shutters
-    return free(x, z, .45) && free(x - nx * 3.5, z - nz * 3.5, 1.4) && free(x - nx * 8, z - nz * 8, 1.2) && !inPark(x, z) && !paved(x, z, .25) && !plot(x, z)
-      && !W.trafficSurfaceAt?.(x, z, y, .7) && !W.bounds(x, z, .55, true, x, y) && !laid.near(x, z, .7) && Math.abs(W.terrainAt(x - nx * 2, z - nz * 2) - y) < .5;
+    return !plot(x, z) && !laid.near(x, z, .7) && free(x, z, .45) && free(x - nx * 3.5, z - nz * 3.5, 1.4) && free(x - nx * 8, z - nz * 8, 1.2) && !inPark(x, z) && !paved(x, z, .25)
+      && !W.trafficSurfaceAt?.(x, z, y, .7) && !W.bounds(x, z, .55, true, x, y) && Math.abs(W.terrainAt(x - nx * 2, z - nz * 2) - y) < .5;
   };
   for (const road of W.streets) {
     if (road.br || road.cls > 2 || EXPRESS.test(road.name || '')) continue;
@@ -276,10 +276,12 @@ export function streetWalls(scene, W, quality) {
           runs.push(wall); laid.add(...at(wall.from), ...at(wall.to), wall);
         };
         const lead = (L - n * BAY) / 2;
+        let clear = null;   // whether the last bay's far end, where this one begins, stood on open ground
         for (let i = 0; i < n; i++) {
           const s = lead + i * BAY, [x, z] = at(s), [ex, ez] = at(s + BAY), [mx, mz] = at(s + BAY / 2);
           const cell = Math.round(mx / 2.4) + ':' + Math.round(mz / 2.4);
-          if (!used.has(cell) && open(x, z, nx, nz) && open(mx, mz, nx, nz) && open(ex, ez, nx, nz)) { used.add(cell); run.push(s); } else finish();
+          const from = clear; clear = null;
+          if (!used.has(cell) && (from ?? open(x, z, nx, nz)) && open(mx, mz, nx, nz) && (clear = open(ex, ez, nx, nz))) { used.add(cell); run.push(s); } else finish();
         }
         finish();
       }

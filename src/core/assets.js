@@ -749,6 +749,9 @@ async function loadVehicles(quality, requested) {
 
 // ---------- people ----------
 let castDownload = null, castPromise = null;
+// The detailed people may take the link: called when nothing the start waits for is left to fetch.
+export let releaseCast;
+const linkFree = new Promise((go) => { releaseCast = go; });
 // Adds the default pedestrian cast once its download finishes. Resolves with the number of rigs added (0 when
 // the cast is unavailable or already part of the boot load).
 export function streamPedestrians() {
@@ -811,9 +814,9 @@ async function loadPeople() {
     scans,
     adults, portraits,
   ]);
-  // Give the starter vehicle, base actors and map first use of the link.
-  // Detailed pedestrians download while the road and scenery are built.
-  castDownload = later ? fetchCast() : null;
+  // Give the starter vehicle, base actors, houses and map first use of the link: these twenty megabytes took it from files
+  // the start stands waiting for. Detailed pedestrians download while the road and scenery are built.
+  castDownload = later ? linkFree.then(fetchCast) : null;
   if (group === 'street') {
     let pending, retryAt = 0;
     A.loadPatrol = () => {

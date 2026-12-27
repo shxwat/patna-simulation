@@ -14,7 +14,7 @@ export const LAYERS = ['painted_plaster_wall', 'grey_plaster_02', 'red_bricks_04
 const TILE_M = [2.0, 1.0, 2.5, 2.71, 1.6];   // real size of each scan (metres per repeat)
 export const FACADE = { albedo: null, normal: null, means: [], scale: TILE_M.map((m) => 1 / m) };
 
-const img = (src) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('texture ' + src)); i.src = src; });
+const img = (src) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => { if (i.src === src) rej(new Error('texture ' + src)); else i.src = src; }; i.crossOrigin = 'anonymous'; i.src = globalThis.__near?.(src) || src; });
 
 // Called from assets.js loadAll (awaited with the other textures).
 export async function loadFacadePBR(quality = {}) {

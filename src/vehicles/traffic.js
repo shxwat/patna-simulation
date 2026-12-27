@@ -670,6 +670,7 @@ export class Traffic {
     };
     this.portals = P[0]?.mainline ? lanePortals(P,hashes,owners,H) : null;
     this.zones = P.map(() => []);
+    const near = new Int32Array(Math.max(0, ...P.map((p) => p.n)));   // one for all pairs, cleared as far as each pair looks
     for (let i = 0; i < P.length; i++) for (const j of neighbours(i)) {
       const pi = P[i], pj = P[j];
       // Parallel marked lanes already use normal following and geometry checks.
@@ -689,7 +690,10 @@ export class Traffic {
         if (!found.length) continue;
         candidates = found;
       }
-      const near = new Int32Array(pi.n).fill(-1);
+      // an open path is only looked at between its first and its last sample near the other
+      let first = 0, last = pi.n - 1;
+      if (candidates && pi.open) { first = last; last = 0; for (const k of candidates) { if (k < first) first = k; if (k > last) last = k; } }
+      near.fill(-1, first, last + 1);
       let any = false;
       for (let c = 0, count = candidates ? candidates.length : pi.n; c < count; c++) {
         const k = candidates ? candidates[c] : c;
@@ -707,9 +711,9 @@ export class Traffic {
       if (!any) continue;
       // group marked samples into runs (loops may wrap through index 0)
       let start = 0;
-      if (!pi.open) { start = near.findIndex((q) => q < 0); if (start < 0) continue; }
+      if (!pi.open) { while (start < pi.n && near[start] >= 0) start++; if (start === pi.n) continue; }
       const runs = []; let run = null, hole = 0;
-      for (let c = 0; c < pi.n; c++) {
+      for (let c = first; c <= last; c++) {
         const k = (start + c) % pi.n;
         if (near[k] >= 0) { if (!run) run = { a: k, b: k, c0: c, c1: c }; run.b = k; run.c1 = c; hole = 0; }
         else if (run && ++hole > 3) { runs.push(run); run = null; }
