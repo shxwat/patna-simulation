@@ -756,11 +756,13 @@ export let releaseCast;
 const linkFree = new Promise((go) => { releaseCast = go; });
 // Adds the default pedestrian cast once its download finishes. Resolves with the number of rigs added (0 when
 // the cast is unavailable or already part of the boot load).
-export function streamPedestrians() {
+// ready(list): called with the cast before anybody can be given one of its bodies; they join when it resolves.
+export function streamPedestrians(ready = null) {
   if (castPromise) return castPromise;
   if (!castDownload || !A.templates) return (castPromise = Promise.resolve(0));
-  return (castPromise = castDownload.then((list) => {
+  return (castPromise = castDownload.then(async (list) => {
     if (!list.length) return 0;
+    await ready?.(list);
     A.castBase = A.templates.length;   // after any district rigs registered meanwhile
     A.templates.push(...list);
     A.pedestrians = list;

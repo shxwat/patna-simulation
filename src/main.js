@@ -2102,6 +2102,24 @@ addEventListener('keydown', (e) => { if (!showTitle && !started && boot.ready &&
 if (Q.get('cam')) camS.mode = Math.max(0, MODES.findIndex((m) => m.toLowerCase().startsWith(Q.get('cam'))));
 
 // Compile shared programs once and let the district queue upload other geometry on approach.
+const playing = new Promise(resolve => { warmCast.play = resolve; });   // the warm-up below is over
+async function warmCast(list) {
+  await playing;
+  for (const tpl of list) {
+    const worn = [];
+    if (tpl.pedestrian && (tpl.checkpoint || tpl.portrait)) {
+      const meshes = [];
+      tpl.root.traverse(o => { if (o.isMesh && (!tpl.adults || o.userData.crowdDetail === 1)) meshes.push(o); });
+      createOfficerEyes({ tpl, meshes });
+    }
+    if (tpl.clothes && tpl.palettes?.[0]) tpl.root.traverse((mesh) => {
+      const cloth = mesh.isMesh && clothOf(tpl, mesh.material.name); if (!cloth) return;
+      worn.push([mesh, mesh.material]); mesh.material = dressedMaterial(mesh.material, cloth, tpl.palettes[0]);
+    });
+    try { await traffic.warmModel(tpl.root); } catch { /* the first look at them does it then */ }
+    for (const [mesh, material] of worn) mesh.material = material;
+  }
+}
 // Everything a first frame needs goes to the graphics card in small helpings with a breath between them. In one go it
 // froze the page for seconds, and Safari takes a card that is busy for that long away from the page.
 const breath = () => new Promise(resolve => { const { port1, port2 } = new MessageChannel(); port1.onmessage = () => { port1.close(); resolve(); }; port2.postMessage(0); });
@@ -2244,8 +2262,11 @@ await prepareSpawnTiles();
 // shaders compile in the warm-up below. On a slow link the drive starts after a short wait and the cast joins
 // later, dressing only people not drawn up close.
 {
-  const castReady = streamPedestrians().then((added) => {
-    if (added) for (const p of crowd.people) if (!p.av) crowd.dress(p);
+  // Once the game runs, their shaders and textures are made ready a little at a time before anybody is seen in them. All
+  // at once at first sight they held up the first seconds of play on a slow link.
+  let late = false;
+  const castReady = streamPedestrians((list) => late ? warmCast(list) : null).then(async (added) => {
+    if (added) for (const p of [...crowd.people]) if (!p.av) { crowd.dress(p); if (late) await new Promise(requestAnimationFrame); }
     bootMark('cast');
     return added;
   }).catch((error) => { console.warn('[pedestrians]', error); return 0; });
@@ -2255,7 +2276,7 @@ await prepareSpawnTiles();
   // captures still wait for the full roster when the network is slow.
   const wait = Q.has('capture') ? 8000 : 2500;
   living?.dispatch.prepare();
-  await Promise.race([castReady, new Promise(resolve => setTimeout(resolve, wait))]);
+  await Promise.race([castReady, new Promise(resolve => setTimeout(() => { late = true; resolve(); }, wait))]);
 }
 if (Q.get('warm') === '1' || (!isIOS && Q.get('warm') !== '0')) {
   loadProgress(.97, 'Preparing the city');
@@ -2274,6 +2295,7 @@ if (Q.get('warm') === '1' || (!isIOS && Q.get('warm') !== '0')) {
   }
   drawFrame(0);
 }
+warmCast.play();
 bootMark('prewarmed');
 if (Q.has('capture') || Q.has('debug')) {
   // deterministic stepping for headless checks (?debug exposes the same handles during normal play)
