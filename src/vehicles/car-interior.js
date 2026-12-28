@@ -1002,9 +1002,9 @@ function kitWheel(src, fit) {
   for (const pad of parts) pad.visible = false;
   const [x, y, z] = FORTUNER_CABIN.wheel.center;
   // the bus still has its horn button and the knob on its rim
-  const [size, ...at] = fit.x < -.65 ? [1.46, -.685, 1.872, 4.41] : [fit.span / .17, fit.x, fit.controlY, fit.controlZ];
+  const big = fit.x < -.65, size = fit.span / (big ? .203 : .17), lean = big ? fit.rake - FORTUNER_CABIN.wheel.tilt : 0;
   return steeringWheel(materials()).map((mesh) => {
-    mesh.geometry.translate(-x, -y, -z).scale(size, size, size).translate(...at);
+    mesh.geometry.translate(-x, -y, -z).rotateX(lean).scale(size, size, size).translate(fit.controlX, fit.controlY, fit.controlZ);
     src.add(mesh);
     return mesh.geometry;
   });
@@ -1018,10 +1018,12 @@ export function lineCabin(variant, src, shell, length, width, fit, simple) {
   liner.own = [...own || [], ...wheel || []];
   // the Ace's floor ends short of the nose: carpet up to a toe board, or the road shows under the dash
   // the feet of the Omni's pillars are open towards the dash
-  const fill = variant === 'Ace' ? [place(new THREE.BoxGeometry(1.46, .012, 1.3), 0, .53, 1.2), place(new THREE.BoxGeometry(1.46, .62, .012), 0, .8, 1.8, .22)]
+  // the bus of the low preset came without the driver's seat
+  const fill = variant === 'Bus' && simple ? [place(rbox(.5, .13, .58, .045), fit.x, fit.cushion - .062, 3.8, -.03), place(rbox(.5, .62, .11, .045), fit.x, fit.cushion + .3, 3.49, -.14)]
+    : variant === 'Ace' ? [place(new THREE.BoxGeometry(1.46, .012, 1.3), 0, .53, 1.2), place(new THREE.BoxGeometry(1.46, .62, .012), 0, .8, 1.8, .22)]
     : variant === 'Omni' ? [-1, 1].map((side) => place(new THREE.BoxGeometry(.03, .16, .2), side * .64, 1.05, 1.4)) : null;
   if (fill) {
-    const extra = liner.extra = new THREE.Mesh(mergeGeometries(fill), variant === 'Ace' ? materials().carpet : materials().trim);
+    const extra = liner.extra = new THREE.Mesh(mergeGeometries(fill.map(clean)), variant === 'Ace' ? materials().carpet : materials().trim);
     extra.name = 'int_filler'; extra.visible = false; extra.userData.noReflect = true;
     src.add(extra);
   }

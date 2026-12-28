@@ -242,6 +242,7 @@ function corners(paths, r) {
   });
 }
 const { etOpenRound: ROUND, etOpenButt: BUTT, etClosedPolygon: CLOSED } = EndType;
+const SCRAP = 60;   // m2 of bare ground inside a paving that are paved over
 // The layers of one block of tiles, from the lines that come near it: [x0, z0, x1, z1] in metres, or null for all.
 function layersOf(box) {
   // the stretches of a line that come within 60 m of the block; where one is cut lies outside it, out of sight
@@ -277,7 +278,15 @@ function layersOf(box) {
   }
   const grade = raw.map((paths) => union(paths));
   const whole = union([...grade[0], ...grade[1], ...grade[2]]);
-  const footpath = minus(minus(union(shape(paving, BUTT)), whole), union(shape(linkLines, ROUND), shape(rampFeet, BUTT)));
+  const linked = union(shape(linkLines, ROUND), shape(rampFeet, BUTT));
+  let footpath = minus(minus(union(shape(paving, BUTT)), whole), linked);
+  // A footpath is as wide as its street wants it. On a traffic island a little wider than two of them a scrap of bare
+  // ground stayed open in the middle of the paving: islands are paved right across.
+  if (unified) {
+    const scraps = union(footpath, whole).filter((ring) => !ClipperLib.Clipper.Orientation(ring) && area([ring]) > .02 && area([ring]) < SCRAP).map((ring) => ring.slice().reverse());
+    if (scraps.length) footpath = union(footpath, minus(minus(scraps, whole), linked));
+    if (process.env.SCRAPS) for (const ring of scraps) { const b = ClipperLib.JS.BoundsOfPaths([ring], S); process.stderr.write(`scrap ${((b.left + b.right) / 2).toFixed(1)} ${((b.top + b.bottom) / 2).toFixed(1)} ${area([ring]).toFixed(1)}\n`); }
+  }
   const strip = shape(edgeStrip, BUTT), silt = strip.length ? minus(union(strip), union(shape(core, ROUND), bows.length ? offset(bows, 2.6, CLOSED) : [])) : [];
   const inner = minus(offset(whole, -BAND, CLOSED), silt);
   let paint = within(shape(centre, BUTT), offset(grade[0].concat(grade[1]), -1.2, CLOSED));

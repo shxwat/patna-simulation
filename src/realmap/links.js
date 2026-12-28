@@ -279,9 +279,6 @@ function hull(points) {
   return half(points).concat(half(points.slice().reverse()));
 }
 
-// [x, z, radius]: the last metres of a ramp's low wall that would stand in the lane of the service road beside it
-const SERVICE_LANES = [[171.2, -3361.1, 3.4]];
-
 // [x, z, road height] along the wall, and the asphalt up to it
 const CORNERS = [
   { line: [[3490.8, -5532.8, 0], [3490.8, -5525.5, 0], [3493.9, -5509, 0]], paved: [[3489, -5526, -.01], [3490.8, -5525.5, -.01], [3493.9, -5509, -.01], [3489, -5509, -.01]] },
@@ -508,7 +505,7 @@ export function buildLinks(links, tiles, terrainAt, network, islands, { streetSu
           // beside a junction. It was a drop with nothing to see in front of it, and the car stopped as at a wall.
           const brink = joined && raised && !network.inFork?.(x, z) && [.5, 1.1, 2].every((k) => { const u = x + ex * (hw + k), v = z + ez * (hw + k); return !network.trafficAt(u, v, y, 0) && terrainAt(u, v) < y - .8; });
           const open = joined && !brink;
-          const top = open || !walled || (rise < .3 && SERVICE_LANES.some(([u, v, r]) => Math.hypot(x + ex * hw - u, z + ez * hw - v) < r)) ? 0 : 0.86;
+          const top = open || !walled ? 0 : 0.86;
           const outerTop = -.012;
           // The wall is wider than the asphalt. Close the exposed slab at
           // merge openings too, with a small crossfall below adjoining lanes;

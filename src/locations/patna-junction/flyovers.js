@@ -32,6 +32,9 @@ function mergeGeos(list) {
 // proportion to how deep inside each strip a point is. On their own they met in ledges of up to half a metre, because
 // each strip is level across its width while the road beside it climbs.
 const LIFT = 0.06, MEET = 1.3, FOOT = 0.002;
+// Where a way is still level it lies under the asphalt of the city's own street, which carries the lines there: drawn over it,
+// its end cut across them. It comes up to its full height over the first hand's breadth of the climb.
+const liftAt = (h) => .012 + (LIFT - .012) * Math.min(1, Math.max(0, h) / .15);
 function deckSurface(raised) {
   const grid = new SpatialGrid(40), ways = [], node = (p) => Math.round(p[0] * 5) + ':' + Math.round(p[1] * 5), uses = new Map();
   for (const s of raised) s.pts.forEach((p) => uses.set(node(p), (uses.get(node(p)) || 0) + 1));
@@ -281,7 +284,7 @@ export function buildFlyovers(raised, T, onNight = null, place = [cityTransform.
         const t = i / n0, row = [], fine = over[i] >= 0 || over[i + 1] >= 0;
         for (let k = 0; k <= nw; k++) {
           const side = hw - 2 * hw * k / nw, [x, z] = spot(t, side), h = level(x, z, t), under = over[i] >= 0 ? surface.shown(e, x, z, own(t)) : null;
-          row.push({ p: [x, GROUND + h + LIFT, z], q: [x, GROUND + h + LIFT - .015, z], uv: [side, from + t * L], under });
+          row.push({ p: [x, GROUND + h + liftAt(h), z], q: [x, GROUND + h + liftAt(h) - .015, z], uv: [side, from + t * L], under });
         }
         if (rowA && !fineA) B.quad(rowA[0].p, rowA[nw].p, row[nw].p, row[0].p, [0, 1, 0], [rowA[0].uv, rowA[nw].uv, row[nw].uv, row[0].uv], plain);
         else if (rowA) {
@@ -397,7 +400,7 @@ export function buildFlyovers(raised, T, onNight = null, place = [cityTransform.
   }
   const deckAt = (x, z, y) => {
     const h = surface.height(x, z, y);
-    return h === null ? null : h + LIFT;
+    return h === null ? null : h + liftAt(h);
   };
   const lampMeshes = [], lampPos = [];
   if (lamps.length) {

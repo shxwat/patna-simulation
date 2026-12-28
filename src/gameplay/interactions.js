@@ -626,17 +626,21 @@ export class VehicleInteractions {
         const fit = v.fit, bars = !!v.handlebar;
         const frame = wheel || v.handlebar || v.body;
         // Slide palms around the rim instead of crossing wrists at full lock.
-        const limit = wheel ? .72 : .38;
+        const limit = fit.slide ?? (wheel ? .72 : .38);
         const turn = bars ? 0 : clamp(-v.steerAngle * 14, -limit, limit);
-        const angle = turn - (wheel?.rotation.z || 0) + side * (frame === v.body && fit.hold || 0);
+        const angle = turn - (wheel?.rotation.z || 0) + side * (bars ? 0 : fit.hold || 0);
         const radius = wheel ? wheel.userData.rimRadius - .016 : fit.span;
-        const up = side * radius * Math.sin(angle), rake = frame === v.body && fit.rake || 0;
-        grip.set(side * radius * Math.cos(angle), up * Math.cos(rake), up * Math.sin(rake));
-        if (frame === v.body) grip.add(localSeat.set(fit.x, fit.controlY, fit.controlZ));
+        const rake = frame === v.body && fit.rake || 0, over = bars ? 0 : Math.sin(fit.over || 0);
+        grip.set(side * radius * Math.cos(angle), side * radius * Math.sin(angle), -.028 * over);
+        if (rake) grip.applyAxisAngle(leanAxis.set(1,0,0),rake);
+        if (frame === v.body) grip.add(localSeat.set(fit.controlX, fit.controlY, fit.controlZ));
         frame.localToWorld(grip);
-        gripDirection.set(0,bars ? -.36 : .12,1).transformDirection(frame.matrixWorld);
+        gripDirection.set(side * Math.cos(angle) * over,(bars ? -.36 : .12) + side * Math.sin(angle) * over,Math.sqrt(1 - over * over));
         if (bars) gripSpan.set(side,0,0);
         else gripSpan.set(Math.sin(angle),-Math.cos(angle),0);
+        // Through the rim and along it, however flat the wheel lies.
+        if (rake) { gripDirection.applyAxisAngle(leanAxis,rake); gripSpan.applyAxisAngle(leanAxis,rake); }
+        gripDirection.transformDirection(frame.matrixWorld);
         gripSpan.transformDirection(frame.matrixWorld);
         av.gripControl(name, grip, gripDirection, gripSpan, influence);
         foot.set(fit.x + side * (bars ? .19 : .115), fit.floor + .085*av.root.scale.x, fit.ankleZ);

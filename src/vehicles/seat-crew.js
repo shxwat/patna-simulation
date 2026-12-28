@@ -49,7 +49,7 @@ function benchOf(v, seat) {
 
 // ---------- how they sit ----------
 const at = new THREE.Vector3(), to = new THREE.Vector3(), span = new THREE.Vector3(), knee = new THREE.Vector3(), other = new THREE.Vector3();
-const DOWN = new THREE.Vector3(0, -1, 0), AHEAD = new THREE.Vector3(0, 0, 1);
+const DOWN = new THREE.Vector3(0, -1, 0), AHEAD = new THREE.Vector3(0, 0, 1), ACROSS = new THREE.Vector3(1, 0, 0);
 const thigh = (b, side, k, out) => out.copy(b[side + 'UpLeg'].getWorldPosition(other)).lerp(b[side + 'Leg'].getWorldPosition(knee), k);
 
 // Hips at the origin, looking along +z, in the person's own metres.
@@ -67,10 +67,13 @@ class Sitter {
     this.settle(fit.pitch);
     this.feet(bars ? .16 : .115, (fit.floor - fit.cushion) / scale - size.depth + .085, (fit.ankleZ - fit.z) / scale);
     for (const [name, side] of [['Left', 1], ['Right', -1]]) {
-      const a = side * (fit.hold || 0), up = side * fit.span * Math.sin(a), rake = fit.rake || 0;
-      at.set(side * fit.span * Math.cos(a) - shift, fit.controlY - fit.cushion + up * Math.cos(rake), fit.controlZ - fit.z + up * Math.sin(rake)).divideScalar(scale);
-      at.y -= size.depth;
-      avatar.gripControl(name, at, to.set(0, bars ? -.36 : .12, 1).normalize(), bars ? span.set(side, 0, 0) : span.set(Math.sin(a), -Math.cos(a), 0), 1);
+      const a = side * (fit.hold || 0), rake = fit.rake || 0, over = Math.sin(fit.over || 0);
+      at.set(side * fit.span * Math.cos(a), side * fit.span * Math.sin(a), -.028 * over).applyAxisAngle(ACROSS, rake);
+      at.x += (fit.controlX ?? fit.x) - fit.x - shift; at.y += fit.controlY - fit.cushion; at.z += fit.controlZ - fit.z;
+      at.divideScalar(scale).y -= size.depth;
+      to.set(side * Math.cos(a) * over, (bars ? -.36 : .12) + side * Math.sin(a) * over, Math.sqrt(1 - over * over)).normalize().applyAxisAngle(ACROSS, rake);
+      if (bars) span.set(side, 0, 0); else span.set(Math.sin(a), -Math.cos(a), 0).applyAxisAngle(ACROSS, rake);
+      avatar.gripControl(name, at, to, span, 1);
     }
   }
   // The palm lies on something, the fingers point along `way`. The elbow stays at the ribs: there is a neighbour or a wall.

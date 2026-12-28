@@ -1,3 +1,4 @@
+import { lyingAt } from './vehicles/fallen-bike.js';
 import { fitAmbulance } from './vehicles/ambulance.js';
 import { engineFire } from './render/engine-fire.js';
 import { leak, burst, engineState, inRepairBay, recordImpact, wear } from './gameplay/vehicle-condition.js';
@@ -891,6 +892,11 @@ const vehDir = new THREE.Vector3();
 function promoteTraffic(v) {
   const pv = new PlayerVehicle(scene,v.type,v.variant,{plateId:vehiclePlate(v),paint:v.pcol,detailed:!quality.low});
   Object.assign(pv,{x:v.x,z:v.z,y:v.y,yaw:v.yaw});
+  if (v.down) {   // still on its side, where it lies: it is picked up first
+    const { across } = lyingAt(v.variant, v.roll);
+    pv.x += Math.cos(v.yaw) * across; pv.z -= Math.sin(v.yaw) * across;
+    pv.lean = v.roll; pv.tipped = v.roll / 1.06; pv.fallen = true;
+  }
   pv.panelHits = v.panelHits; pv.crush = v.crush; pv.wear = v.wear; pv.condition = v.condition;
   if (traffic.details.has(v)) handDents(traffic.details.get(v), pv);
   parked.push(pv);
@@ -2096,6 +2102,41 @@ addEventListener('keydown', (e) => { if (!showTitle && !started && boot.ready &&
 if (Q.get('cam')) camS.mode = Math.max(0, MODES.findIndex((m) => m.toLowerCase().startsWith(Q.get('cam'))));
 
 // Compile shared programs once and let the district queue upload other geometry on approach.
+// Everything a first frame needs goes to the graphics card in small helpings with a breath between them. In one go it
+// froze the page for seconds, and Safari takes a card that is busy for that long away from the page.
+const breath = () => new Promise(resolve => { const { port1, port2 } = new MessageChannel(); port1.onmessage = () => { port1.close(); resolve(); }; port2.postMessage(0); });
+async function uploadSlowly() {
+  const gl = renderer.getContext(), things = [], maps = new Set(), masks = new Map();
+  let since = performance.now();
+  const pause = async () => { gl.getError(); await breath(); since = performance.now(); return contextLost; };   // the question makes the card catch up
+  scene.traverseVisible((o) => {
+    if (!o.material || !(o.isMesh || o.isPoints || o.isLine || o.isSprite)) return;
+    things.push(o);
+    for (const material of [o.material].flat()) for (const texture of Object.values(material))
+      if (texture?.isTexture && !texture.isRenderTargetTexture && !texture.isVideoTexture && texture.version > 0 && texture.image) maps.add(texture);
+  });
+  let done = 0;
+  for (const texture of maps) {
+    renderer.initTexture(texture); done++;
+    if (performance.now() - since > 50) { loadProgress(.97 + .005 * done / maps.size, 'Preparing the city'); if (await pause()) return; }
+  }
+  // Then the shapes, and the first use of every program: a few at a time, the others out of the camera's sight.
+  const order = new Map(), rank = (o) => { const m = [o.material].flat()[0]; if (!order.has(m)) order.set(m, order.size); return order.get(m); };
+  things.sort((a, b) => rank(a) - rank(b));
+  for (const o of things) { masks.set(o, o.layers.mask); o.layers.mask = 0; }
+  try {
+    // A fixed number of helpings: every one walks the whole scene, so on a busy machine many small ones cost more than they spare.
+    for (let i = 0, size = Math.ceil(things.length / 10); i < things.length; i += size) {
+      const some = things.slice(i, i + size);
+      for (const o of some) o.layers.mask = masks.get(o);
+      renderer.setRenderTarget(sceneTarget);
+      renderer.render(scene, camera);
+      for (const o of some) o.layers.mask = 0;
+      loadProgress(.975 + .005 * i / things.length, 'Preparing the city');
+      if (await pause()) return;
+    }
+  } finally { for (const [o, mask] of masks) o.layers.mask = mask; }
+}
 async function prewarm() {
   const shown = [], unculled = [];
   // the crowd's avatar templates (pooled clones share their materials) stand in front of the camera for
@@ -2164,6 +2205,8 @@ async function prewarm() {
     }
     renderer.setRenderTarget(sceneTarget);
     for (const mesh of depthSamples.values()) mesh.castShadow=true;
+    await chunks.quietly(uploadSlowly);
+    renderer.setRenderTarget(sceneTarget);
     renderer.shadowMap.needsUpdate = true;
     await chunks.quietly(() => renderer.render(scene, camera));
   } finally {

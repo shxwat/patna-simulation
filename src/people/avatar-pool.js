@@ -80,6 +80,17 @@ export class AvatarPool {
     this.count++;
   }
 
+  // The body goes to somebody else for a while (vehicles/bike-return.js). It still counts as one of the pool's.
+  surrender(p) {
+    const a = p.av;
+    if (!a) return null;
+    thaw(a);
+    a.root.userData.poolPose = a.root.userData.restingPose = false;
+    p.av = null;
+    this.active.delete(p);
+    return a;
+  }
+
   // Back to the list of the template it was made from, whatever its person looks like by now.
   release(p) {
     const a = p.av;
@@ -315,6 +326,8 @@ export class AvatarPool {
       p.poseTime = 0;
       thaw(a);
       this._curY = p.y;
+      // Held up on their way (somebody in front, a car) they stand like anybody else: their feet hung in the kerb.
+      const still = p.mode === 'stand' || !(p.animSpeed > .095) && /^(walk|follow|watch|crossWait|crossing)$/.test(p.mode);
       a.move(
         f > 0 ? 0 : p.animSpeed || 0,
         poseTime,
@@ -325,7 +338,7 @@ export class AvatarPool {
           gesture: f || down ? null : p.gesture?.kind ? p.gesture : p.mode === 'stand' ? p.attention?.gesture : null,
           phase: p.phase ?? p.ph,
           groundAt: levelAware ? this._boundGround : groundAt,
-          lockFeet: d2 < (p.mode === 'stand' ? 36 : 22) ** 2 && !down,   // who stands still can have a kerb between the feet
+          lockFeet: d2 < (still ? 36 : 22) ** 2 && !down,   // who stands still can have a kerb between the feet
           afar: !down,
           onStep: d2 < 12 ** 2 && !down ? this.onStep : undefined,
           fighting: p.mode === 'fight',
@@ -337,15 +350,16 @@ export class AvatarPool {
           facePhase: p.ph,
           balance: !down && !f && p.mode !== 'sit' && p.mode !== 'fight' ? p.balance : null,
           standing:
-            p.mode === 'stand' &&
+            still &&
             /^(idle|idle2|talk|talkI|phoneI|phone|fold|agree|yes|no|headShake|film|eat)$/.test(p.act || 'idle'),
           alignFeet: Boolean(a.tpl.pedestrian) && d2 < 12 ** 2,
           reaction:
-            f > 0 && d2 < 22 ** 2
+            f > 0 && d2 < 22 ** 2 && !p.thrown
               ? { time: p.mode === 'getup' ? p.upT : p.downT, recovering: p.mode === 'getup', vx: p.kx, vz: p.kz }
               : null,
         }
       );
+      p.thrown?.pose(a, p);   // as they fell off their two-wheeler: people/ragdoll.js
       if (a.scanContacts) a.scanContacts.update(a, p.y, d2 < 12 ** 2 && !down && !f ? groundAt : null);
       if (!down && !f && (p.umbO > 0.02 || p.coverO > 0.02)) weatherArms(a, p);
       a.posed = true;

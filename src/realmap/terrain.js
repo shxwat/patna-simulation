@@ -55,8 +55,12 @@ export class Terrain {
         const n = Math.ceil(length / Math.min(4, land.cell / 2));
         for (let k = 0; k <= n; k++) {
           const x = ax + dx * k / n, z = az + dz * k / n;
-          if (inRiver(x, z) || this.at(x, z) >= WATER_Y + .05) continue;
-          if (!land.waterFrac(x, z, 1)) continue;
+          if (inRiver(x, z)) continue;
+          // Under water, or a dip where the edge of a pond ran in under the asphalt. The road there is level in Patna, and
+          // whatever is laid out flat across it (the foot of a flyover) hid the wheels of those who drove down into it.
+          const low = Math.min(this.at(x, z), this.at(x - dz / length * half, z + dx / length * half), this.at(x + dz / length * half, z - dx / length * half));
+          if (low >= GROUND - .2 || (this.at(x, z) >= WATER_Y + .05 && street.cls > 3)) continue;
+          if (low < WATER_Y + .05 && this.at(x, z) < WATER_Y + .05 && !land.waterFrac(x, z, 1) && street.cls > 3) continue;
           for (const offset of [0, -half, half]) {
             const gx = Math.floor((x - x0 - dz / length * offset) / G);
             const gz = Math.floor((z - z0 + dx / length * offset) / G);
@@ -70,8 +74,8 @@ export class Terrain {
     }
     let count = 0;
     for (const k of raise) {
-      if (h[k] >= GROUND - .12) continue;
-      h[k] = GROUND - .12;
+      if (h[k] >= GROUND - .02) continue;
+      h[k] = GROUND - .02;
       count++;
     }
     return count;

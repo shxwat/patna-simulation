@@ -105,8 +105,21 @@ function soleOf(tpl) {
         const lo = Math.min(...points.map(([, p]) => p.y));
         const sole = points.filter(([, p]) => p.y < lo + 0.02).sort((a, b) => a[1].z - b[1].z);
         const keep = sole.filter((_, k) => k % Math.max(1, Math.ceil(sole.length / 14)) === 0 || k === sole.length - 1);
-        return keep.map(([b, p]) => [name(bones[b]), p.clone().applyMatrix4(body.skeleton.boneInverses[b])]);
+        const out = keep.map(([b, p]) => [name(bones[b]), p.clone().applyMatrix4(body.skeleton.boneInverses[b])]);
+        // how far the shoe reaches past the joints, along the foot (heel, toe cap) and to either side
+        const joint = (n) => { const b = points.find(([k]) => name(bones[k]).endsWith(n))?.[0]; return b === undefined ? null : new THREE.Vector3().setFromMatrixPosition(body.skeleton.boneInverses[b].clone().invert()); };
+        const heel = joint('Foot'), toe = joint('ToeBase');
+        if (heel && toe) {
+          const dx = toe.x - heel.x, dz = toe.z - heel.z, len = Math.hypot(dx, dz) || 1, reach = [0, 0, 0, 0];
+          for (const [, p] of points) if (p.y < lo + .05) {
+            const x = p.x - heel.x, z = p.z - heel.z, along = (x * dx + z * dz) / len, side = (x * dz - z * dx) / len;
+            reach[0] = Math.max(reach[0], -along); reach[1] = Math.max(reach[1], along - len); reach[2] = Math.min(reach[2], side); reach[3] = Math.max(reach[3], side);
+          }
+          out.reach = reach.map((v, k) => THREE.MathUtils.clamp(v, k === 2 ? -.07 : .03, k === 2 ? -.03 : k === 3 ? .07 : .12));
+        }
+        return out;
       });
+      if (result.every((o) => o.reach)) for (const k of [0, 1]) result[0].reach[k] = result[1].reach[k] = Math.max(result[0].reach[k], result[1].reach[k]);   // a pair
     }
   }
   soleCache.set(tpl, result);
@@ -128,13 +141,13 @@ export function soleLift(tpl, key, root, mixer) {
       action.time = i / n * clip.duration; mixer.update(0); root.updateMatrixWorld(true);
       for (const [name, p] of soles.flat()) if (bones[name]) low = Math.min(low, v.copy(p).applyMatrix4(bones[name].matrixWorld).y);
     }
-    // Sitting on the ground, a foot or the hem of a saree went 9 cm into the floor. What lies 5 cm down may stay there
+    // Sitting on the ground, a foot or the hem of a saree went 9 cm into the floor. What lies 3 cm down may stay there
     // (cloth is soft), and the seat rises no more than the rest asks for.
     if (ground) root.traverse((o) => {
       const at = o.isSkinnedMesh && o.geometry.attributes.position;
       if (at) for (let i = 0; i < at.count; i += 4) low = Math.min(low, o.applyBoneTransform(i, v.fromBufferAttribute(at, i)).applyMatrix4(o.matrixWorld).y);
     });
-    lifts[key] = low === Infinity ? 0 : THREE.MathUtils.clamp(-low - (ground ? .05 : 0), 0, .09);
+    lifts[key] = low === Infinity ? 0 : THREE.MathUtils.clamp(-low - (ground ? .03 : 0), 0, ground ? .11 : .09);
   }
   return lifts[key];
 }
@@ -193,6 +206,11 @@ export function orientHand(hand, mid, index, pinky, wantDir, wantSpan, influence
 }
 
 // One animated person (a clone of a template) with idle / walk / run actions.
+// how far a landing foot may be moved off an edge, the nearest place first: along the shoe and across it, in metres
+const REACH = [.06, .08, -.045, .045];
+const SHIFTS = [0, .025, .05, .075, .1, .125, .15, .175, .2].flatMap((a) => [0, .03, .06, .09, .12].flatMap((b) => [[a, b], [a, -b], [-a, b], [-a, -b]]))
+  .filter(([a, b], i, all) => (a || b) && all.findIndex((o) => o[0] === a && o[1] === b) === i).sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
+
 export class Avatar {
   constructor(tpl) {
     this.tpl = tpl;
@@ -241,6 +259,7 @@ export class Avatar {
     const soles = soleOf(tpl);
     this.sole = soles && soles.map((points) => points.map(([name, p]) => [this.bones[name], p]).filter(([b]) => b));
     if (this.sole && this.sole.some((points) => !points.length)) this.sole = null;
+    if (this.sole) soles.forEach((points, i) => { this.feet[i].reach = points.reach; });
     this.pt = 0; this.pside = 1; this.phase = 0; this.fw = 0; this.lunge = 0; this.tempo = 1; this.seed = Math.random() * 6.28;
   }
   dispose() {
@@ -834,27 +853,57 @@ export class Avatar {
       g = Math.max(g, groundAt(x + (soleV.x - current.x) * 1.15, z + (soleV.z - current.z) * 1.15, y));
       // A foot in the air clears a kerb with its heel as well: it dragged through the edge it had just stepped off.
       if (!f.planted) g = Math.max(g, groundAt(x - (soleV.x - current.x) * .5, z - (soleV.z - current.z) * .5, y));
+      // And with its sides, until it stands where it is going to stand.
+      if (this.edges && (!f.planted || Math.hypot(f.lock.x - x, f.lock.z - z) > .012)) {
+        const dx = soleV.x - current.x, dz = soleV.z - current.z, len = Math.hypot(dx, dz) || 1, top = this.overEdge(f, x, z, dx / len, dz / len, len, groundAt);
+        if (top !== null && top < g + .2) g = Math.max(g, top);
+      }
     }
     // past the edge of a roof or a wall there is nothing to stand on: the foot swings on, level, and does not reach down
     return g < y - 0.75 * this.root.scale.x ? y : g;
   }
 
-  // A foot about to land across a step edge (heel and toe over different treads) slides along itself, by the
-  // least it takes, onto one tread, as a person on stairs places each foot on a step instead of over the nosing.
+  // Is there anything but even ground within the next stride or two? Looked up every few steps of the clock.
+  edgesNear(groundAt) {
+    const { x, y, z } = this.root.position, middle = groundAt(x, z, y);
+    for (const [r, turn] of [[.4, 0], [.8, .39]]) for (let k = 0; k < 4; k++) {
+      const a = turn + k * Math.PI / 4, dx = Math.sin(a) * r, dz = Math.cos(a) * r;
+      if (Math.abs(groundAt(x + dx, z + dz, y) + groundAt(x - dx, z - dz, y) - 2 * middle) > .016) return true;
+    }
+    return false;
+  }
+
+  // A shoe is wider and longer than the line through its middle: the six points round its sole, `along` the foot and `side`ways.
+  // Null when the ground under all of them is (nearly) as high as under `at`, or else the highest of them.
+  overEdge(f, x, z, dx, dz, len, groundAt, within = .02) {
+    const y = this.root.position.y, s = this.root.scale.x, [back, front, left, right] = f.reach || REACH, at = (along, side) => groundAt(x + dx * along + dz * side, z + dz * along - dx * side, y);
+    let top = -Infinity, low = Infinity;
+    for (const along of [-back * s, len * .5, len + front * s]) for (const side of [left * s, right * s]) { const h = at(along, side); if (h > top) top = h; if (h < low) low = h; }
+    return top - low < within ? null : top;
+  }
+
+  // Where a heel or a side of the sole still comes down on a low edge (the cement round a house, a drain cover, the rim of
+  // a street), the shoe stands on that edge.
+  treadUnder(f, x, z, groundAt) {
+    f.toe.getWorldPosition(soleV); f.ankle.getWorldPosition(want3);
+    const dx = soleV.x - want3.x, dz = soleV.z - want3.z, len = Math.hypot(dx, dz); if (len < 1e-3) return -Infinity;
+    const top = this.overEdge(f, x, z, dx / len, dz / len, len, groundAt, .014), y = this.root.position.y;
+    return top !== null && top < groundAt(x, z, y) + .14 ? top : -Infinity;
+  }
+
+  // A foot about to land across a step edge (heel and toe over different treads, or a side of the shoe over a kerb) slides,
+  // by the least it takes, onto one tread, as a person on stairs places each foot on a step instead of over the nosing.
   fitTread(f, groundAt) {
     f.toe.getWorldPosition(soleV);
     let dx = soleV.x - f.lock.x, dz = soleV.z - f.lock.z;
     const len = Math.hypot(dx, dz); if (len < 1e-3) return;
     dx /= len; dz /= len;
-    const s = this.root.scale.x, y = this.root.position.y, back = 0.07 * s, front = len + 0.07 * s;
-    const step = (d) => Math.abs(groundAt(f.lock.x + dx * (d - back), f.lock.z + dz * (d - back), y) - groundAt(f.lock.x + dx * (d + front), f.lock.z + dz * (d + front), y));
-    if (step(0) >= 0.05) for (let k = 1; k <= 8; k++) for (const d of [k * 0.025, -k * 0.025]) {
-      if (step(d) < 0.02) { f.lock.x += dx * d; f.lock.z += dz * d; return; }
-    }
-    // along an edge: not half of the shoe's width over it either
-    const w = 0.06 * s, across = (d) => Math.abs(groundAt(f.lock.x + dx * len + dz * (d - w), f.lock.z + dz * len - dx * (d - w), y) - groundAt(f.lock.x + dx * len + dz * (d + w), f.lock.z + dz * len - dx * (d + w), y));
-    if (across(0) >= 0.035) for (const d of [.04, -.04, .08, -.08, .12, -.12]) {
-      if (across(d) < 0.02) { f.lock.x += dz * d; f.lock.z -= dx * d; return; }
+    if (this.overEdge(f, f.lock.x, f.lock.z, dx, dz, len, groundAt, .035) === null) return;
+    const y = this.root.position.y, at = (along, side) => groundAt(f.lock.x + dx * along + dz * side, f.lock.z + dz * along - dx * side, y), toe = at(len, 0);
+    if (Math.abs(at(-.08, 0) + at(len + .08, 0) - 2 * at(len / 2, 0)) < .02 && Math.abs(at(len, .05) + at(len, -.05) - 2 * toe) < .02 && Math.abs(at(len, .05) - toe) < .02) return;   // a slope, not an edge
+    for (const [along, side] of SHIFTS) {
+      const x = f.lock.x + dx * along + dz * side, z = f.lock.z + dz * along - dx * side;
+      if (this.overEdge(f, x, z, dx, dz, len, groundAt) === null) { f.lock.x = x; f.lock.z = z; return; }
     }
   }
 
@@ -906,6 +955,7 @@ export class Avatar {
     if (!gait && motion.standing && groundAt && this.sole) this.settleFeet(dt);
     else for (const f of this.feet) { f.sx = -1; f.lift = 0; }
     let drop = 0, lift = Infinity, slack = Infinity;
+    if (groundAt && this.sole && (this.edgeCheck = (this.edgeCheck || 0) - dt) <= 0) { this.edgeCheck = .15; this.edges = this.edgesNear(groundAt); }
     this.feet.forEach((f, i) => {
       if (!f.ankle || !f.shin || !f.thigh) return;
       const curve = gait?.contacts[i];
@@ -917,10 +967,11 @@ export class Avatar {
       if (contact > 0.60 && !f.planted) {
         f.lock.copy(current);
         f.planted = true; f.lockYaw = this.root.rotation.y;
-        if (groundAt && f.toe) this.fitTread(f, groundAt);
+        if (groundAt && f.toe && this.edges) this.fitTread(f, groundAt);
         if (curve && groundAt) { const y = f.lock.y; f.lock.y = this.footGround(f, current.x, current.z, groundAt); motion.onStep?.(f.lock, i); f.lock.y = y; }
       }
-      if (contact < 0.28 || Math.hypot(f.lock.x - current.x, f.lock.z - current.z) > 0.32) f.planted = false;
+      // (Standing, a foot left that far behind by the last stride is fetched by a step, not let go: it jumped there.)
+      if (contact < 0.28 || Math.hypot(f.lock.x - current.x, f.lock.z - current.z) > (!gait && motion.standing ? .8 : .32)) f.planted = false;
       f.weight = THREE.MathUtils.lerp(f.weight, f.planted ? contact : 0, 1 - Math.exp(-dt * 30));
       f.contact = contact;
       if (!groundAt || !this.sole) return;
@@ -934,7 +985,16 @@ export class Avatar {
         if (gait) f.rise *= 1 - THREE.MathUtils.smoothstep(f.weight, .58, .91);
         else if (motion.standing) f.rise = 0;
       }
+      // A stop leaves one foot in the air: it comes down as a foot does, not in a single frame.
+      if (!gait && motion.standing && this.feetUp?.[i] > f.rise) f.rise = Math.max(f.rise, this.feetUp[i] - .75 * s * dt);
+      (this.feetUp ||= [0, 0])[i] = f.rise;
       f.ground = this.footGround(f, at.x, at.z, groundAt);
+      if (f.toe && f.planted && this.edges) {
+        // looked up as the foot comes down, and now and then after that: the ground under it may arrive later
+        if ((f.look = (f.look ?? 0) - dt) <= 0 || Math.hypot(f.lock.x - f.treadX, f.lock.z - f.treadZ) > .03) { f.look = .4; f.treadX = f.lock.x; f.treadZ = f.lock.z; f.tread = this.treadUnder(f, f.lock.x, f.lock.z, groundAt); }
+        f.edge = THREE.MathUtils.damp(f.edge || 0, Math.max(0, f.tread - f.ground), 25, dt);
+      } else { f.look = 0; f.edge = THREE.MathUtils.damp(f.edge || 0, 0, 12, dt); }
+      f.ground += f.edge;
       drop = Math.min(drop, f.ground - ry);
       if (contact > 0.5) {
         lift = Math.min(lift, f.ground + f.rise - sole);
@@ -976,7 +1036,7 @@ export class Avatar {
         const forward=groundAt(target.x+sx,target.z+sz,this.root.position.y);
         const rear=groundAt(target.x-sx,target.z-sz,this.root.position.y);
         // a step edge is not a slope: only tilt the foot on ground that really slopes under it
-        const pitch = Math.abs(forward - rear) < 0.12 ? -Math.atan2(forward-rear,.32) : 0;
+        const pitch = Math.abs(forward - rear) < 0.12 && Math.abs(forward + rear - 2 * groundAt(target.x, target.z, this.root.position.y)) < .03 ? -Math.atan2(forward-rear,.32) : 0;
         pole.set(Math.cos(yaw),0,-Math.sin(yaw));
         q.setFromAxisAngle(pole,THREE.MathUtils.clamp(pitch,-.28,.28)*f.weight);
         f.rotation.premultiply(q);
@@ -1000,9 +1060,15 @@ export class Avatar {
 
   // Too far away for each foot to be planted: the whole body stands as high as its clip needs, as the baked tiers do.
   // Without this the shoes of everybody 22 to 36 m away were 5 to 8 cm down in the paving.
-  raise(name, dt) {
+  // A shoe over a low edge (the cement round a house) takes them up with it.
+  raise(name, dt, groundAt) {
     const hips = this.bones.Hips; if (!hips) return;
-    this.hipDrop = THREE.MathUtils.damp(this.hipDrop || 0, restingLift(this.tpl, name) * this.root.scale.x, 12, dt);
+    let edge = 0; const y = this.root.position.y;
+    if (groundAt && name !== 'sitG') for (const f of this.feet) for (const joint of [f.ankle, f.toe]) {
+      if (!joint) continue;
+      const e = joint.matrixWorld.elements, h = groundAt(e[12], e[14], y) - y; if (h > edge && h < .07) edge = h;
+    }
+    this.hipDrop = THREE.MathUtils.damp(this.hipDrop || 0, restingLift(this.tpl, name) * this.root.scale.x + edge, 12, dt);
     for (const f of this.feet) { f.weight = 0; f.planted = false; }
     if (Math.abs(this.hipDrop) < 1e-4) return;
     hips.getWorldPosition(want3).y += this.hipDrop;
@@ -1258,7 +1324,7 @@ export class Avatar {
     else {
       for (const f of this.feet) f.ok = false;
       // somebody pacing with a phone or serving at a cart has no planted feet either
-      if (motion.afar && (!lockFeet || !this.tpl.gaits[want] && !motion.standing)) this.raise(want, dt);
+      if (motion.afar && (!lockFeet || !this.tpl.gaits[want] && !motion.standing)) this.raise(want, dt, groundAt);
       else if (lockFeet) this.plantFeet(want, phase, dt, groundAt, motion);
     }
     if (this.pt > 0) {

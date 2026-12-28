@@ -1,10 +1,12 @@
 import { MathUtils } from 'three';
 import { advanceRigid, releaseCrash } from './rigid-body.js';
 import { sweepFraction } from './sweep.js';
+import { stepFallen } from './fallen-bike.js';
 import { loose, offWalls, resolveStatic, resolveVehicles } from './vehicle-contact.js';
 
 function updateVelocity(traffic, vehicle, wreck, dt, speed) {
-  const decel = 7.5 * (1 - 0.27 * (traffic.living?.env.wetness || 0)) * dt;
+  // on its side a bike slides on handlebar and peg
+  const decel = (vehicle.down ? 6.2 : 7.5) * (1 - 0.27 * (traffic.living?.env.wetness || 0)) * dt;
   if (vehicle.rigid && wreck.controls) {
     wreck.controls.grip = 1 - 0.23 * (traffic.living.env.wetness || 0);
     if (
@@ -88,7 +90,7 @@ function moveToContact(traffic, vehicle, wreck, dt, parked) {
   }
 }
 
-function updateLanePosition(traffic, vehicle, speed) {
+export function updateLanePosition(traffic, vehicle, speed) {
   const path = traffic.paths[vehicle.lane];
   if (speed > 0 && path?.nearest) {
     const s = path.nearest(vehicle.x, vehicle.z, vehicle.s, 24);
@@ -96,7 +98,7 @@ function updateLanePosition(traffic, vehicle, speed) {
     if (Math.abs(at.y - vehicle.y) < 1.2) {
       vehicle.s = s;
       vehicle.lat = (vehicle.x - at.x) * Math.cos(at.yaw) - (vehicle.z - at.z) * Math.sin(at.yaw) - vehicle.latOff;
-      if (!vehicle.rigid) vehicle.y = at.y;
+      if (!vehicle.rigid && !vehicle.down) vehicle.y = at.y;
     }
   }
 }
@@ -119,7 +121,7 @@ export function stepWreck(traffic, vehicle, dt, focus, obstacles, random) {
     vehicle.speed = 0;
     vehicle.accel = 0;
     vehicle.braking = true;
-    vehicle.hazard = true;
+    vehicle.hazard = !wreck.stood;   // a bike left at the side of the road: bike-return.js
     vehicle.sig = 0;
     vehicle.plan = null;
   }
@@ -133,7 +135,7 @@ export function stepWreck(traffic, vehicle, dt, focus, obstacles, random) {
     wreck.vz ||
     wreck.w ||
     wreck.t < 3 ||
-    (Math.abs(vehicle.roll || 0) > 1e-6 && !vehicle.rigid)
+    (vehicle.down ? vehicle.down.still < .5 : Math.abs(vehicle.roll || 0) > 1e-6 && !vehicle.rigid && !wreck.stood)
   ) {
     if (!vehicle.rigid) vehicle.yaw += wreck.w * dt;
     moveToContact(traffic, vehicle, wreck, dt, parked);
@@ -141,7 +143,8 @@ export function stepWreck(traffic, vehicle, dt, focus, obstacles, random) {
     const ground = !parked && speed && traffic.living?.dispatch.police.world;
     if (ground?.bounds) offWalls(vehicle, ground);
     updateLanePosition(traffic, vehicle, speed);
-    if (!vehicle.rigid)
+    if (vehicle.down) stepFallen(vehicle, dt, traffic.driveSurfaceAt);
+    else if (!vehicle.rigid)
       vehicle.roll = MathUtils.lerp(
         vehicle.roll || 0,
         -wreck.w * Math.min(speed, 8) * 0.012,

@@ -1,8 +1,11 @@
 // Run with node tools/vehicle-checks.mjs. Load the real meshes and motion
 // clips without starting the map, weather or maintenance landing page.
+// "base" or "detailed" checks one set of models only, to run the two side by side. Without it: both.
 
 import { launch, openPage } from './headless.mjs';
 
+const only = process.argv[2];
+if (only && !['base', 'detailed'].includes(only)) throw new Error('base, detailed or nothing');
 const { browser, context } = await launch();
 try {
   const { page, errors } = await openPage(context, '?debug', {
@@ -13,7 +16,7 @@ try {
   page.on('console', (message) => {
     if (message.type() === 'log') console.log(message.text());
   });
-  await page.evaluate(async () => {
+  await page.evaluate(async (only) => {
     const { A, loadPeople, loadVehicles, seatedPerson, occupants, VARIANTS, loadHi } = await import(
       '/src/core/assets.js'
     );
@@ -53,7 +56,7 @@ try {
     const point = new T.Vector3(),
       near = () => [],
       traffic = { near };
-    for (const detailed of [false, true])
+    for (const detailed of only ? [only === 'detailed'] : [false, true])
       for (const name of Object.keys((await import('/src/vehicles/driver-fit.js')).driverFits)) {
         await loadHi(name);
         const type = Object.keys(VARIANTS).find((k) => VARIANTS[k].includes(name)) || 'suv';
@@ -85,6 +88,7 @@ try {
             bounds: () => null,
             heightAt: (x, z) => grade * (z + x * 0.4),
           };
+          interactions.world = world;   // the feet of whoever rides look for the road
           v.rigid = null;
           v.vz = 13;
           v.vx = v.yaw = v.x = v.z = v.y = v.yawRate = 0;
@@ -151,7 +155,7 @@ try {
         console.log('PASS ' + name + (detailed ? ' detailed' : ' base'));
         scene.remove(v.group);
       }
-  });
+  }, only);
   if (errors.length) throw new Error(errors.join('\n'));
 } finally {
   await browser.close();

@@ -13,6 +13,7 @@ import { poseHand } from '../people/hand-pose.js';
 import { Avatar, orientHand } from '../people/avatar.js';
 import { measureGaits, fallbackMotion, reach } from '../people/rig.js';
 import { applyPortrait } from '../pedestrians/portraits.js';
+import { fitSaree } from '../pedestrians/suits.js';
 
 const ROOT = new URL('../../', import.meta.url).href;
 export const CAST = ['raghu', 'mamaji', 'girl', 'teen', 'pickpocket', 'autoDriver', 'hawker'];
@@ -101,6 +102,7 @@ async function loadTemplate(id) {
     if (mesh.material.alphaTest > 0) mesh.material.alphaToCoverage = true;
     mesh.material.envMapIntensity = .7;
   });
+  if (spec.base === 'woman_saree') fitSaree(root);   // the same body and clothes as in the crowd
   let clips = { ...base, ...(extra[spec.base]?.clips || {}) };
   if (!clips.idle || !clips.walk) clips = { ...fallbackMotion(root).clips, ...clips };
   const tpl = { name: id, root, clips, gaits: {}, combat: {}, story: true };

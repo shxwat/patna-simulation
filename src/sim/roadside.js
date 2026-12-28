@@ -316,7 +316,7 @@ export class Roadside {
     const loose = crowd.loose;
     if (loose?.length && focus) for (let i = loose.length - 1; i >= 0; i--) {
       const p = loose[i], d = distance(p, focus), k = crowd.people.indexOf(p);
-      if (k >= 0 && !(d > 130 || d > 45 && !crowd.inView(p))) continue;
+      if (k >= 0 && !(d > 130 || d > 45 && !p.service && !crowd.inView(p))) continue;   // (at work on a fallen bike: vehicles/bike-return.js)
       if (k >= 0) crowd.people.splice(k, 1);
       loose.splice(i, 1);
     }

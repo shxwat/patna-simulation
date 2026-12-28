@@ -134,6 +134,18 @@ export class LivingWorld {
       if (a.lane !== undefined && this.focus && distance(a, this.focus) < 65) this.sound?.crash(closing, point);
     }
   }
+  // Room to drive on again. Bumper on door, as the knock left the two, will do: waiting for a gap between them, both stood
+  // there for good. Traffic lets a car draw away from one it touches, or rolls it back.
+  clearsOthers(v, around) {
+    const pose = this.knockPose ||= { dims: {} };
+    pose.x = v.x; pose.y = v.y; pose.z = v.z; pose.yaw = v.yaw;
+    pose.dims.H = v.dims.H; // A bike is lifted round by its tail, also between a queue that has closed up on it.
+    pose.dims.W = v.dims.W - .24; pose.dims.L = v.dims.L - (v.type === 'bike' ? Math.min(1.1, .3 + Math.max(0, v.wreck.t - 6) * .1) : .3);
+    this.traffic.standsAt = v;
+    const clear = this.traffic.roomAt(pose, around);
+    this.traffic.standsAt = null;
+    return clear;
+  }
   // A knock that broke nothing. Once whoever got out is back in and there is room, they straighten up and drive
   // on from where they stand, whoever is watching. A line of cars used to wait behind a scratched bumper for good.
   driveOn(v, dt) {
@@ -151,11 +163,11 @@ export class LivingWorld {
       if (v.rigid) { releaseCrash(v); v.roll = 0; }
       const yaw = v.yaw, turn = Math.sign(off) * Math.min(Math.abs(off), dt * (v.type === 'bike' ? 1.1 : .55));
       v.yaw += turn;
-      if (!this.traffic.roomAt(v, around)) v.yaw = yaw;
+      if (!this.clearsOthers(v, around)) v.yaw = yaw;
       else if (this.dispatch.police.world.bounds) offWalls(v, this.dispatch.police.world);
       return false;
     }
-    if (!this.traffic.roomAt(v, around)) return false;
+    if (!this.clearsOthers(v, around)) return false;
     v.s = s; v.lat = lat - (v.latOff || 0);
     v.wreck = null; v.stuck = 0; v.speed = 0; v.hazard = false; v.roll = 0; v.turnProgress = 0; v.turnEdge = null;
     v.pyaw = q.yaw; v.pullOut = Math.abs(v.lat) > .6; v.pullFrom = null;

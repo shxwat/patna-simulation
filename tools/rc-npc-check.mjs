@@ -17,16 +17,18 @@ async function play({ names, x, z }) {
   // Nobody may jump: the longest step anyone near takes in one tick, away from a blow or a dive.
   const last = new Map();
   let jumps = [];
+  let look = 0;
   const watch = () => {
+    look++;
     for (const p of people()) {
-      const at = last.get(p);
+      const seen = last.get(p), at = seen?.look === look - 1 ? seen : null;   // away from the crowd meanwhile (lifting a bike, a ride) is no jump
       if (at && p.av && !p.kx && !p.kz && p.mode !== 'dodge' && p.mode !== 'getup' && p.mode !== 'down' && Math.hypot(p.x - at.x, p.z - at.z) > .5)
         {
         const c = g.car, a = c.yaw, dx = at.x - c.x, dz = at.z - c.z;
         const side = Math.abs(dx * Math.cos(a) - dz * Math.sin(a)) - c.dims.W / 2, along = Math.abs(dx * Math.sin(a) + dz * Math.cos(a)) - c.dims.L / 2;
         jumps.push(`${p.zone} ${p.mode}/${p.deed} ${Math.hypot(p.x - at.x, p.z - at.z).toFixed(1)} m, the car ${side.toFixed(2)} beside ${along.toFixed(2)} along at ${(c.speed || 0).toFixed(1)}, was ${at.mode}/${at.deed}`);
       }
-      if (at) { at.x = p.x; at.z = p.z; at.mode = p.mode; at.deed = p.deed; } else last.set(p, { x: p.x, z: p.z });
+      if (seen) Object.assign(seen, { x: p.x, z: p.z, mode: p.mode, deed: p.deed, look }); else last.set(p, { x: p.x, z: p.z, mode: p.mode, deed: p.deed, look });
     }
   };
   let ticks = 0;

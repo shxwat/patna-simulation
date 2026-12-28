@@ -91,6 +91,9 @@ export class Dispatch {
         jobId: 0,
         stalled: 0,
         followAt: 0,
+        backT: 0,
+        backLeft: 0,
+        backAt: 0,
         checkAt: 0,
         reachable: false,
       });
@@ -452,6 +455,12 @@ export class Dispatch {
     for (const o of obstacles) {
       if (o !== u && Math.abs(o.x - u.x) < 24 && Math.abs(o.z - u.z) < 24) this.block.push(o);
     }
+    if (u.backT > 0) {
+      u.backT -= dt;
+      if (u.job || u.person || dead) u.backT = 0;
+      else if (this.rollBack(u, path, edge, .85 * dt) && u.backLeft > 0 && (u.backLeft -= .85 * dt) <= 0) u.backT = 0;
+      if (u.backT > 0) speed = 0;
+    }
     const old = u.speed;
     if (dead) speed = 0;
     u.speed = Math.max(0, old + Math.max(-7 * dt, Math.min(3 * dt, speed - old)));
@@ -497,6 +506,23 @@ export class Dispatch {
     this.traffic.showUnit(u, t);
     for (let i = 0; i < u.lights.length; i++)
       u.lights[i].emissiveIntensity = u.condition?.blown ? 0 : u.job && Math.floor(t * 6) % 2 === i ? 3 : 0.12;
+  }
+  // Back along the way it came, to let somebody out of a ring of waiting vehicles.
+  rollBack(u, path, edge, d) {
+    const len = u.progress && edge ? Math.max(5, edge.length ?? distance(edge.start, edge.end)) : 0;
+    const f = len ? u.progress - d / len : 0, s = path.wrap(u.s - d);
+    if (len ? f < .02 : path.open && u.s - d < 1) return false;
+    const pose = len ? this.nav.turn(edge, f, this.backPose ||= {}) : path.sample(s, this.backPose ||= {});
+    pose.dims = u.dims;
+    const fx = Math.sin(u.yaw), fz = Math.cos(u.yaw), behind = o => o !== u && (o.x - u.x) * fx + (o.z - u.z) * fz < 0;
+    if (this.block.some(o => behind(o) && !o.dims && Math.hypot(o.x - pose.x, o.z - pose.z) < u.dims.L / 2 + 1)) return false;
+    const was = this.was ||= {};
+    was.x = u.x; was.z = u.z; was.c = Math.cos(u.yaw); was.s = Math.sin(u.yaw); was.hw = u.dims.W / 2 + .03; was.hl = u.dims.L / 2 + .12;
+    if (!this.traffic.roomAt(pose, this.block, .12, false, was)) return false;
+    Object.assign(u, pose);
+    if (len) u.progress = f; else u.s = s;
+    u.speed = 0;
+    return true;
   }
   update(t, dt, focus, obstacles, solids, scene) {
     if (this.nav.buildCursor < this.traffic.paths.length && frameBudget.take(Job.graph)) this.nav.warm();

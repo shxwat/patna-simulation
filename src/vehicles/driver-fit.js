@@ -3,8 +3,10 @@
 // Named wheel meshes override the control coordinates when available.
 // The rake lays the rim back from upright (radians): the big wheels of the bus and the truck lie almost flat.
 // The hold is how far up the rim the hands are (radians above its middle), where the arms are too short for that.
-function fit(x, cushion, z, roof, pitch, controlY, controlZ, span, floor, ankleZ, rake = 0, hold = 0) {
-  return { x, cushion, z, roof, pitch, controlY, controlZ, span, floor, ankleZ, rake, hold };
+// controlX: a wheel that does not stand straight in front of the seat. slide: how far the hands go round with it.
+// over: how far the hands lie on top of a flat rim, fingers over its outer edge (radians), instead of reaching through it.
+function fit(x, cushion, z, roof, pitch, controlY, controlZ, span, floor, ankleZ, rake = 0, hold = 0, controlX = x, slide, over = 0) {
+  return { x, cushion, z, roof, pitch, controlY, controlZ, span, floor, ankleZ, rake, hold, controlX, slide, over };
 }
 
 export const driverFits = {
@@ -21,8 +23,8 @@ export const driverFits = {
   ScorpioS11: fit(-0.4, 0.86, -0.105, 1.79, -0.08, 1.18, 0.315, 0.184, 0.545, 0.47),
   Thar: fit(-0.4, 0.99, -0.165, 1.8, 0.055, 1.27, 0.215, 0.19, 0.62, 0.34),
   Roxx: fit(-0.4, 0.99, -0.165, 1.8, 0.055, 1.27, 0.215, 0.19, 0.62, 0.34),
-  Bus: fit(-0.69, 1.862, 4.0, 3.13, 0.36, 1.872, 4.41, 0.245, 1.27, 4.45, 0.56, 0.6),
-  Truck: fit(-0.61, 1.93, 3.105, 2.99, 0.17, 2.205, 3.62, 0.27, 1.56, 3.56, 1.12),
+  Bus: fit(-0.69, 1.862, 3.94, 3.13, 0.36, 1.888, 4.365, 0.245, 1.27, 4.45, 0.5, 0.65, -0.69, 0.15),
+  Truck: fit(-0.61, 1.93, 3.105, 2.99, 0.17, 2.208, 3.62, 0.275, 1.56, 3.56, 1.12, -0.3, -0.642, 0.3, 0.9),
   Auto: fit(0, 0.71, 0.445, 1.59, 0.095, 1.1, 0.88, 0.36, 0.36, 0.72),
   Erick: fit(0, 0.8, 0.48, 1.75, 0.04, 1.12, 0.92, 0.37, 0.38, 0.78),
   Motorbike_02: fit(0, 0.76, -0.22, 1.79, 0.055, 1.02, 0.25, 0.25, 0.33, 0.14),

@@ -40,7 +40,7 @@ let turn = 0;
 // }
 
 const women = new Map();
-function isWoman(who) {
+export function isWoman(who) {
   if (!women.has(who)) {
     const model = A.pedestrians?.[who - A.castBase];
     women.set(who, model ? model.gender === 0 : who === 2 || who === 4);

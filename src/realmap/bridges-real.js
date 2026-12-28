@@ -728,6 +728,8 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
     const bailey = /Bailey Road/i.test(d.name);
     const truss = d.truss || null;     // [s0, s1] of a steel truss span section (no concrete girder there)
     let wasFilled = false;
+    // The box girder keeps a passage of 4.6 m over the ground while it can: where the deck comes down it gets shallower.
+    const girder = (f) => Math.min(d.kind === 'jp' ? 2.4 : d.depth, Math.max(.95, f.y - tAt(f.x, f.z) - 4.6));
     for (let i = 0; i + 1 < n; i++) {
       const a = F[i], b = F[i + 1], mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2, sm = (a.s + b.s) / 2;
       const D = T.get(mx, mz, d.kind === 'jp' ? 'setuDeck' : 'deck'), C = T.get(mx, mz, 'conc');
@@ -812,9 +814,9 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
         const top = Math.min(a.y, b.y) - 0.3, floor = Math.min(ga, gb);
         if (top - floor > 0.4) column(mx, mz, (b.s - a.s) / 2, hw, a.tx, a.tz, floor - 0.4, top);
       } else if (!inTruss) {
-        const gw = d.kind === 'jp' || d.kind === 'gs' ? 0.72 : 0.66, gb2 = d.kind === 'jp' ? 0.42 : 0.4, gd = d.kind === 'jp' ? -2.4 : -d.depth;
-        for (const sg of [-1, 1]) C.quad(at(a, sg * hw * gw, -0.62), at(b, sg * hw * gw, -0.62), at(b, sg * hw * gb2, gd), at(a, sg * hw * gb2, gd), [a.lx * sg, -0.6, a.lz * sg], null, cGird);
-        C.quad(at(a, -hw * gb2, gd), at(a, hw * gb2, gd), at(b, hw * gb2, gd), at(b, -hw * gb2, gd), DOWN, null, cGird);
+        const gw = d.kind === 'jp' || d.kind === 'gs' ? 0.72 : 0.66, gb2 = d.kind === 'jp' ? 0.42 : 0.4, da = -girder(a), db = -girder(b);
+        for (const sg of [-1, 1]) C.quad(at(a, sg * hw * gw, -0.62), at(b, sg * hw * gw, -0.62), at(b, sg * hw * gb2, db), at(a, sg * hw * gb2, da), [a.lx * sg, -0.6, a.lz * sg], null, cGird);
+        C.quad(at(a, -hw * gb2, da), at(a, hw * gb2, da), at(b, hw * gb2, db), at(b, -hw * gb2, db), DOWN, null, cGird);
       }
     }
     if(d.foot)return;
@@ -826,7 +828,7 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
       next = f.s + span;
       if (truss && f.s > truss[0] - 8 && f.s < truss[1] + 8) continue;
       if (d.overDeck && d.overDeck.some(s => Math.abs(f.s - s) < 18)) continue;   // the deck below is in the way
-      const g = tAt(f.x, f.z), top = f.y - (d.kind === 'jp' ? 2.4 : d.depth);
+      const g = tAt(f.x, f.z), top = f.y - girder(f);
       if (top - g < 2.2) continue;
       // Paired side columns bear on the lower deck edge beams. Keep the
       // middle of both carriageways clear and put lights beneath the crosshead.

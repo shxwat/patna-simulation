@@ -1085,7 +1085,7 @@ export function realHouses(scene, { buildings, groundAt, streets, pois, streetCl
     });
   };
   // The steps drawn before a front door bear whoever goes up them. Shoes sank into them while they were only a picture.
-  // The cement round a house (house-yard.js) is a few centimetres of the same: a pad { pad, x, z, ux, uz, hu, hv, y0, y1 }.
+  // The cement round a house (house-yard.js) is a few centimetres of the same: a pad { pad, x, z, ux, uz, nx, nz, hu, hv, y0, y1, y2, y3 }.
   const steps = new Map(), STEP_CELL = 4, stepKey = (x, z) => Math.floor(x / STEP_CELL) * 1e5 + Math.floor(z / STEP_CELL);
   const eachStepCell = (s, fn) => {
     if (!s.pad) { for (const a of [-1, 1]) for (const b of [-1, 1]) fn(stepKey(s[0] + a * 1.6, s[1] + b * 1.6)); return; }
@@ -1098,8 +1098,9 @@ export function realHouses(scene, { buildings, groundAt, streets, pois, streetCl
     let top = null;
     for (const s of steps.get(stepKey(x, z)) || []) {
       if (s.pad) {
-        const dx = x - s.x, dz = z - s.z, u = dx * s.ux + dz * s.uz;
-        if (Math.abs(u) <= s.hu && Math.abs(dz * s.ux - dx * s.uz) <= s.hv) top = Math.max(top ?? -1e9, s.y0 + (s.y1 - s.y0) * (u / s.hu + 1) / 2);
+        const dx = x - s.x, dz = z - s.z, u = ((dx * s.ux + dz * s.uz) / s.hu + 1) / 2, v = ((dx * s.nx + dz * s.nz) / s.hv + 1) / 2;
+        // the two triangles it is drawn with
+        if (u >= 0 && u <= 1 && v >= 0 && v <= 1) top = Math.max(top ?? -1e9, u > v ? s.y0 + (s.y1 - s.y0) * u + (s.y2 - s.y1) * v : s.y0 + (s.y3 - s.y0) * v + (s.y2 - s.y3) * u);
         continue;
       }
       const [sx, sz, ux, uz, nx, nz, half, base] = s;

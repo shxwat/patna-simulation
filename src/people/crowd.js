@@ -9,7 +9,7 @@ import { AvatarPool, PUNCH_CONTACT, PUNCH_LENGTH, advanceGait } from './people.j
 import { StreetSense } from './street-sense.js';
 import { onDuty as serving } from '../sim/minds.js';
 import { circleOBB, sameLevel, vehicleBox, PavementGrid, separatePedestrian } from '../core/collision.js';
-import { lieClear } from './lying.js';
+import { lieClear, lieFree } from './lying.js';
 import { person } from './person.js';
 import { PU1, LEDGE } from '../realmap/promenade.js';
 
@@ -234,7 +234,9 @@ export class Crowd {
     const F = this.layout?.F;
     if (!F?.at || p.sidewalk || p.districtLayout || p.mode === 'sit' || this.layout.areaOf(p).ar !== 'prom') return null;
     const f = F.near(p.x, p.z, p.fi, this._ledge ||= {}); if (f.i < 0) return null;
-    const over = f.u - (PU1 - LEDGE - (p.mode !== 'stand' ? .44 : p.act === 'rail' || p.act === 'railC' ? .36 : .3));
+    // Who walks towards it puts a whole stride and a shoe ahead of themselves.
+    const ahead = p.mode === 'stand' ? 0 : Math.cos(p.yaw - this.layout.riverYaw(f.s));
+    const over = f.u - (PU1 - LEDGE - (p.mode !== 'stand' ? Math.max(.5, .34 + .34 * ahead) : p.act === 'rail' || p.act === 'railC' ? .36 : .3));
     return over <= 0 || over > .5 ? null : F.at(f.s, f.u - Math.min(over, most), this._ledgeAt ||= {});
   }
 
@@ -250,7 +252,7 @@ export class Crowd {
   footRoom(p) {
     const W = this.world, y = p.y, flat = (x, z) => {
       const h = W.walkAt(x, z, y); if (Math.abs(h - y) > .3) return false;
-      for (let k = 0; k < 8; k++) if (Math.abs(W.walkAt(x + Math.sin(k * Math.PI / 4) * .26, z + Math.cos(k * Math.PI / 4) * .26, y) - h) > .045) return false;
+      for (let k = 0; k < 8; k++) if (Math.abs(W.walkAt(x + Math.sin(k * Math.PI / 4) * .26, z + Math.cos(k * Math.PI / 4) * .26, y) - h) > .032) return false;   // the cement round a house is 4.5 cm
       return true;
     };
     p.roomCheck = 1.2;
@@ -274,7 +276,7 @@ export class Crowd {
     // Running for it, or busy with what happened, people on a footpath leave their beat and walk back to it afterwards.
     // On the promenade, the ghats and the bank there is an edge to fall off, and that holds for everyone.
     if (this.layout) {
-      if (!p.sidewalk || !p.deed && p.mode !== 'flee') {
+      if (!p.sidewalk || !p.deed && p.mode !== 'flee' && !(p.service && p.owns)) {
         this.layout.clamp(p);
         const spot = this.offLedge(p, .01); if (spot) { p.x = spot.x; p.z = spot.z; }   // a centimetre at a time: nobody is seen to jump
         return;
@@ -311,8 +313,18 @@ export class Crowd {
       const ax = Math.sin(p.from.yaw), az = Math.cos(p.from.yaw);
       const sg = (p.x - p.from.x) * ax + (p.z - p.from.z) * az >= 0 ? 1 : -1;
       if (p.mode === 'walk' || R() < .35) { p.mode = 'stand'; p.timer = rr(2, 5); p.look = Math.atan2(p.from.x - p.x, p.from.z - p.z); p.act = ['no', 'headShake', 'idle', 'talk'][(R() * 4) | 0]; if (R() < .5) this.street.gesture(p, R() < .6 ? 'head' : 'what', rr(1.5, 3)); return; }
-      const d = rr(8, 16);
-      return go([{ x: p.x + ax * sg * d, z: p.z + az * sg * d }], rr(1.2, 1.5));
+      // As far as the way is clear: beside the road that line can lead into a house.
+      const W = this.world, d = rr(8, 16), base = Math.atan2(ax * sg, az * sg);
+      const shut = (x, z) => !!W.containsBuilding?.(x, z, .3) || (W.walkerWalls?.(x, z) || []).some((o) => circleOBB(x, z, .3, o, undefined, p.y));
+      let best = null;
+      for (const turn of [0, .4, -.4, .8, -.8, 1.3, -1.3, 2, -2]) {
+        const sx = Math.sin(base + turn), sz = Math.cos(base + turn); let far = 0;
+        while (far < d && !shut(p.x + sx * (far + .5), p.z + sz * (far + .5))) far += .5;
+        if (far > (best?.far || 0)) best = { far, x: p.x + sx * far, z: p.z + sz * far };
+        if (far > 4) break;
+      }
+      if (!best) return stand(3, 6);
+      return go([{ x: best.x, z: best.z }], rr(1.2, 1.5));
     }
     if (this.envDecide(p, go, stand)) return;
     if (this.living?.choose(p,stand)) return;
@@ -428,6 +440,33 @@ export class Crowd {
     this.pool.adopt(p,occupant.avatar);
     if (p.helmet !== undefined) (this.helmeted ||= new Set()).add(p);
     this.panic(x,z,6,p,'drag',!!from);
+  }
+
+  // Thrown off a two-wheeler: `body` flies and slides (people/ragdoll.js), and once it lies still they are like anybody
+  // else who was knocked down.
+  throwOff(rider, body, byPlayer, from) {
+    const p = person({ x: body.x, z: body.z, y: body.height, yaw: from.yaw, look: from.yaw, zone: 'road', tpl: rider.who, visualTpl: rider.who, palette: rider.palette, s: rider.scale,
+      hp: 3, path: [], mode: 'down', timer: 9, fallClip: 'knock', downT: .79, fall: 1, v: 1.65, spd: 0, act: 'idle', kx: 0, kz: 0, exDriver: true, pin: true, tempo: 1, phase: 0,
+      helmet: rider.helmet, scram: true, from, fightBack: byPlayer && R() < .3, thrown: body, owns: byPlayer ? 'later' : 'now' });
+    this.people.push(p);
+    (this.loose ||= []).push(p);
+    this.pool.adopt(p, rider.avatar);
+    if (p.helmet !== undefined) (this.helmeted ||= new Set()).add(p);
+    this.panic(p.x, p.z, 11, p, 'runover', byPlayer);
+    return p;
+  }
+  // One step of it. True while they are still on their way.
+  tumble(p, dt, traffic, parked) {
+    const body = p.thrown;
+    if (body.settled) { if (p.mode !== 'down' || body.lie(dt, p.timer)) p.thrown = null; return false; }
+    const cars = traffic.near(body.x, body.z, 9, this._tumbleCars ||= []);
+    for (const car of parked) if (Math.abs(car.x - body.x) < 12 && Math.abs(car.z - body.z) < 12) cars.push(car);
+    body.step(dt, this.world, cars);
+    p.x = body.x; p.y = body.height; p.z = body.z; p.animSpeed = 0;
+    if (!body.settled) return true;
+    p.yaw = body.heading(); p.timer = rr(2, 4.2); p.lying = 0;
+    this.street.scene('casualty', p.x, p.y, p.z, p);
+    return true;
   }
 
   // Robbed of the vehicle: run along the road away from it (not across it). Some square up to the thief first.
@@ -811,6 +850,7 @@ export class Crowd {
     this.simStats ||= { run: 0, skipped: 0 };   // sim14: people simulated / skipped (cumulative)
     for (const p of this.people) {
       if (!p.service && (Math.abs(p.z - focus.z) > 230 || Math.abs(p.x - focus.x) > 210)) continue;
+      if (p.thrown && this.tumble(p, frameDt, traffic, parked)) continue;
       // sim14: distance-tiered simulation. Calm people past SIM_NEAR m think and move every 2nd frame, past
       // SIM_MID m every 4th, with the time they skipped (at those distances a 15-30 Hz step is under a pixel).
       const localThreats = hazards.get(threatCell(p.x, p.z)) || EMPTY;
@@ -876,7 +916,7 @@ export class Crowd {
       const mapped = !p.service && !p.boarding && !!W.pedestrianRoadAt;
       const movingAcross = p.mode === 'crossing';
       const together = p.companion && p.mode === 'follow' && p.crossUntil > t;   // over the road with their friend
-      const helping = p.deed === 'help';   // with somebody who lies hurt on the carriageway
+      const helping = p.deed === 'help' || p.service && !!p.owns;   // with somebody who lies hurt on the carriageway
       const calmInRoad = !together && !helping && ['stand', 'watch', 'sit', 'follow', 'walk', 'crossWait'].includes(p.mode);
       const inRoad = mapped && (calmInRoad || movingAcross || p.mode === 'flee') &&
         ((p.x === p.safeX && p.z === p.safeZ && p.y === p.safeY) ? false : W.pedestrianRoadAt(p.x, p.z, p.y));
@@ -1039,7 +1079,7 @@ export class Crowd {
           p.lying = p.fall < 1 ? 0 : (p.lying || 0) + dt;
           if (mapped && p.lying < 1.5) lieClear(W, p, dt);
           // With somebody kneeling beside them they stay down until they have their breath back.
-          if (p.tended && !p.nursed) { p.nursed = true; p.timer = Math.max(p.timer, rr(7, 11)); }
+          if (p.tended && !p.nursed) { p.nursed = true; p.timer = Math.max(p.timer, p.owns ? rr(2.5, 4.5) : rr(7, 11)); }
           if (p.timer <= 0) { p.mode = 'getup'; p.upT = 0; }
           break;
         case 'getup': {
@@ -1047,15 +1087,19 @@ export class Crowd {
           let pinCar = false;
           if ((p.upT || 0) < .40) {
             const nc = traffic.near(p.x, p.z, 5, this._collisionCars ||= []);
-            for (let i = 0; i < nc.length && !pinCar; i++) if (sameLevel(p.y, 1.5, nc[i]) && circleOBB(p.x, p.z, .55, vehicleBox(nc[i]))) pinCar = true;
-            for (let i = 0; i < parked.length && !pinCar; i++) if (sameLevel(p.y, 1.5, parked[i]) && circleOBB(p.x, p.z, .55, vehicleBox(parked[i]))) pinCar = true;
+            // Beside their own bike or the car that hit them, once it stands, they get up all the same: `lieFree` makes the room.
+            const still = (v) => p.exDriver && Math.hypot(v.wreck?.vx ?? v.vx ?? v.speed ?? 0, v.wreck?.vz ?? v.vz ?? 0) < .8;
+            for (let i = 0; i < nc.length && !pinCar; i++) if (!still(nc[i]) && sameLevel(p.y, 1.5, nc[i]) && circleOBB(p.x, p.z, .55, vehicleBox(nc[i]))) pinCar = true;
+            for (let i = 0; i < parked.length && !pinCar; i++) if (!still(parked[i]) && sameLevel(p.y, 1.5, parked[i]) && circleOBB(p.x, p.z, .55, vehicleBox(parked[i]))) pinCar = true;
           }
           if (pinCar) break;
           p.upT = (p.upT || 0) + dt; p.fall = Math.max(0, 1 - p.upT / 1.5);
           if (p.fall <= 0) {
             p.downT = 0; p.hp = 3; p.kx = p.kz = 0; p.mode = 'flee'; p.timer = rr(3, 6); p.fx = Math.sin(p.yaw + Math.PI); p.fz = Math.cos(p.yaw + Math.PI);
             if (p.tended) { p.tended = p.nursed = false; p.angry = 0; p.mode = 'stand'; p.act = 'idle'; p.timer = rr(5, 9); p.look = p.yaw; p.sated = t + 40; this.street.gesture(p, 'head', rr(2.4, 4)); }
-            if (p.scram || p.from) this.bolt(p, player);
+            // Nobody was after them, and their bike lies in the road: they see to that (vehicles/bike-return.js).
+            if (p.owns === 'now') { p.scram = false; p.mode = 'stand'; p.timer = 3; p.act = 'idle'; p.look = p.yaw; }
+            else if (p.scram || p.from) this.bolt(p, player);
           }
           break;
         }
@@ -1326,7 +1370,8 @@ export class Crowd {
         const cars = traffic.near(p.x, p.z, 7, this._collisionCars ||= []);
         for (const car of parked) if (Math.abs(car.x - p.x) < 14 && Math.abs(car.z - p.z) < 14) cars.push(car);
         const wasX = p.x, wasZ = p.z;
-        if (separatePedestrian(p, cars, room)) {
+        if (p.exDriver && p.fall > 0) shoved = lieFree(W, p, dt, cars, room);
+        else if (separatePedestrian(p, cars, p.service && p.owns ? .3 : room)) {   // close round a fallen bike: vehicles/bike-return.js
           shoved = true;
           // A wreck flung by a blast knocks people over. It does not carry them along on their feet.
           const flung = cars.find((c) => { const m = c.wreck && (c.rigid ? c : c.wreck); return m && Math.hypot(m.vx, m.vz) > 4 && Math.hypot(c.x - wasX, c.z - wasZ) < c.dims.L / 2 + .9; });
@@ -1335,13 +1380,13 @@ export class Crowd {
             p.x = wasX + (p.x - wasX) * k; p.z = wasZ + (p.z - wasZ) * k;
             if (p.mode !== 'down' && p.mode !== 'getup') this.hit(p, flung.x, flung.z, 3);
           }
-          p.spd *= 0.28;
+          if (!(p.service && p.owns)) p.spd *= 0.28;   // they slide along the bike they walk round
           if (p.mode === 'sit') { p.mode = 'stand'; p.act = 'idle'; p.timer = 2; }
         }
       }
       if ((p.x !== beforeX || p.z !== beforeZ) && p.mode !== 'sit') p.y = this.layout ? this.layout.standY(p) : W.heightAt(p.x, p.z, p.zone === 'road' ? p.y : undefined);
       // The paving under somebody who does not move can arrive after them: a tile, a shop's cement front, the station.
-      else if (this.layout && (p.mode === 'stand' || p.floor && p.mode === 'sit') && (p.footing = (p.footing ?? p.ph) - dt) < 0) { p.footing = 1; p.y = this.layout.standY(p); }
+      else if (this.layout && (p.mode === 'sit' ? p.floor : !p.fall) && (p.footing = (p.footing ?? p.ph) - dt) < 0) { p.footing = 1; p.y = this.layout.standY(p); }
       if (mapped && !together && !helping && !['crossing', 'down', 'getup'].includes(p.mode) && (p.x !== p.safeX || p.z !== p.safeZ || p.y !== p.safeY)) {
         const road = W.pedestrianRoadAt(p.x, p.z, p.y);
         if (!road) { p.safeX = p.x; p.safeZ = p.z; p.safeY = p.y; }
@@ -1402,7 +1447,7 @@ export class Crowd {
     const cx = camera.position.x, cz = camera.position.z;
     // a carjacked driver keeps his own rig (never swapped for the instanced crowd or dropped from the
     // pool) while he is within 60 m of the camera, seen or not
-    for (const p of this.people) if (p.exDriver) p.pin = Math.hypot(p.x - cx, p.z - cz) < 60;
+    for (const p of this.people) if (p.exDriver) p.pin = Boolean(p.thrown) || Math.hypot(p.x - cx, p.z - cz) < 60;
     // The clips lie on the root itself: without a hand's breadth under them a back and a forearm sink into the road.
     const fallen = this._fallen ||= [];
     fallen.length = 0;

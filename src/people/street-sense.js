@@ -429,7 +429,7 @@ export class StreetSense {
         } else if (best) best.barred = s.id;
       }
       // Nobody gets to their feet a step before help arrives.
-      if (s.aides && v.mode === 'down' && !v.tended && t - s.start < 24) v.timer = Math.max(v.timer, 1.5);
+      if (s.aides && v.mode === 'down' && !v.tended && t - s.start < (v.owns ? 8 : 24)) v.timer = Math.max(v.timer, 1.5);
       if (t - s.start < (s.kind === 'blast' ? 5 : 1.1)) continue;   // nobody walks up while it is still going off
       for (const p of people) {
         if (s.n >= (wet ? cap >> 1 : cap)) break;

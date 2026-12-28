@@ -86,7 +86,8 @@ export function yardLife(K, ctx, s, e) {
 
   // The apron, and past it the open drain that carries the kitchen water to the street.
   // Both bear whoever stands on them (houses.js, stepAt): the pad from t0 to t1 along the wall and v0 to v1 out from it.
-  const bear = (t0, t1, v0, v1, y0, y1) => { const [x, z] = at((t0 + t1) / 2, (v0 + v1) / 2); T.pads.push({ pad: true, x, z, ux, uz, hu: (t1 - t0) / 2, hv: (v1 - v0) / 2, y0: y0 + K.ground, y1: y1 + K.ground }); };
+  // Its height is that of its four corners: y0 and y1 at the wall, y3 and y2 on the far side.
+  const bear = (t0, t1, v0, v1, y0, y1, y2 = y1, y3 = y0) => { const [x, z] = at((t0 + t1) / 2, (v0 + v1) / 2), g = K.ground; T.pads.push({ pad: true, x, z, ux, uz, nx, nz, hu: (t1 - t0) / 2, hv: (v1 - v0) / 2, y0: y0 + g, y1: y1 + g, y2: y2 + g, y3: y3 + g }); };
   const n = Math.max(1, Math.round(L / 6)), wide = lane ? .32 : .5;
   if (L > 2) for (let k = 0; k < n; k++) {
     const t0 = L * k / n, t1 = L * (k + 1) / n, m = at((t0 + t1) / 2, wide), far = at((t0 + t1) / 2, wide + .3);
@@ -107,7 +108,7 @@ export function yardLife(K, ctx, s, e) {
     if (v < 1 || pavingAt(...at(t0 + .3, v - .8)) > .02 || pavingAt(...at(t1 - .3, v - .8)) > .02) continue;
     const p = [at(t0, .02), at(t1, .02), at(t1, v), at(t0, v)].map(([x, z]) => [x, ctx.groundAt(x, z) - K.ground + .05, z]);
     K.quad(D, p, [0, 1, 0], null, of(APRON, h0));
-    bear(t0, t1, .02, v, (p[0][1] + p[3][1]) / 2, (p[1][1] + p[2][1]) / 2);
+    bear(t0, t1, .02, v, ...p.map((q) => q[1]));
   }
   if (L < 2.6) return;
 

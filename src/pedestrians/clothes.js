@@ -32,7 +32,7 @@ export function clothOf(tpl, name) {
   if (tpl.clothOf?.[name] !== undefined) return tpl.clothOf[name];
   const { cloth, leggings = false, salwar = leggings, lungi = false, leather = false, sleeve = null } = tpl.clothes;
   const own = cloth[name] || (name === 'NPC_Skin' ? { cut: 'skin' } : name === 'NPC_Shoes' ? { cut: 'shoes' } : null);
-  return (tpl.clothOf ||= {})[name] = own && { ...own, leggings, salwar, lungi, leather, ...(own.cut === 'skin' && sleeve && { sleeve }) };
+  return (tpl.clothOf ||= {})[name] = own && { ...own, leggings, salwar, lungi, leather, ...(sleeve && /^(skin|tee|jeans|all)$/.test(own.cut) && { sleeve, print: true }) };
 }
 export const clothKey = (cloth) => '-cloth-' + cloth.cut + (cloth.ref || '') + (cloth.weave ? 'w' : '') + (cloth.leggings ? 'l' : '') + (cloth.salwar ? 's' : '') + (cloth.lungi ? 'g' : '') + (cloth.leather ? 'h' : '') + (cloth.print ? 'p' : '') + (cloth.sleeve ? cloth.sleeve.map((v) => v.toFixed(3)).join() : '');
 
@@ -65,11 +65,22 @@ const TOP = {
   kurti: 'float top = 1. - smoothstep(1.35, 1.75, ink.b / max(ink.r, .004)), gold = smoothstep(4.4, 6., ink.r / max(ink.b, .004));',
   all: 'float top = 1.;', legs: 'float top = 0.;',
 };
-// a sleeve down to the elbow, on the skin of the arm: where the arm starts, its direction, and how far the cloth goes
-const sleeveOf = ([x, y, dx, dy, to]) => `
-      vec2 onArm = vec2(abs(vRest.x), vRest.y) - vec2(${x.toFixed(4)}, ${y.toFixed(4)}), armward = vec2(${dx.toFixed(4)}, ${dy.toFixed(4)});
-      float down = dot(onArm, armward), sleeve = step(.03, down) * step(down, ${to.toFixed(4)}) * step(abs(onArm.x * armward.y - onArm.y * armward.x), .1);
-      diffuseColor.rgb = mix(diffuseColor.rgb, vCloth * mix(.92, .5, step(${(to - .014).toFixed(4)}, down)), sleeve); clothInk = mix(clothInk, ${INK.cloth.toFixed(1)}, sleeve);`;
+// a sleeve down to the elbow, on the skin of the arm: where the arm starts, its direction, how far the cloth goes, and
+// how far forward the arm lies
+const onArm = ([x, y, dx, dy]) => `vec2 onArm = vec2(abs(vRest.x), vRest.y) - vec2(${x.toFixed(4)}, ${y.toFixed(4)});
+      float down = dot(onArm, vec2(${dx.toFixed(4)}, ${dy.toFixed(4)})), across = onArm.x * ${dy.toFixed(4)} - onArm.y * ${dx.toFixed(4)};`;
+// The small flowers of the cloth. They go round the body, and round each arm on its own: the shirt's cuff and the sleeve
+// that goes on below it carry one pattern, and where the two meet nothing shows.
+const printOf = (cloth) => `vec2 at = vec2(atan(vRest.x, vRest.z + .02) * .2, vRest.y) / .045;
+      ${cloth.sleeve ? `if (down > .0 && abs(across) < .075) at = vec2(atan(across, vRest.z - ${cloth.sleeve[5].toFixed(4)}) * .95493, down / .045);` : ''}
+      at.x += .5 * mod(floor(at.y), 2.);
+      float buti = smoothstep(.24, .14, length(fract(at) - .5)) * (1. - smoothstep(.2, .6, fwidth(at.y)));
+      ${cloth.sleeve ? 'if (abs(across) < .08) buti *= smoothstep(.0, .022, abs(down));   // no half flowers along the armhole' : ''}
+      if (vPick.x < .6) dye = mix(dye, vPick.x < .3 ? vec3(.62, .42, .13) : dye * .25 + .5, buti * .85);`;
+const sleeveOf = (cloth, card) => `
+      float sleeve = step(.03, down) * step(down, ${cloth.sleeve[4].toFixed(4)}) * step(abs(across), .1);
+      vec3 dye = vCloth; ${card ? '' : printOf(cloth)}
+      diffuseColor.rgb = mix(diffuseColor.rgb, mix(dye * .9, vCloth * .55, step(${(cloth.sleeve[4] - .014).toFixed(4)}, down)), sleeve); clothInk = mix(clothInk, ${INK.cloth.toFixed(1)}, sleeve);`;
 export const SKIN_TONE = (pick) => `mix(vec3(.66, .60, .56), vec3(1.10, 1.08, 1.06), ${pick})`;
 export function clothShader(shader, cloth, colour, card = false) {   // colour: a THREE.Color, or null for one per instance
   if (colour) shader.uniforms.clothColour = { value: colour };
@@ -90,25 +101,25 @@ export function clothShader(shader, cloth, colour, card = false) {   // colour: 
       ${card ? '' : `diffuseColor.rgb *= ${SKIN_TONE('vPick.y')};`}
       float clothInk = ${INK.skin};
       ${cloth.leggings ? `float leg = (1. - smoothstep(.77, .79, vRest.y)) * smoothstep(.135, .15, vRest.y) * (1. - step(.3, abs(vRest.x)));
-      diffuseColor.rgb = mix(diffuseColor.rgb, ${lower}, leg); clothInk = mix(clothInk, ${INK.legs}, step(.5, leg));` : ''}${cloth.sleeve ? sleeveOf(cloth.sleeve) : ''}`
+      diffuseColor.rgb = mix(diffuseColor.rgb, ${lower}, leg); clothInk = mix(clothInk, ${INK.legs}, step(.5, leg));` : ''}${cloth.sleeve ? onArm(cloth.sleeve) + sleeveOf(cloth, card) : ''}`
     : cloth.cut === 'shoes' ? `${ink}
       // the orange pair becomes ordinary leather; cards are baked in one colour for all, dark brown
       vec3 hide = ${card ? 'vec3(.042, .028, .021)' : `vPick.x < .4 ? vec3(.022, .02, .02) : vPick.x < .75 ? vec3(.065, .034, .02) : vec3(.17, .10, .055)`};
       diffuseColor.rgb = mix(ink, hide * clamp(inkLight / ${cloth.leather ? '.4' : '.12'}, .3, 1.8), ${cloth.leather ? '1.' : 'smoothstep(2., 3.5, ink.r / max(ink.b, .004))'});
       float clothInk = ${INK.plain};` : `${ink}
       ${TOP[cloth.cut]}
-      ${cloth.cut === 'tee' ? `// stitching and scuffs on the jeans are as orange as the shirt's piping, and the badge on the chest is shirt too
+      ${cloth.sleeve ? onArm(cloth.sleeve) : ''}
+      ${cloth.cut === 'tee' && cloth.salwar ? `// under a kurta there is no waistband: all of it above the legs is one cloth, without the sports shirt's stripes
+      top = smoothstep(.80, .83, vRest.y);` : cloth.cut === 'tee' ? `// stitching and scuffs on the jeans are as orange as the shirt's piping, and the badge on the chest is shirt too
       top = max((top - piping * (1. - smoothstep(.96, .99, vRest.y))) * smoothstep(.80, .83, vRest.y), smoothstep(1.04, 1.06, vRest.y));` : cloth.cut === 'jeans' && !cloth.leggings ? 'top *= smoothstep(.70, .74, vRest.y);' : ''}
       vec3 dye = vCloth;
       ${cloth.weave && !card ? `vec2 yarn = vec2(atan(vRest.x, vRest.z + .02) * .17, vRest.y) / .034, haze = fwidth(yarn);
       vec2 soft = .04 + haze * .3, line = mix(smoothstep(.26 + soft, .26 - soft, abs(fract(yarn) - .5)), vec2(.52), smoothstep(.35, .8, haze));   // far off, the average of the weave
       if (vPick.x < .22) dye *= 1. - .30 * line.x - .30 * line.y;
       else if (vPick.x < .42) dye = mix(dye, dye * .42, line.x * .8);` : ''}
-      ${cloth.print && !card ? `vec2 at = vec2(atan(vRest.x, vRest.z + .02) * .2, vRest.y) / .045; at.x += .5 * mod(floor(at.y), 2.);
-      float buti = smoothstep(.24, .14, length(fract(at) - .5)) * (1. - smoothstep(.2, .6, fwidth(at.y)));
-      if (vPick.x < .6) dye = mix(dye, vPick.x < .3 ? vec3(.62, .42, .13) : dye * .25 + .5, buti * .85);` : ''}
+      ${cloth.print && !card ? printOf(cloth) : ''}
       vec3 made = dye * clamp(inkLight / ${cloth.ref.toFixed(4)}, ${cloth.cut === 'tee' ? .55 : .2}, 1.7);
-      ${cloth.cut === 'tee' ? 'made = mix(made, vCloth * .55, piping);' : ''}
+      ${cloth.cut !== 'tee' ? '' : cloth.salwar ? 'made = mix(dye, made, smoothstep(.16, .09, ink.r / max(ink.b, .004)));' : 'made = mix(made, vCloth * .55, piping);'}
       vec3 below = ${trousers ? `${lower} * mix(1., clamp(inkLight / ${cloth.cut === 'legs' || cloth.cut === 'kurti' ? cloth.ref.toFixed(2) : '.16'}, .3, 1.7), ${cloth.salwar ? '.22' : '.65'})` : 'ink'};
       ${cloth.cut === 'kurti' ? 'made = mix(made, ink * .8, gold);' : ''}
       diffuseColor.rgb = mix(below, made, clamp(top, 0., 1.));
@@ -169,12 +180,36 @@ export function tuckShirt(cast) {
     }
     at.needsUpdate = true;
   });
-  for (const tpl of cast) if (/^(patna-(clerk|saree-shopper|traffic-officer)|tea-vendor)$/.test(tpl.name)) insetSkin(tpl);
+  for (const tpl of cast) if (/^(patna-(clerk|saree-shopper|traffic-officer)|tea-vendor)$/.test(tpl.name)) insetSkin(tpl, tpl.name === 'patna-traffic-officer' ? { shoulders: 1.5 } : {});
+  const officer = cast.find((t) => t.name === 'patna-traffic-officer'); if (officer) centreSleeves(officer);
+}
+
+// The forearms of her shirt hung beside the arms, and the wrists stood out through the side of the sleeve: the cloth is
+// moved over, more and more towards the cuff, until the arm is in the middle of it.
+function centreSleeves(tpl) {
+  const { smoothstep } = THREE.MathUtils, shirts = [], skins = [], v = new THREE.Vector3();
+  tpl.root.traverse((m) => { if (m.isSkinnedMesh) (m.material.name === 'NPC_Wardrobe' ? shirts : m.material.name === 'NPC_Skin' ? skins : []).push(m); });
+  for (const side of ['Left', 'Right']) for (const shirt of shirts) {
+    const skin = skins.find((m) => m.userData.crowdDetail === shirt.userData.crowdDetail); if (!skin) continue;
+    const joint = (name) => new THREE.Vector3().setFromMatrixPosition(shirt.skeleton.boneInverses[shirt.skeleton.bones.findIndex((b) => b.name.replace(/^mixamorig:?/, '').replace(/_\d+$/, '') === side + name)].clone().invert()).applyMatrix4(shirt.bindMatrixInverse);
+    const elbow = joint('ForeArm'), way = joint('Hand').sub(elbow), length = way.length(); way.divideScalar(length);
+    // of every corner near the forearm: how far along it is, and where it lies beside the line from elbow to wrist
+    const each = (m, fn) => { const at = m.geometry.attributes.position; for (let i = 0; i < at.count; i++) { v.fromBufferAttribute(at, i).sub(elbow); const t = v.dot(way); v.addScaledVector(way, -t); if (t > 0 && t < length * 1.25 && v.length() < .13) fn(i, t / length, v, at); } };
+    const middle = (m) => { const box = new THREE.Box3(); each(m, (i, t, off) => { if (t > .78 && t < 1.02) box.expandByPoint(off); }); return box.isEmpty() ? null : box.getCenter(new THREE.Vector3()); };
+    const arm = middle(skin), cuff = middle(shirt); if (!arm || !cuff) continue;
+    const move = arm.sub(cuff), at = shirt.geometry.attributes.position.clone();
+    each(shirt, (i, t) => { const k = smoothstep(t, .1, .8); at.setXYZ(i, at.getX(i) + move.x * k, at.getY(i) + move.y * k, at.getZ(i) + move.z * k); });
+    shirt.geometry.setAttribute('position', at);
+    // and the arm in it a little thinner, up to the cuff
+    const own = skin.geometry.attributes.position.clone();
+    each(skin, (i, t, off) => { const k = .011 * smoothstep(t, .2, .35) * (1 - smoothstep(t, .82, .95)) / (off.length() || 1); own.setXYZ(i, own.getX(i) - off.x * k, own.getY(i) - off.y * k, own.getZ(i) - off.z * k); });
+    skin.geometry.setAttribute('position', own);
+  }
 }
 
 // A bare shoulder or knee cut through the clothes in pale chips, worst on the compact bodies with their few corners.
 // Under the cloth, from the collar to above the short cuff and down the legs, the skin steps back.
-function insetSkin(tpl) {
+export function insetSkin(tpl, { legs = 1, shoulders = 1 } = {}) {
   const { smoothstep } = THREE.MathUtils, skins = []; let eyes;
   tpl.root.traverse((m) => { if (m.isMesh && m.material.name === 'NPC_Eyes') eyes = m; else if (m.isMesh && m.material.name === 'NPC_Skin') skins.push(m); });
   if (!eyes) return;
@@ -184,8 +219,8 @@ function insetSkin(tpl) {
     const { position, normal } = geometry.attributes, at = position.clone();
     for (let i = 0; i < at.count; i++) {
       const x = Math.abs(at.getX(i)), y = at.getY(i), drop = top - y;
-      const inset = .014 * smoothstep(y, .14, .2) * (1 - smoothstep(y, .86, .95)) * (x < .3 ? 1 : 0)
-        + .018 * smoothstep(x, .049, .08) * (1 - smoothstep(x, .19, .23)) * smoothstep(drop, .09, .125) * (1 - smoothstep(drop, .36, .46));
+      const inset = legs * .014 * smoothstep(y, .14, .2) * (1 - smoothstep(y, .86, .95)) * (x < .3 ? 1 : 0)
+        + shoulders * .018 * smoothstep(x, .049, .08) * (1 - smoothstep(x, .19, .23)) * smoothstep(drop, .09, .125) * (1 - smoothstep(drop, .36, .46));
       if (inset) at.setXYZ(i, at.getX(i) - inset * normal.getX(i), y - inset * normal.getY(i), at.getZ(i) - inset * normal.getZ(i));
     }
     geometry.setAttribute('position', at);

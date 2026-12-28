@@ -1,4 +1,5 @@
 import { lieClear } from '../people/lying.js';
+import { lyingAt } from '../vehicles/fallen-bike.js';
 import { driverFits } from '../vehicles/driver-fit.js';
 import { rickshawRim } from '../vehicles/local-trim.js';
 import { assignPlates, issuePlate } from '../vehicles/registration.js';
@@ -628,7 +629,7 @@ export class PlayerVehicle {
       const parkedLean = this.tipped ? this.tipped * 1.06 : .14;
       const movingLean = -Math.atan(yawRate * Math.abs(speed) / 9.81);
       this.lean = THREE.MathUtils.damp(this.lean, THREE.MathUtils.lerp(parkedLean, movingLean, support), support ? 7 : 3.6, dt);
-      if (this.tipped && support > .9 && Math.abs(this.lean) < .12) this.tipped = 0;
+      if (this.tipped && support > .9 && Math.abs(this.lean) < .12) { this.tipped = 0; this.fallen = false; }
     }
     if (!this.rigid) this.groundVisuals(world);
     this.render(dt, night);
@@ -676,6 +677,8 @@ export class PlayerVehicle {
     this.slope = v.pitch || 0; this.steerAngle = v.steer || 0; this.pitch = -(v.accel || 0) * 0.0024;
     this.roll = v.roll || 0; this.braking = v.braking; this.driven = !v.parked; this.lampSig = v.lampSig;
     this.lampsDead = !!v.condition?.blown;
+    this.fallen = !!v.down;
+    if (v.down) { const { across } = lyingAt(v.variant, v.roll); this.x += Math.cos(v.yaw) * across; this.z -= Math.sin(v.yaw) * across; }
     for (const mat of this.paint.values()) mat.color.copy(v.pcol);
     for (const wheel of this.wheels) wheel.mesh.rotation.x = (v.distance || 0) / wheel.r % (Math.PI * 2);
     if (this.type === 'bike') this.lean = v.parked ? .14 : v.roll || 0;
@@ -819,7 +822,8 @@ export class PlayerVehicle {
     const cl = (v, m) => Math.max(-m, Math.min(m, v));
     if (this.rigid) poseRigid(this, alpha);
     else {
-      this.chassis.position.set(0, this.lift, 0);
+      // a bike of the traffic that was knocked over lies on its bars and pegs, not in the road, until it stands again
+      this.chassis.position.set(0, this.lift + (this.fallen ? lyingAt(this.variant, this.lean).up : 0), 0);
       this.chassis.rotation.set(this.slope || 0, 0, 0);
       if (this.contact) this.contact.rotation.x = this.chassis.rotation.x;
       // Limit combined corner travel on the long bus overhang. Rigid cars

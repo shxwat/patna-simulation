@@ -2,6 +2,7 @@ import { OpenLane, fitLane, openStretches, polyPoints, raiseLane } from './lanes
 // Use the mapped carriageways and bridge decks as traffic paths in the real-map world.
 import { rng } from '../core/geo.js';
 import { localStreetTraffic, trimCovered } from './bailey-road.js';
+import { clearParapet, deckRoom, joinLanes, lowOver, rampDrivers, settleLane, stationLanes } from './station-lanes.js';
 
 export function adoptTraffic(traffic, world) {
   const R = rng(4242);
@@ -28,14 +29,27 @@ export function adoptTraffic(traffic, world) {
       return 1;
     };
     // Metres of road to one side (left 1, right -1) of a lane's line: to the kerb on a street, to the barrier on a deck.
-    traffic.roomBeside = (x, z, y, yaw, side, most) => {
-      const road = ground(x, z, y) ? asphalt : world.trafficSurfaceAt;
+    const sideRoom = (x, z, y, yaw, side, most) => {
+      const street = ground(x, z, y), deck = street ? null : deckRoom(world, x, z, y, yaw, side, most);
+      if (deck !== null) return deck;
+      const road = street ? asphalt : world.trafficSurfaceAt;
       if (!road(x, z, y, 0)) return null;
       const dx = Math.cos(yaw) * side, dz = -Math.sin(yaw) * side, on = d => road(x + dx * d, z + dz * d, y, 0);
       let d = 0;
       while (d < most && on(d + .4)) d += .4;
       if (d < most) for (const step of [.2, .1]) if (on(d + step)) d += step;
       return Math.min(d, most);
+    };
+    // Nor under a deck or the flank of a ramp that comes down beside the lane.
+    const low = (x, z, y) => lowOver(world, x, z, y);
+    traffic.roomBeside = (x, z, y, yaw, side, most) => {
+      const room = sideRoom(x, z, y, yaw, side, most), far = room ?? most, dx = Math.cos(yaw) * side, dz = -Math.sin(yaw) * side;
+      if (low(x, z, y)) return room;
+      // The low wall of a ramp may stand on the edge of the street beside it.
+      const at = (d) => [x + dx * d, z + dz * d], wall = (from, to) => world.wallBetween?.(...at(from), ...at(to), y);
+      for (let d = .4; d < far + .4; d += .4) if (wall(d - .4, d)) return wall(d - .4, d - .2) ? d - .4 : d - .2;
+      else if (low(...at(d), y)) return low(...at(d - .2), y) ? d - .4 : d - .2;
+      return room;
     };
   }
   const mainPaths = world.lanePaths;
@@ -93,6 +107,8 @@ export function adoptTraffic(traffic, world) {
   traffic.byLane = traffic.paths.map(() => []);
   traffic.stats.zones = 0;
   traffic.buildZones();
+  const decks = world.unifiedCity && world.driveSurfaceAt ? stationLanes(world) : [];
+  const deckIds = decks.map((lane) => { traffic.byLane.push([]); traffic.zones.push([]); return traffic.paths.push(lane) - 1; });
 
   traffic.laneWindow = 500;   // two mapped lanes side by side can differ this much in length
   // same as Traffic.changeLane with a search window wide enough for two mapped lanes of slightly different length
@@ -110,21 +126,25 @@ export function adoptTraffic(traffic, world) {
     v.lane = nl; v.s = ns;
   };
 
-  if (world.driveSurfaceAt) traffic.raiseLanes = stationDecks(traffic, world);
+  if (world.driveSurfaceAt) traffic.raiseLanes = stationDecks(traffic, world, decks);
   for (const v of traffic.vehicles) if (!v.parked) traffic.tryRespawn(v, null, []);
   // the carriageway lanes keep their traffic within sight of the player; side routes stay spread out
   traffic.bubble = { lanes: nMain, reach: 1500, away: 330, near: 330, s: [] };
-  if (local.length && traffic.vehicles.length) traffic.local = localStreetTraffic(traffic, world, local, firstLocal);
+  if (local.length && traffic.vehicles.length) traffic.local = localStreetTraffic(traffic, world, local, firstLocal, deckIds);
   traffic.routeStats = routes.map((r, i) => ({ name: r.name, km: +(r.len / 1000).toFixed(2), vehicles: traffic.vehicles.filter((v) => v.lane === nMain + i).length }));
 }
 
 // The station's own flyovers are loaded when the player comes near. Put the lanes that run up them on their decks then:
 // a few samples a tick, or all at once while the scene is still dark.
-function stationDecks(traffic, world) {
-  let todo = null, changed = false;
+function stationDecks(traffic, world, decks) {
+  let todo = null, changed = false, there = false, steps = null, done = false;
+  const up = decks.length && rampDrivers(traffic, decks[0]);
   return (atOnce) => {
-    if (!world.stationHome || (todo && !todo.length)) return;
-    todo ||= traffic.paths.filter(p => p.y && p.open && !p.mainline && !p.connector);
+    // the district goes when the player is far away, and its decks with it
+    if (done && there !== !!world.stationHome) { there = !there; for (const lane of decks) lane.blind = !there; }
+    if (there && up) up();
+    if (!world.stationHome || done) return;
+    todo ||= traffic.paths.filter(p => p.y && p.open && !p.mainline && !p.connector && !p.deck);
     let work = atOnce ? Infinity : 700;
     while (todo.length && work > 0) {
       const path = todo.pop();
@@ -138,17 +158,28 @@ function stationDecks(traffic, world) {
       const length = path.len, raised = raiseLane(path, world.heightAt, world.driveSurfaceAt);
       if (!raised.length && path.len > length - 1) continue;
       changed = true; path.raised = raised; path.room = null;
+      if (clearParapet(path, world)) work -= path.n;
       const up = s => raised.some(([a, b]) => s >= a * path.spacing && s <= b * path.spacing && Math.abs(path.sample(s, {}).y - world.terrainAt(path.sample(s, {}).x, path.sample(s, {}).z)) > .6);
       // Stop lines and crossings on the street below have nothing to do with the deck.
       const lights = traffic.signals?.approaches;
       for (const stop of path.signals || []) if (up(stop.s) && lights?.includes(stop)) lights.splice(lights.indexOf(stop), 1);
       if (path.signals) path.signals = path.signals.filter(stop => !up(stop.s));
     }
-    if (todo.length || !changed) return;
-    const level = (path, s) => path.sample(s, {}).y;
-    for (let i = 0; i < traffic.zones.length; i++) traffic.zones[i] = traffic.zones[i].filter(z =>
-      z.sI < traffic.paths[z.i].len && z.sJ < traffic.paths[z.j].len && Math.abs(level(traffic.paths[z.i], z.sI) - level(traffic.paths[z.j], z.sJ)) < 2);
-    traffic.living?.dispatch.nav.rebuild();
+    if (todo.length || !changed) { done = !todo.length; return; }
+    // the rest a step a tick: each takes a few milliseconds
+    steps ||= [
+      () => {
+        const level = (path, s) => path.sample(s, {}).y;
+        for (let i = 0; i < traffic.zones.length; i++) traffic.zones[i] = traffic.zones[i].filter(z =>
+          z.sI < traffic.paths[z.i].len && z.sJ < traffic.paths[z.j].len && Math.abs(level(traffic.paths[z.i], z.sI) - level(traffic.paths[z.j], z.sJ)) < 2);
+      },
+      ...decks.map(lane => () => { settleLane(lane, world); if (clearParapet(lane, world, 1.3)) settleLane(lane, world); lane.room = null; }),
+      () => { if (decks.length) joinLanes(traffic, decks); },
+      () => traffic.living?.dispatch.nav.rebuild(),
+    ];
+    do steps.shift()(); while (atOnce && steps.length);
+    done = !steps.length;
+    if (!done) return;
     // Nobody keeps a corner that was measured on the street below, or a place on a lane that now ends earlier.
     for (const v of traffic.vehicles) {
       if (v.parked || v.wreck || v.turnProgress) continue;

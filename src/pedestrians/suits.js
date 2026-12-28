@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { insetSkin } from './clothes.js';
 
 // Five of the women came in a T-shirt and jeans, an office skirt or a short frock. On the streets of Patna they wear
 // a salwar suit: a kurta to below the knee, slit at the sides and cut on the body underneath, loose trousers and a
@@ -25,8 +26,45 @@ function fabric() {
 }
 
 export function dressInSuits(cast) {
+  const elder = cast.find((tpl) => tpl.name === 'patna-saree-shopper');
+  if (elder) try { wrapSaree(elder.root); } catch (error) { console.warn('[pedestrians] saree left as it was', error.message); }
   for (const tpl of cast) if (SUITED.includes(tpl.name)) {
     try { suit(tpl); } catch (error) { console.warn('[pedestrians] no suit for', tpl.name, error.message); }
+  }
+}
+
+// Her saree stood open round the waist, the hem of the blouse stuck out over it at the back, and the pallu went through her
+// shoulder. The top of the skirt now goes up to the blouse and closes on it, the hem goes inside, and the pallu lies over the shoulder.
+function wrapSaree(root) {
+  const { smoothstep } = THREE.MathUtils, TURN = 32;
+  for (const detail of [1, 2]) {
+    const part = {}; root.traverse((m) => { if (m.isSkinnedMesh && m.userData.crowdDetail === detail) part[m.material.name] = m; });
+    const blouse = part.NPC_Wardrobe?.geometry, skirt = part.NPC_Saree?.geometry, pallu = part.NPC_Pallu?.geometry; if (!blouse || !skirt || !pallu) continue;
+    const shirt = blouse.attributes.position.clone(), wrap = skirt.attributes.position.clone(), sash = pallu.attributes.position.clone();
+    // the waist, seen from above
+    let zc = 0, n = 0; const waist = [];
+    for (let i = 0; i < shirt.count; i++) { const y = shirt.getY(i); if (y > .955 && y < 1.01) { waist.push([shirt.getX(i), shirt.getZ(i)]); zc += shirt.getZ(i); n++; } }
+    zc /= n;
+    const round = new Float32Array(TURN), turn = (x, z) => (Math.atan2(x, z) / (Math.PI * 2) + 1) % 1 * TURN;
+    for (let j = 0; j < TURN; j++) for (const [x, z] of waist) { const off = Math.abs((turn(x, z - zc) - j + TURN * 1.5) % TURN - TURN / 2); if (off < 1.6) round[j] = Math.max(round[j], Math.hypot(x, z - zc)); }
+    const girth = (x, z) => { const t = turn(x, z), j = Math.floor(t); return round[j % TURN] + (round[(j + 1) % TURN] - round[j % TURN]) * (t - j); };
+    const draw = (at, i, k, ease) => { const x = at.getX(i), z = at.getZ(i) - zc, r = Math.hypot(x, z) || 1, to = 1 + ((girth(x, z) + ease) / r - 1) * k; at.setXYZ(i, x * to, at.getY(i), zc + z * to); };
+    for (let i = 0; i < shirt.count; i++) { const k = 1 - smoothstep(shirt.getY(i), .945, .975); if (k && Math.abs(shirt.getX(i)) < .22) draw(shirt, i, k, -.008); }
+    for (let i = 0; i < wrap.count; i++) { const y = wrap.getY(i), k = smoothstep(y, .80, .905); if (!k) continue; draw(wrap, i, k, .006); wrap.setY(i, y + .05 * smoothstep(y, .86, .91)); }
+    // over the shoulder: outwards from a line through the upper chest
+    const body = []; for (let i = 0; i < shirt.count; i++) body.push([shirt.getX(i), shirt.getY(i), shirt.getZ(i)]);
+    const { index } = blouse; for (let i = 0; i < index.count; i += 3) { const t = [0, 1, 2].map((k) => body[index.getX(i + k)]); body.push([0, 1, 2].map((k) => (t[0][k] + t[1][k] + t[2][k]) / 3)); }
+    let middle = 0, m = 0; for (const [, y, z] of body) if (y > 1.1) { middle += z; m++; } middle /= m;
+    const AXIS = 1.12, out = new Float32Array(sash.count);
+    for (let i = 0; i < sash.count; i++) {
+      const x = sash.getX(i), up = Math.max(0, sash.getY(i) - AXIS), z = sash.getZ(i) - middle, own = Math.hypot(up, z) || 1, dy = up / own, dz = z / own; let far = 0;
+      const base = Math.min(sash.getY(i), AXIS);
+      for (const p of body) { const px = p[0] - x, py = p[1] - base, pz = p[2] - middle, t = py * dy + pz * dz; if (t > far && px * px + (py - t * dy) ** 2 + (pz - t * dz) ** 2 < (detail === 2 ? .035 : .028) ** 2) far = t; }
+      out[i] = Math.max(0, far + .010 - own);
+      if (out[i] && out[i] < .12) sash.setXYZ(i, x, sash.getY(i) + dy * out[i], sash.getZ(i) + dz * out[i]);
+    }
+    blouse.setAttribute('position', shirt); skirt.setAttribute('position', wrap); pallu.setAttribute('position', sash);
+    skirt.computeVertexNormals(); pallu.computeVertexNormals();
   }
 }
 
@@ -41,16 +79,32 @@ function suit(tpl) {
   const hips = joint('Hips'), knee = joint('LeftLeg'), thigh = joint('LeftUpLeg'), arm = joint('LeftArm'), elbow = joint('LeftForeArm'), neck = joint('Neck');
   const reach = Math.abs(arm.x) + .025;
 
-  // the short sleeve goes on to the elbow, on the skin of the arm
+  // The short sleeve goes on to just above the elbow, on the skin of the arm. Under the shirt that skin steps back; from
+  // its cuff on it is the cloth. The cuff itself is drawn in to end under it: the two used to cut through each other in a
+  // ragged line, and the arm showed in small holes.
   const along = new THREE.Vector2(Math.abs(elbow.x) - Math.abs(arm.x), elbow.y - arm.y), length = along.length(); along.divideScalar(length);
-  tpl.clothes = { ...tpl.clothes, sleeve: [Math.abs(arm.x), arm.y, along.x, along.y, length * .96] };
+  const onArm = (x, y) => { const ax = Math.abs(x) - Math.abs(arm.x), ay = y - arm.y; return [ax * along.x + ay * along.y, ax * along.y - ay * along.x]; };
+  const { smoothstep } = THREE.MathUtils;
+  let cuff = 0;
+  { const at = top.geometry.attributes.position; for (let i = 0; i < at.count; i++) { const [d, off] = onArm(at.getX(i), at.getY(i)); if (Math.abs(off) < .1) cuff = Math.max(cuff, d); } }
+  const long = cuff > length * .8;   // a shirt that has sleeves to the wrist already
+  tpl.clothes = { ...tpl.clothes, sleeve: [Math.abs(arm.x), arm.y, along.x, along.y, long ? 0 : length * .77, arm.z] };
+  insetSkin(tpl, { legs: tpl.clothes.leggings ? 0 : 1, shoulders: tpl.name === 'patna-shop-worker' ? 0 : 1 });   // hers: portraits.js
   for (const m of own) {
-    if (m.material.name !== 'NPC_Skin') continue;
+    const skin = m.material.name === 'NPC_Skin'; if (!skin && (long || m.material.name !== 'NPC_Wardrobe')) continue;
     const { position, normal } = m.geometry.attributes, at = position.clone();
     for (let i = 0; i < at.count; i++) {
-      const x = at.getX(i), y = at.getY(i), ax = Math.abs(x) - Math.abs(arm.x), ay = y - arm.y, d = ax * along.x + ay * along.y;
-      if (d < length * .3 || d > length * .955 || Math.abs(ax * along.y - ay * along.x) > .1) continue;
-      at.setXYZ(i, x + normal.getX(i) * .006, y + normal.getY(i) * .006, at.getZ(i) + normal.getZ(i) * .006);
+      const x = at.getX(i), y = at.getY(i), z = at.getZ(i), [d, off] = onArm(x, y);
+      if (d < length * .1 || Math.abs(off) > .1) continue;
+      if (skin) {
+        const out = long ? -.008 * smoothstep(d, .1 * length, .3 * length) * (1 - smoothstep(d, cuff - .05, cuff - .02))
+          : -.004 * smoothstep(d, .1 * length, .2 * length) + .010 * smoothstep(d, cuff - .034, cuff - .014) - .006 * smoothstep(d, length * .76, length * .84);
+        at.setXYZ(i, x + normal.getX(i) * out, y + normal.getY(i) * out, z + normal.getZ(i) * out);
+      } else {
+        const pull = .16 * smoothstep(d, cuff - .07, cuff - .002); if (!pull) continue;
+        const cx = Math.sign(x) * (Math.abs(arm.x) + along.x * d), cy = arm.y + along.y * d;
+        at.setXYZ(i, x + (cx - x) * pull, y + (cy - y) * pull, z + (arm.z - z) * pull);
+      }
     }
     m.geometry.setAttribute('position', at);
   }
@@ -77,6 +131,18 @@ function suit(tpl) {
       points.push({ x, y, z: position.getZ(i), w: [0, 1, 2, 3].map((k) => [bone[skinIndex.getComponent(i, k)], skinWeight.getComponent(i, k)]).filter(([b, w]) => b >= 0 && w > .001) });
     }
   }
+  // The thighs keep a little clear of the kurta that lies on them, most of all where the hip folds.
+  for (const m of own) {
+    if (!/^NPC_(Wardrobe|Skin|Trousers)$/.test(m.material.name)) continue;
+    const { normal } = m.geometry.attributes, at = m.geometry.attributes.position.clone();
+    for (let i = 0; i < at.count; i++) {
+      const x = at.getX(i), y = at.getY(i), slim = Math.abs(x) > .3 ? 0 : (.013 + .008 * smoothstep(y, thigh.y - .16, thigh.y - .06)) * smoothstep(y, knee.y + .02, knee.y + .1) * (1 - smoothstep(y, hips.y + .02, hips.y + .1));
+      if (slim) at.setXYZ(i, x - normal.getX(i) * slim, y - normal.getY(i) * slim, at.getZ(i) - normal.getZ(i) * slim);
+    }
+    m.geometry.setAttribute('position', at);
+  }
+
+  const arms = new Set(['LeftArm', 'RightArm', 'LeftForeArm', 'RightForeArm'].map(named)), ribs = named('Spine2');
   const nearest = (x, y, z) => {
     const best = [];
     for (const p of points) {
@@ -84,7 +150,12 @@ function suit(tpl) {
       if (best.length < 4 || d < best[3][0]) { best.push([d, p]); best.sort((a, b) => a[0] - b[0]); if (best.length > 4) best.pop(); }
     }
     const sum = new Map();
-    for (const [d, p] of best) for (const [b, w] of p.w) sum.set(b, (sum.get(b) || 0) + w / Math.max(Math.sqrt(d), .003));
+    // a raised arm lifts the cloth on the shoulder, not what hangs below it
+    const free = .1 + .9 * smoothstep(y, arm.y - .13, arm.y - .04);
+    for (const [d, p] of best) for (const [b, w] of p.w) {
+      const k = w / Math.max(Math.sqrt(d), .003), held = arms.has(b) ? k * free : k;
+      sum.set(b, (sum.get(b) || 0) + held); if (held < k) sum.set(ribs, (sum.get(ribs) || 0) + k - held);
+    }
     return [...sum].sort((a, b) => b[1] - a[1]).slice(0, 4);
   };
 
@@ -114,6 +185,8 @@ function suit(tpl) {
     const smooth = r.map((v, j) => Math.max(v, (v + r[(j + 1) % TURN] + r[(j + TURN - 1) % TURN]) / 3));
     return { zc, r: smooth };
   };
+  // a wide salwar fills the cloth over the knees: that cloth has to go all the way with them
+  const knees = points.filter((p) => Math.abs(p.y - knee.y) < .04).map((p) => p.z), baggy = Math.max(...knees) - Math.min(...knees) > .17;
   const rings = [];
   for (let i = 0; i <= ROWS; i++) {
     const f = i / ROWS, y = waist + (hem - waist) * f, body = girth(Math.max(y, full)), last = rings[i - 1];
@@ -129,12 +202,13 @@ function suit(tpl) {
         const side = c / COLUMNS * 2 - 1, a = side * (Math.PI / 2 - open) + (back ? Math.PI : 0), at = ((a / (Math.PI * 2) + 2) % 1) * TURN, j = Math.floor(at);
         const own = r[j % TURN] + (r[(j + 1) % TURN] - r[j % TURN]) * (at - j);
         const pleat = Math.sin(a * 9 + .7) * .011 * down + Math.sin(a * 17) * .004 * down;
-        const reachOut = own + EASE + down * .055 + pleat;
+        const reachOut = own + EASE + down * (back ? .055 : baggy ? .06 : .04) + pleat;
         const x = Math.sin(a) * reachOut, z = zc + Math.cos(a) * reachOut;
         let w;
         if (y > hips.y - .01) w = nearest(x, y, z);
         else {
-          const swing = Math.min(.9, (hips.y - .01 - y) / (hips.y - knee.y)), left = .5 + .47 * THREE.MathUtils.clamp(x / .10, -1, 1), shin = .4 * THREE.MathUtils.clamp((knee.y - y) / .1, 0, 1);
+          // in front it lies on the thighs: following them half way, a lap came through it. The back hangs and swings less.
+          const front = smoothstep(z - zc, -.06, .05), swing = THREE.MathUtils.lerp(Math.min(.9, (hips.y - .01 - y) / (hips.y - knee.y)), .95 * smoothstep(hips.y - y, .0, .15) + (baggy ? .05 : -.06) * smoothstep(hips.y - y, .14, .32), front), left = .5 + .47 * THREE.MathUtils.clamp(x / .10, -1, 1), shin = .4 * THREE.MathUtils.clamp((knee.y - y) / .1, 0, 1);
           w = [[named('Hips'), 1 - swing], [named('LeftUpLeg'), swing * left * (1 - shin)], [named('RightUpLeg'), swing * (1 - left) * (1 - shin)],
             left > .5 ? [named('LeftLeg'), swing * left * shin] : [named('RightLeg'), swing * (1 - left) * shin]];
         }
@@ -199,6 +273,55 @@ function suit(tpl) {
     before = line;
   });
 
+  // --- long hair lies on the dupatta. It hung half inside the cloth, which came through it in white patches; now it follows
+  // the outermost of everything on the back, a finger's width off it, and moves with it.
+  const axis = yoke - .07, bend = .12, lowest = hips.y - .06;   // over the shoulder an arc about this height, then straight down
+  for (let i = 0; i < position.length; i += 3) if (position[i + 1] > lowest) upper.push({ x: position[i], y: position[i + 1], z: position[i + 2] });
+  for (const m of own) {
+    if (m.material.name !== 'NPC_Hair') continue;
+    const { position: from, skinIndex, skinWeight } = m.geometry.attributes, hairBone = m.skeleton.bones.map((b) => skeleton.bones.findIndex((o) => o.name === b.name));
+    if (hairBone.some((b, i) => b !== i)) continue;   // its own skeleton: none of them has
+    const at = from.clone(), index4 = skinIndex.clone(), weight4 = skinWeight.clone(), WIDE = 13, STEP = .025, spots = new Map();
+    const spot = (c, r) => {
+      const key = r * WIDE + c; let q = spots.get(key);
+      if (!q) {
+        const x = (c - 6) * STEP, s = r * STEP, a = Math.min(1, s / bend) * Math.PI / 2, y = axis - Math.max(0, s - bend), d = [0, Math.cos(a), -Math.sin(a)];
+        let t = 0; for (const dx of loose ? [-.03, 0, .03] : [0]) t = Math.max(t, surface(x + dx, y, d));
+        spots.set(key, q = { t, w: nearest(x, y + t * d[1], zc + t * d[2]) });
+      }
+      return q;
+    };
+    const strands = [], half = [];
+    for (let i = 0; i < at.count; i++) {
+      const x = at.getX(i), y = at.getY(i), back = zc - at.getZ(i), up = y - axis;
+      const far = up > 0 ? Math.hypot(back, up) : back, a = up > 0 ? Math.atan2(back, up) : Math.PI / 2; if (y > neck.y + .05 || a < .15) continue;
+      const s = up > 0 ? a / (Math.PI / 2) * bend : bend - up, u = THREE.MathUtils.clamp(x / STEP + 6, 0, WIDE - 1.001), v = Math.max(0, s / STEP), c = Math.floor(u), r = Math.floor(v);
+      strands.push({ i, x, y, up, far, a, around: [[c, r, (1 - u + c) * (1 - v + r)], [c + 1, r, (u - c) * (1 - v + r)], [c, r + 1, (1 - u + c) * (v - r)], [c + 1, r + 1, (u - c) * (v - r)]] });
+      if (y < axis) half.push(Math.abs(x));
+    }
+    if (!half.length) continue;
+    const loose = Math.max(...half) > .07;   // open hair spans the gap between the two ends of the cloth, a plait lies in it
+    // how deep the innermost strands lie, spot by spot: the whole of the hair is lifted by that, and keeps its thickness
+    const deep = new Map();
+    for (const { far, around } of strands) for (const [c, r] of around) { const key = r * WIDE + c; deep.set(key, Math.min(deep.get(key) ?? 9, far)); }
+    for (const { i, x, y, up, far, a, around } of strands) {
+      let t = 0, floor = 0; const sum = new Map();
+      for (const [cc, rr, k] of around) if (k > 0) { const q = spot(cc, rr); t += q.t * k; floor += deep.get(rr * WIDE + cc) * k; const all = q.w.reduce((n, [, w]) => n + w, 0) || 1; for (const [b, w] of q.w) sum.set(b, (sum.get(b) || 0) + w / all * k); }
+      const near = t + .008, to = Math.max(near, far + (loose ? .5 : 1) * THREE.MathUtils.clamp(near - floor, 0, .045)), ease = smoothstep(a, .15, .7);
+      const reach = far + (to - far) * ease;
+      if (up > 0) at.setXYZ(i, x, axis + Math.cos(a) * reach, zc - Math.sin(a) * reach); else at.setXYZ(i, x, y, zc - reach);
+      const held = ease * smoothstep(-y, -(neck.y + .02), -(yoke - .03));
+      if (held > 0) {
+        const own4 = new Map([...sum].map(([b, w]) => [b, w * held]));
+        for (let k = 0; k < 4; k++) { const b = skinIndex.getComponent(i, k), w = skinWeight.getComponent(i, k) * (1 - held); if (w) own4.set(b, (own4.get(b) || 0) + w); }
+        const best = [...own4].sort((p, q) => q[1] - p[1]).slice(0, 4), all = best.reduce((n, [, w]) => n + w, 0);
+        for (let k = 0; k < 4; k++) { index4.setComponent(i, k, best[k]?.[0] || 0); weight4.setComponent(i, k, best[k] ? best[k][1] / all : 0); }
+      }
+    }
+    const hair = m.geometry = m.geometry.clone();   // a haircut can be shared
+    hair.setAttribute('position', at); hair.setAttribute('skinIndex', index4); hair.setAttribute('skinWeight', weight4);
+  }
+
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
@@ -217,9 +340,53 @@ function suit(tpl) {
   }
 }
 
+// The bundled saree lies two or three millimetres off the skin, and the blouse as close under the cloth over it: with every
+// step skin came out in chips at the shoulders, the cuffs and the waist. Whatever is covered steps back, the skin right
+// under the blouse is left out (a seam that opens now shows the cloth behind it), and the blouse reaches down to the skirt.
+export function fitSaree(root) {
+  const { smoothstep } = THREE.MathUtils, part = {};
+  root.traverse((m) => { if (m.isSkinnedMesh) part[m.material.name.split('.')[0]] ||= m; });
+  const skin = part.AvatarBody?.geometry, cloth = part.outfit?.geometry; if (!skin || !cloth) return;
+  const step = (geometry, amount) => {   // moves corners along their normals; returns by how much each went in
+    const { position, normal } = geometry.attributes, at = position.clone(), went = new Float32Array(at.count);
+    for (let i = 0; i < at.count; i++) {
+      const x = at.getX(i), y = at.getY(i), z = at.getZ(i), k = went[i] = amount(Math.abs(x), y, z, x, i);
+      if (k) at.setXYZ(i, x - normal.getX(i) * k, y - normal.getY(i) * k, z - normal.getZ(i) * k);
+    }
+    geometry.setAttribute('position', at);
+    return went;
+  };
+  // in the rest pose: the cuffs are 30 cm out, the neckline lies above 1.2 m and within 10 cm of the middle
+  const under = step(skin, (x, y) => .012 * (y < 1.2 ? 1 : smoothstep(x, .09, .108)) * (1 - smoothstep(x, .262, .29)));
+  const index = skin.index, keep = [];
+  for (let i = 0; i < index.count; i += 3) { const t = [index.getX(i), index.getX(i + 1), index.getX(i + 2)]; if (t.some((j) => under[j] < .0119)) keep.push(...t); }
+  skin.setIndex(keep);
+
+  // the pieces of the outfit: the blouse is two of them, the cloth over it the largest
+  const at = cloth.attributes.position, n = at.count, parent = Int32Array.from({ length: n }, (_, i) => i), seen = new Map();
+  const top = (i) => { while (parent[i] !== i) i = parent[i] = parent[parent[i]]; return i; };
+  for (let i = 0; i < n; i++) { const key = Math.round(at.getX(i) * 1e4) + ',' + Math.round(at.getY(i) * 1e4) + ',' + Math.round(at.getZ(i) * 1e4); if (seen.has(key)) parent[top(i)] = top(seen.get(key)); else seen.set(key, i); }
+  for (let i = 0; i < cloth.index.count; i += 3) { const a = top(cloth.index.getX(i)); parent[top(cloth.index.getX(i + 1))] = a; parent[top(cloth.index.getX(i + 2))] = a; }
+  const pieces = new Map();
+  for (let i = 0; i < n; i++) { const p = top(i); if (!pieces.has(p)) pieces.set(p, { list: [], low: 9, high: -9 }); const q = pieces.get(p), y = at.getY(i); q.list.push(i); q.low = Math.min(q.low, y); q.high = Math.max(q.high, y); }
+  const all = [...pieces.values()], blouse = new Set(all.filter((q) => q.low > .98).flatMap((q) => q.list)), over = all.filter((q) => q.high > 1.25 && q.low < .5).flatMap((q) => q.list);
+  const covered = (i) => {
+    const x = at.getX(i), y = at.getY(i), z = at.getZ(i), { normal } = cloth.attributes, nx = normal.getX(i), ny = normal.getY(i), nz = normal.getZ(i);
+    for (const j of over) {
+      const dx = at.getX(j) - x, dy = at.getY(j) - y, dz = at.getZ(j) - z, out = dx * nx + dy * ny + dz * nz;
+      if (out > -.012 && out < .03 && dx * dx + dy * dy + dz * dz - out * out < .0009) return true;
+    }
+    return false;
+  };
+  step(cloth, (x, y, z, _, i) => blouse.has(i) ? ((y < 1.17 || x > .125) && covered(i) ? .009 : x > .27 ? -.003 : 0) : 0);
+  const low = cloth.attributes.position;
+  for (const i of blouse) { const y = low.getY(i), down = 1 - smoothstep(y, 1.02, 1.12); if (down && Math.abs(low.getX(i)) < .2) low.setY(i, y - .085 * down); }
+}
+
 // The bundled crowd has one woman in a saree and one in a sleeveless office dress. The second is now the first again,
 // in maroon with gold flowers.
 export function secondSaree(people) {
+  for (const tpl of people) if (tpl.name === 'woman_saree') try { fitSaree(tpl.root); } catch (error) { console.warn('[pedestrians] saree left as it was', error.message); }
   const tpl = people.filter((t) => t.name === 'woman_saree')[1];
   tpl?.root.traverse((m) => {
     if (!m.isMesh || !m.material.name.startsWith('outfit') || !m.material.map?.image) return;

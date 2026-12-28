@@ -16,7 +16,7 @@ const blank = () => ({
   sideT: U, floor: U, face: U, home: U, mate: U, av: U, vat: U, vt: U, poseTime: U, fixedSpot: U, ct: U, case: U,
   turned: U, spk: U, attention: U, lastServed: U, lead: U, side: U, companion: U, roomAt: U, room: U, listenAfter: U,
   escape: U, escapeRetry: U, deed: U, deedUntil: U, held: U, nextAct: U, kx: U, kz: U, fall: U, body: U, doPunch: U,
-  pin: U, heavy: U, startle: U, away: U, leaving: U, v0: U, stateKey: U, edged: U, edgedBy: U,
+  pin: U, heavy: U, startle: U, away: U, leaving: U, v0: U, stateKey: U, edged: U, edgedBy: U, thrown: U, owns: U,
 });
 
 export const person = (seed) => Object.assign(blank(), seed);

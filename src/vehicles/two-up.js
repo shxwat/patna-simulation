@@ -10,6 +10,8 @@ import { clothOf, lowerOf, SKIN_TONE, undyed } from '../pedestrians/clothes.js';
 import { A } from '../core/asset-registry.js';
 import { helmetOf, helmetShape, wearHelmet } from '../core/occupants.js';
 import { bikes } from './bike-specs.js';
+import { BikeReturn } from './bike-return.js';
+import { layDown } from './fallen-bike.js';
 
 // The people on the two-wheelers of the traffic: one or two on each bike, drawn from the city's own cast. Everybody
 // is posed once per bike model on their own skeleton, and the poses go into a small texture that all instances of that
@@ -102,8 +104,8 @@ export function riderAvatar(person) {
 }
 
 // ---------- how they sit ----------
-const UP = new THREE.Vector3(0, 1, 0);
-const point = new THREE.Vector3(), pole = new THREE.Vector3(), along = new THREE.Vector3(), span = new THREE.Vector3(), wrist = new THREE.Vector3(), mid = new THREE.Vector3();
+const UP = new THREE.Vector3(0, 1, 0), WHOLE = new THREE.Vector3(1, 1, 1);
+const point = new THREE.Vector3(), pole = new THREE.Vector3(), along = new THREE.Vector3(), span = new THREE.Vector3(), wrist = new THREE.Vector3(), mid = new THREE.Vector3(), seated = new THREE.Matrix4(), seatTurn = new THREE.Quaternion();
 // The poses are worked out on one real body per person, with the same code that poses the player and whoever gets off.
 class Poser {
   constructor(tpl) {
@@ -291,7 +293,8 @@ function sample(px, u, v, out) {
 // (1), what they wear below (2) or skin (3), and how bright it is there.
 const light = (c) => c.r * .2126 + c.g * .7152 + c.b * .0722;
 const TOP = {
-  tee: (c, x, y) => {
+  tee: (c, x, y, cloth) => {
+    if (cloth.salwar) return smoothstep(y, .8, .83);
     const piping = smoothstep(c.r / Math.max(c.b, .004), 1.4, 2.2), top = 1 - smoothstep(c.r / Math.max(c.b, .004), .09, .16) + piping;
     return Math.max((top - piping * (1 - smoothstep(y, .96, .99))) * smoothstep(y, .8, .83), smoothstep(y, 1.04, 1.06));
   },
@@ -420,6 +423,7 @@ export class RiderCrew extends FarCrowd {
     this.room = Math.max(12, Math.ceil(count * .7));   // instances of one person
     this.frame = 0;
     this.leaving = [];
+    this.returns = new BikeReturn(this);
     this.hats = null;
     this.count = count;
     this.traffic = null;
@@ -579,11 +583,10 @@ export class RiderCrew extends FarCrowd {
   alight(v, pv, thief, clear) {
     if (v.pillion) this.sendOff(v.pillion, pv, thief, clear);
   }
-  sendOff(person, pv, thief, clear) {
+  sendOff(person, pv, thief, clear, avatar = riderAvatar(person)) {
     const c = Math.cos(pv.yaw), s = Math.sin(pv.yaw), away = (thief.x - pv.x) * c - (thief.z - pv.z) * s > 0 ? -1 : 1, wide = pv.dims.W / 2 + .4;
     const spots = [[away * wide, person.z - .1], [away * wide, person.z - .6], [.25 * away, -pv.dims.L / 2 - .5], [-away * wide, person.z - .75]];
     const at = ([x, z]) => ({ x: pv.x + x * c + z * s, z: pv.z - x * s + z * c }), spot = spots.find((p) => { const q = at(p); return clear(q.x, q.z); }) || spots[0];
-    const avatar = riderAvatar(person);
     this.scene.add(avatar.root);
     this.leaving.push({ pv, person, avatar, t: 0, side: Math.sign(spot[0]), ...at(spot) });
   }
@@ -591,47 +594,116 @@ export class RiderCrew extends FarCrowd {
   bail(v, world) {
     const body = new THREE.Object3D(), clear = (x, z) => !world.bounds?.(x, z, .28, false, v.x, v.y);
     body.position.set(v.x, v.y + v.lift, v.z); body.rotation.set(v.pitch || 0, v.yaw, v.roll || 0, 'YXZ'); body.updateMatrixWorld(true);
-    const from = { x: v.x, y: v.y, z: v.z, yaw: v.yaw, dims: v.dims, body };
+    const from = { x: v.x, y: v.y, z: v.z, yaw: v.yaw, dims: v.dims, body, bike: v };
     const c = Math.cos(v.yaw), s = Math.sin(v.yaw);
     this.sendOff(v.rider, from, { x: v.x + c, z: v.z - s }, clear);
     if (v.pillion) this.sendOff(v.pillion, from, { x: v.x - c, z: v.z + s }, clear);
     v.vacant = true; this.traffic.living.roadside.vacant.add(v);
   }
+  // ---------- thrown off ----------
+  // A hard blow takes the bike from under them. What counts is how much its speed changes: from the side less is
+  // enough than from behind, and a nudge leaves everybody in the saddle.
+  blows(dt, crowd, world) {
+    if (!this.Tumble && !this.loading && this.traffic.age > 2) this.loading = import('../people/ragdoll.js').then((m) => { this.Tumble = m.Tumble; }).catch(() => { this.loading = null; });
+    const fade = Math.exp(-dt * 6);
+    for (const v of this.traffic.vehicles) {
+      if (v.type !== 'bike' || v.parked || !v.active) continue;
+      const w = v.wreck, last = v.ride ||= { vx: 0, vz: 0, speed: 0, x: 0, z: 0 }, s = Math.sin(v.yaw), c = Math.cos(v.yaw);
+      if (!w) { last.vx = s * (last.speed = v.speed || 0); last.vz = c * last.speed; last.x = last.z = 0; continue; }
+      if (v.vacant || v.jacked || v.down) continue;
+      last.x = last.x * fade + w.vx - last.vx; last.z = last.z * fade + w.vz - last.vz;
+      last.vx = w.vx; last.vz = w.vz;
+      if (Math.hypot(last.x * s + last.z * c, (last.x * c - last.z * s) * 1.3) > 5.2 || Math.abs(w.w) > 4) this.throwOff(v, last, crowd, world);
+    }
+  }
+  throwOff(v, { x: jx, z: jz, vx, vz, speed }, crowd, world) {
+    const { living } = this.traffic, s = Math.sin(v.yaw), c = Math.cos(v.yaw), jolt = Math.hypot(jx, jz) || 1, ahead = (jx * s + jz * c) / jolt, across = (jx * c - jz * s) / jolt;
+    const near = living.focus && Math.hypot(v.x - living.focus.x, v.z - living.focus.z) < 170, player = living.t - (v.harmed ?? -1e9) < 1;
+    const fallen = [];
+    if (near && !this.Tumble) this.bail(v, world);   // in the first seconds of the game they only get off
+    else if (near) {
+      this.cast(v);
+      const boot = 1 - smoothstep(speed, .18, 1.35), bike = new THREE.Matrix4();
+      point.set(v.x, v.y + v.lift, v.z);
+      bike.compose(point, new THREE.Quaternion().setFromEuler(new THREE.Euler(v.pitch || 0, v.yaw, v.roll || 0, 'YXZ')), WHOLE);
+      // Pushed from behind the saddle takes them along, stopped dead they fly on over the bars.
+      const share = ahead > 0 ? .7 + .15 * ahead : .7 + .4 * ahead, wasX = vx - jx, wasZ = vz - jz, side = across > .25 ? 1 : across < -.25 ? -1 : v.id % 2 ? 1 : -1;
+      const y = (world.walkAt || world.heightAt).call(world, v.x, v.z, v.y + .3), wet = living.env?.wetness, bodies = [];
+      for (const person of [v.rider, v.pillion]) if (person) {
+        const first = person === v.rider, avatar = riderAvatar(person), { root } = avatar, k = share * (first ? 1 : .86);
+        this.scene.add(root); avatar.move(0, 1 / 60);
+        const ride = () => this.ride(v, person, avatar, bike, boot);
+        // apart from each other: to either side of the bike, or one towards its nose and one towards its tail
+        const out = (first ? .8 : -.8) * Math.abs(ahead) + .5 * side * (1 - Math.abs(across)), on = (first ? 1.2 : -1.2) * Math.abs(across);
+        const velocity = new THREE.Vector3(wasX + jx * k + c * out + s * on, 0, wasZ + jz * k - s * out + c * on);
+        velocity.clampLength(0, 15).y = Math.min(first ? 4 : 3.5, 1.1 + .16 * jolt);
+        const turn = ahead < -.4 ? 3.6 : ahead > .6 ? -2.4 : 3.8, spin = new THREE.Vector3(jz / jolt * turn, (first ? 1 : -1) * (.5 + .5 * roll(v.plateId || v.id + 1, first ? 31 : 32)), -jx / jolt * turn);
+        const body = new this.Tumble(avatar, ride, { x: v.x, y, z: v.z, world, wet, velocity, spin, bike: v, onLand: (b) => living.sound?.contact('land', { x: b.x, y: b.height, z: b.z }) });
+        fallen.push(crowd.throwOff({ ...person, avatar }, body, player, { x: v.x, z: v.z, yaw: v.yaw }));
+        bodies.push(body);
+      }
+      if (bodies[1]) { bodies[0].mate = bodies[1]; bodies[1].mate = bodies[0]; }
+    }
+    v.vacant = true; living.roadside.vacant.add(v);
+    layDown(v, across > .25 ? -1 : across < -.25 ? 1 : v.id % 2 ? 1 : -1, 1.4 + Math.min(3, jolt * .25));
+    this.cast(v);
+    this.returns.fell(v, fallen[0] || null, fallen[1] || null, player);
+  }
+  // The pose of somebody of the traffic on their bike, on a body of its own. bike: the bike as it is drawn. share: how much of it.
+  ride(v, person, avatar, bike, boot, share = 1) {
+    const fit = seatOf(v.variant), front = this.body(v.rider.who), { poser } = this.body(person.who), from = poser.avatar, { root, bones } = avatar;
+    this.riderRow(front, v.variant);
+    if (person === v.rider) poser.rider(fit, 0, boot); else poser.pillion(fit, person, { shoulders: front.shoulders[v.variant] });
+    for (const name in bones) if (from.bones[name]) { bones[name].position.lerp(from.bones[name].position, share); bones[name].quaternion.slerp(from.bones[name].quaternion, share); }
+    from.root.updateMatrix(); seated.multiplyMatrices(bike, from.root.matrix).decompose(point, seatTurn, along);
+    root.position.lerp(point, share); root.quaternion.slerp(seatTurn, share); root.scale.lerp(along, share);
+    root.updateMatrixWorld(true);
+  }
+  avatarOf(person) { return riderAvatar(person); }
+  fitOf(variant) { return seatOf(variant); }
   step(dt, crowd, world) {
+    if (this.traffic?.living) { this.blows(dt, crowd, world); this.returns.step(dt, crowd, world); }
     if (this.traffic?.living) for (const v of this.traffic.smoking) {
       if (v.crew && v.condition?.health === 0 && v.active && !v.vacant && !v.jacked && !(v.speed > 1.5) && !v.wreck) this.bail(v, world);
     }
     for (let i = this.leaving.length - 1; i >= 0; i--) {
-      const j = this.leaving[i], { pv, person, avatar, side } = j, { root, bones } = avatar;
+      const j = this.leaving[i], { pv, person, avatar } = j;
       j.t += dt;
-      const u = clamp(j.t / 1.05, 0, 1), over = smoothstep(u, .18, .9), up = smoothstep(u, 0, .4), y = (world.walkAt || world.heightAt).call(world, j.x, j.z, pv.y);
-      const from = pv.yaw + person.yaw, to = pv.yaw - side * Math.PI / 2, turn = Math.atan2(Math.sin(to - from), Math.cos(to - from));
-      root.position.set(j.x, y, j.z); root.rotation.set(0, from + turn * smoothstep(u, .3, 1), 0, 'YXZ');
-      avatar.move(0, dt);
-      const arms = ARMS.map((name) => bones[name]?.quaternion.clone());
-      root.updateMatrixWorld(true);
-      bones.Hips.getWorldPosition(wrist);
-      pv.body.localToWorld(mid.set(person.x, person.y, person.z));
-      mid.x += (wrist.x - mid.x) * over; mid.z += (wrist.z - mid.z) * over; mid.y += (wrist.y - mid.y) * up + .05 * Math.sin(Math.PI * over);
-      avatar.seatPose(person.style === 'aside' ? 'car' : 'bike', 1 - smoothstep(u, .3, .95), mid, .16 * Math.sin(Math.PI * u), 0, 0, 1);
-      ARMS.forEach((name, i) => bones[name]?.quaternion.copy(arms[i]));   // at their sides, not on the bars
-      // one shoe finds the road first; astride, the other leg swings over the tail
-      const first = side > 0 ? 0 : 1, plant = smoothstep(u, .05, .35) * (1 - smoothstep(u, .8, 1));
-      avatar.footTo(first, mid.set(j.x, y + .085, j.z), plant);
-      if (person.style !== 'aside') {
-        const arc = Math.sin(Math.PI * smoothstep(u, .12, .82));
-        pv.body.localToWorld(mid.set(-side * .3 * Math.cos(Math.PI * smoothstep(u, .12, .82)), .2 + .8 * arc, person.z - .1 - .35 * arc));
-        avatar.footTo(1 - first, mid, smoothstep(arc, 0, .5));
-      }
-      root.updateMatrixWorld(true);
+      const u = clamp(j.t / 1.05, 0, 1), { to, y } = this.swing(j, u, dt, world);
       if (u < 1) continue;
       this.leaving.splice(i, 1);
-      this.toStreet(crowd, { ...person, avatar }, root.position, to, y, 'stumble', pv);
+      this.toStreet(crowd, { ...person, avatar }, avatar.root.position, to, y, 'stumble', pv);
     }
+  }
+  // How far off the bike they are: 0 in the saddle, 1 on their feet beside it.
+  swing(j, u, dt, world) {
+    const { pv, person, avatar, side } = j, { root, bones } = avatar;
+    const over = smoothstep(u, .18, .9), up = smoothstep(u, 0, .4), y = (world.walkAt || world.heightAt).call(world, j.x, j.z, pv.y);
+    const from = pv.yaw + person.yaw, to = j.to ?? pv.yaw - side * Math.PI / 2, turn = Math.atan2(Math.sin(to - from), Math.cos(to - from));
+    root.position.set(j.x, y, j.z); root.rotation.set(0, from + turn * smoothstep(u, .3, 1), 0, 'YXZ');
+    avatar.move(0, dt);
+    const arms = ARMS.map((name) => bones[name]?.quaternion.clone());
+    root.updateMatrixWorld(true);
+    bones.Hips.getWorldPosition(wrist);
+    pv.body.localToWorld(mid.set(person.x, person.y, person.z));
+    mid.x += (wrist.x - mid.x) * over; mid.z += (wrist.z - mid.z) * over; mid.y += (wrist.y - mid.y) * up + .05 * Math.sin(Math.PI * over);
+    avatar.seatPose(person.style === 'aside' ? 'car' : 'bike', 1 - smoothstep(u, .3, .95), mid, .16 * Math.sin(Math.PI * u), 0, 0, 1);
+    ARMS.forEach((name, i) => bones[name]?.quaternion.copy(arms[i]));   // at their sides, not on the bars
+    // one shoe finds the road first; astride, the other leg swings over the tail
+    const first = side > 0 ? 0 : 1, plant = smoothstep(u, .05, .35) * (1 - smoothstep(u, .8, 1));
+    avatar.footTo(first, mid.set(j.x, y + .085, j.z), plant);
+    if (person.style !== 'aside') {
+      const arc = Math.sin(Math.PI * smoothstep(u, .12, .82));
+      pv.body.localToWorld(mid.set(-side * .3 * Math.cos(Math.PI * smoothstep(u, .12, .82)), .2 + .8 * arc, person.z - .1 - .35 * arc));
+      avatar.footTo(1 - first, mid, smoothstep(arc, 0, .5));
+    }
+    root.updateMatrixWorld(true);
+    return { to, y };
   }
   toStreet(crowd, person, position, heading, y, falls, from) {
     crowd.leaveVehicle(person, position, heading, y, falls, { x: from.x, z: from.z, yaw: from.yaw });
     crowd.people[crowd.people.length - 1].palette = person.palette;   // the same clothes on whichever body draws them later
+    if (from.bike) this.returns.off(from.bike, person, crowd.people[crowd.people.length - 1]);
   }
 
   begin() {

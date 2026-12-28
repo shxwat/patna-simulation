@@ -1,10 +1,10 @@
 // Everybody on foot stands on the surface that is drawn there: the soles of the people near the player, and the height of
 // those further away, are compared with the triangles below them, at places all over the city. The player walks over the kerb.
-//   node tools/people-ground-check.mjs [--places=boring,fraser] [--reach=60] [--verbose] [--shots=folder]
+//   node tools/people-ground-check.mjs [--places=boring,fraser] [--reach=60] [--seed=77] [--rounds=3] [--verbose] [--shots=folder]
 import { launch, openPage } from './headless.mjs';
 
 const option = (name, fallback) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1] ?? fallback;
-const LIMIT = .04, reach = +option('reach', 60), verbose = process.argv.includes('--verbose'), shots = option('shots');
+const LIMIT = .04, reach = +option('reach', 60), rounds = +option('rounds', 3), verbose = process.argv.includes('--verbose'), shots = option('shots');
 // a road to stand on and roughly where; without a road the point itself
 const PLACES = {
   start: [], promenade: [null, 3598, -4900], gate93: [null, 2806, -4383], haat: [null, 3010, -4960], kurji: [null, 2300, -3440],
@@ -108,7 +108,7 @@ function install() {
 const started = Date.now(), { browser, context } = await launch({ width: 1100, height: 620 });
 let bad = 0, total = 0, late = 0;
 try {
-  const { page, errors } = await openPage(context, '?capture&debug&intro=0&mode=custom&weather=clear&simSeed=77&q=balanced&hour=11&loc=marine-drive&start=walk');
+  const { page, errors } = await openPage(context, `?capture&debug&intro=0&mode=custom&weather=clear&simSeed=${option('seed', 77)}&q=balanced&hour=11&loc=marine-drive&start=walk`);
   await page.waitForFunction(() => window.__step && window.__game, null, { timeout: 100000 });
   await page.addStyleTag({ content: '#hud{display:none!important}' });
   await page.evaluate(async () => { const { cityTransform } = await import('/src/locations/patna-junction/geo.js'), o = cityTransform.origin; __game.world.__forecourt = { x: o.x + 20, z: o.z - 20 }; });
@@ -116,7 +116,7 @@ try {
   for (const name of names) {
     const at = await page.evaluate((a) => window.__feet.go(...a), PLACES[name]); if (!at.ready) late++;
     const found = [];
-    for (let round = 0; round < 3; round++) {
+    for (let round = 0; round < rounds; round++) {
       await page.evaluate(async () => { for (let i = 0; i < 90; i++) { __step(1 / 60, [], i > 80 || i % 6 === 0, i % 6 === 0); if (i % 6 === 0) await new Promise((r) => setTimeout(r, 6)); } });
       found.push(...await page.evaluate((r) => window.__feet.measure(r), reach));
     }

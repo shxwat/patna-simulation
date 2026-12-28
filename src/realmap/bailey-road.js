@@ -324,11 +324,12 @@ const COMPACT = /^(Swift|Baleno|Alto|Creta|Brezza|Omni|Eeco|M800|Nano|City|Ambas
 const REACH = 170, BEHIND = 150, AHEAD = 200;
 
 // Borrow from the existing simulations and render batches only while the player is on this corridor.
-export function localStreetTraffic(traffic, W, routes, firstLane) {
+// more: lanes with ids of their own, which may be closed for now (station-lanes.js).
+export function localStreetTraffic(traffic, W, routes, firstLane, more = []) {
   const index = new SpatialGrid(110), nearby = new Set(), borrowed = new Map(), windows = new Map();
   const R = rng(19241), cap = traffic.quality.low ? 30 : traffic.quality.limited ? 52 : 72;
-  for (let i = 0; i < routes.length; i++) {
-    const lane = routes[i], id = firstLane + i;
+  for (const id of [...routes.map((_, i) => firstLane + i), ...more]) {
+    const lane = traffic.paths[id];
     for (let j = 0; j < lane.n; j += 40) index.addBox(lane.x[j], lane.z[j], lane.x[j], lane.z[j], id);
   }
   const neighbourhood = W.unifiedCity && neighbourhoodTraffic(traffic,W);
@@ -379,6 +380,7 @@ export function localStreetTraffic(traffic, W, routes, firstLane) {
       if (neighbourhood) neighbourhood(focus, borrowed, nearby);
       for (const id of nearby) {
         const lane = traffic.paths[id];
+        if (lane.deck && lane.blind) continue;
         const s = lane.nearest(focus.x, focus.z, lane.len * .5, lane.n);
         const point = lane.sample(s, sample);
         const dist = Math.hypot(point.x - focus.x, point.z - focus.z);

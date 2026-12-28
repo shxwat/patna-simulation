@@ -28,7 +28,7 @@ try {
       }
       put(S - 22);
       const x = v.x, z = v.z; let wait = 0;
-      while (wait < 40 && v.speed < 1.5 && Math.hypot(v.x - x, v.z - z) < 4) { await step(60, ['Space']); wait++; }
+      while (wait < 60 && v.speed < 1.5 && Math.hypot(v.x - x, v.z - z) < 4) { await step(60, ['Space']); wait++; }
       out.push({ type, speed, deep: +deep.toFixed(2), how, wait }); T.hide(v);
     }
     return out;
@@ -36,7 +36,8 @@ try {
   for (const r of results) {
     console.log(`${r.type} shoved at ${r.speed} m/s: ${r.deep} m into the parapet's clearance (${r.how}), drives on after ${r.wait} s`);
     assert.ok(r.deep < .45, `${r.type} pushed ${r.deep} m into the wall`);
-    assert.ok(r.wait < 40, `${r.type} never drove on`);
+    // a rider who was thrown off has to come back, lift the bike and wait for the other one
+    assert.ok(r.wait < (r.type === 'bike' ? 55 : 40), `${r.type} never drove on`);
   }
   assert.deepEqual(errors, []);
 } finally { await browser.close(); }
