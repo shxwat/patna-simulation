@@ -26,7 +26,7 @@ import { asphaltLook, concreteLook, streetLook } from '../../realmap/road-look.j
 import { buildFlyovers } from './flyovers.js';
 import { segDist, stationContacts, stationEntrance } from './contacts.js';
 import { toLocal, LAT0, LON0 } from './geo.js';
-import { buildForecourt, forecourtPoly, forecourtAt, FC_FRONT, landmarkStart, stationParkingPose } from './forecourt.js';
+import { buildForecourt, forecourtPoly, forecourtAt, FC_FRONT, landmarkStart, stationParkingPose, plazaHeight } from './forecourt.js';
 
 export const id = 'patna-junction';
 export const name = 'Patna Junction';
@@ -281,7 +281,7 @@ export async function build(scene, ctx = {}) {
     if (d !== null && Math.abs(y - d) < 2.5) return d;
     return g;
   };
-  W.walkAt = (x, z, y) => { const h = W.heightAt(x, z, y); if (Math.abs(h) > 0.01) return h; const l = streetLift(x, z); return l === null ? h : h + l; };
+  W.walkAt = (x, z, y) => { const h = W.heightAt(x, z, y); if (Math.abs(h) > 0.01) return h; const l = streetLift(x, z), paved = plazaHeight(x, z); return Math.max(l === null ? h : h + l, paved ?? h); };
   W.overheadAt = (x, z) => {
     const g = W.groundAt(x, z), d = W.deckAt(x, z);
     if (d !== null && d - g > 3.2) return d;

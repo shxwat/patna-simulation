@@ -559,6 +559,11 @@ export function streetCrowdLayout(W, roads, quality, stalls) {
     const y = W.terrainAt(x, z);
     return known(x, z) && !onCarriageway(x, z) && !W.containsBuilding?.(x, z, .55) && !W.bounds(x, z, .45, true, x, y);
   };
+  // Both feet on the same paving: nobody stands for minutes with one shoe on the kerb.
+  const level = (x, z, y) => {
+    const h = W.walkAt(x, z, y);
+    return [[.17, 0], [-.17, 0], [0, .17], [0, -.17]].every(([a, b]) => Math.abs(W.walkAt(x + a, z + b, y) - h) < .06);
+  };
   let next = 0, lastX, lastZ, arrivalUntil = 0, arriving = false;
   const layout = {
     stream(crowd, focus, t) {
@@ -595,6 +600,11 @@ export function streetCrowdLayout(W, roads, quality, stalls) {
       }
       candidates.sort((a,b) => a.priority - b.priority);
       const addPerson = (person) => {
+        // half a step aside from a kerb's edge, where there is room for it
+        if (person.mode === 'stand' && !level(person.x, person.z, person.y)) for (const [a, b] of [[.25, 0], [-.25, 0], [0, .25], [0, -.25], [.4, 0], [-.4, 0], [0, .4], [0, -.4]]) {
+          const px = person.x + a, pz = person.z + b, py = W.walkAt(px, pz, person.y);
+          if (level(px, pz, py) && clear(px, pz)) { person.x = px; person.z = pz; person.y = py; break; }
+        }
         crowd.initPerson(person);
         if ((t > arrivalUntil || distance(person) > 60) && crowd.shouldDefer?.(person)) { person.away = true; person.envSeen = true; crowd.away.push(person); }
         else crowd.people.push(person);
@@ -618,6 +628,8 @@ export function streetCrowdLayout(W, roads, quality, stalls) {
         if (slot.vendor) {
           const st = slot.stall;
           const kTry = [
+            // a thela has two stools on one of its long sides: he stands in the gap before them
+            ...(st.side > 0 && (!st.model || st.model === 'thela') ? [[st.x + st.dz * 1.3 - st.dx * .3, st.z - st.dx * 1.3 - st.dz * .3]] : []),
             [st.x + st.dz * st.side * 1.38, st.z - st.dx * st.side * 1.38],
             [x, z],
             [st.x + st.dx * 1.75, st.z + st.dz * 1.75],
@@ -643,7 +655,7 @@ export function streetCrowdLayout(W, roads, quality, stalls) {
             const offset = side * (1.38 + (ci % 2) * .22);
             const cx = st.x + st.dz * st.side * offset + st.dx * ((ci - 1.5) * .86);
             const cz = st.z - st.dx * st.side * offset + st.dz * ((ci - 1.5) * .86);
-            if (Math.hypot(cx-kx,cz-kz) < .72 || !clear(cx, cz)) continue;
+            if (Math.hypot(cx-kx,cz-kz) < .72 || !shopping && st.side > 0 && ci === 2 || !clear(cx, cz)) continue;   // the third place is where the stools are
             const cy = W.walkAt(cx, cz, W.terrainAt(cx, cz));
             added++;
             addPerson(person({

@@ -10,7 +10,7 @@ import { Tiles } from '../realmap/batch.js';
 import { GROUND } from '../realmap/data.js';
 import { buildFlyovers } from './patna-junction/flyovers.js';
 import { SpatialGrid, decodeStreets } from '../realmap/city.js';
-import { buildForecourt, forecourtContains } from './patna-junction/forecourt.js';
+import { buildForecourt, forecourtContains, plazaHeight } from './patna-junction/forecourt.js';
 import { cityTransform } from './patna-junction/geo.js';
 import { loadLandmarks } from './patna-junction/landmarks.js';
 export function junctionDistrict(scene, quality, world, materials) {
@@ -144,6 +144,12 @@ export function junctionDistrict(scene, quality, world, materials) {
       const hall=active.entrance.surface(lx,lz);
       const rail=active.rail.walkSurfaces(lx,lz,ly);
       const h=rail!=null && (ly===undefined || rail<=ly+1) ? Math.max(rail,hall??-Infinity) : hall;
+      return h===null?null:h+frame.position.y;
+    },
+    // The plaza, its dividers and the shops' floors are drawn a little over the terrain.
+    pavingAt(x,z){
+      if(!active || Math.abs(x-origin.x)>260 || Math.abs(z-origin.z)>260)return null;
+      const h=plazaHeight(x-origin.x,(z-origin.z)/scaleZ);
       return h===null?null:h+frame.position.y;
     },
     deckAt(x,z,y){

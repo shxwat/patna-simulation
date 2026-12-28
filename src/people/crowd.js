@@ -1235,7 +1235,8 @@ export class Crowd {
           // Someone set down inside a stall, a pole or their own chair finds every way blocked and would never take
           // a step. Walk them to the nearest clear spot.
           // Standing close against a railing or a counter is fine. Standing in it is not.
-          const ws = getWalls(), inside = (x, z, room = .24) => ws.some(w => circleOBB(x, z, room, w, push, p.y)) || mapped && !!W.containsBuilding?.(x, z) && Math.abs(p.y - W.terrainAt(x, z)) < .9;
+          const ws = getWalls(), inside = (x, z, room = .24) => ws.some(w => circleOBB(x, z, room, w, push, p.y)) || mapped && !!W.containsBuilding?.(x, z) && Math.abs(p.y - W.terrainAt(x, z)) < .9
+            || mapped && !!p.sidewalk && p.mode === 'stand' && !!W.bounds(x, z, .2, true, x, p.y);   // a flyover's ramp that was built after they came
           p.wallCheck = .6;
           if (inside(p.x, p.z, p.mode === 'stand' && !p.wayOut ? .06 : .24)) {
             let out = p.wayOut;
@@ -1275,6 +1276,8 @@ export class Crowd {
         }
       }
       if ((p.x !== beforeX || p.z !== beforeZ) && p.mode !== 'sit') p.y = this.layout ? this.layout.standY(p) : W.heightAt(p.x, p.z, p.zone === 'road' ? p.y : undefined);
+      // The paving under somebody who does not move can arrive after them: a tile, a shop's cement front, the station.
+      else if (this.layout && (p.mode === 'stand' || p.floor && p.mode === 'sit') && (p.footing = (p.footing ?? p.ph) - dt) < 0) { p.footing = 1; p.y = this.layout.standY(p); }
       if (mapped && !together && !helping && !['crossing', 'down', 'getup'].includes(p.mode) && (p.x !== p.safeX || p.z !== p.safeZ || p.y !== p.safeY)) {
         const road = W.pedestrianRoadAt(p.x, p.z, p.y);
         if (!road) { p.safeX = p.x; p.safeZ = p.z; p.safeY = p.y; }

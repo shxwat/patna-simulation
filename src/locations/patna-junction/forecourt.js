@@ -42,6 +42,24 @@ export function templePlazaContains(x, z, margin = 0) {
 }
 export function forecourtPoly() { return [at(S0, U0), at(S1, U0), at(S1, U1), at(S0, U1)]; }
 export const forecourtAt = at;
+// The shops along the front of the forecourt: rows of three from s, u out (kiosks.js builds them on a raised floor).
+export const KIOSKS = { rows: [[-69, 43], [-29, 43], [27, 45], [52, 45]], step: 3.85, half: 1.9, deep: 1.4, floor: .24 };
+// The low concrete dividers of the drop-off loop: from s0 to s1 at u.
+const DIVIDERS = [[-72, -41, 15.5], [-24, 14, 15.5], [26, 72, 15.5]], DIVIDER_TOP = .26;
+// Height of the paving that is drawn over the station's ground at (x, z), or null off it: what a foot stands on.
+export function plazaHeight(x, z) {
+  const dx = x - C0[0], dz = z - C0[1], s = dx * AX[0] + dz * AX[1], u = dx * FR[0] + dz * FR[1];
+  // the stone step along the foot of the station building, open at the entrance; the model stands a hair askew
+  if (s > -81.9 && s < 82.8 && (s < -39 || s > -31) && u > 0 && u < 3.41 - (s + 79) * .0013) return .19;
+  if (s >= S0 && s <= S1 && u >= U0 && u <= U1) {
+    for (const [a, b, v] of DIVIDERS) if (s >= a && s <= b && Math.abs(u - v) <= .25) return DIVIDER_TOP;
+    for (const [a, v] of KIOSKS.rows) if (Math.abs(u - v) <= KIOSKS.deep) for (let k = 0; k < 3; k++) if (Math.abs(s - a - k * KIOSKS.step) <= KIOSKS.half) return KIOSKS.floor;
+    return .03;
+  }
+  const { south, north, west, east } = TEMPLE_PLAZA;
+  if (x >= south && x <= north && z >= west && z <= east) return x >= 95 && x <= 103 && z >= -29 ? .039 : .032;
+  return templePlazaContains(x, z) ? .008 : null;
+}
 // Named starts on the public approach, facing each entrance. The ordinary
 // Junction start remains beside the player's car on the east side.
 export function landmarkStart(name) {
@@ -142,15 +160,13 @@ export function buildForecourt(scene, { W, quality = {}, onNight, R }) {
       const [ax, az] = at(s0, u), [bx, bz] = at(s1, u);
       const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz), nx = -dz / L * 0.25, nz = dx / L * 0.25;
       const pts = [[ax + nx, az + nz], [bx + nx, bz + nz], [bx - nx, bz - nz], [ax - nx, az - nz]];
-      slab(pts, .26, curbTop);
+      slab(pts, DIVIDER_TOP, curbTop);
       for (let i = 0; i < 4; i++) {
         const [x, z] = pts[i], [px, pz] = pts[(i + 1) % 4];
-        paving.quad([x, .03, z], [px, .03, pz], [px, .26, pz], [x, .26, z], [z - pz, 0, px - x], null, curbSide);
+        paving.quad([x, .03, z], [px, .03, pz], [px, DIVIDER_TOP, pz], [x, DIVIDER_TOP, z], [z - pz, 0, px - x], null, curbSide);
       }
     };
-    divMatStart(-72, -41, 15.5);
-    divMatStart(-24, 14, 15.5);
-    divMatStart(26, 72, 15.5);
+    for (const divider of DIVIDERS) divMatStart(...divider);
     const mat = lampSurface(paverLook({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -1,
       polygonOffsetUnits: -1 }, { plaza: true }), 'rxPW');
     const mesh = new THREE.Mesh(paving.geometry(), mat);

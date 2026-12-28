@@ -92,7 +92,7 @@ export function specFor(b, landmark) {
 class PolyKit extends HouseKit {
   constructor() { super({ ground: GROUND }); this.at(0, 0, 0); this.cx = 0; this.tiles = new Map(); }
   tile() {
-    if (!this.T) this.T = { W: new KBuf(true), D: new KBuf(false, true), Y: new KBuf(false), G: new KBuf(true), S: new KBuf(true), L: new KBuf(true), E: new KBuf(true), O: new AOBuf(), solids: [], treads: [], boards: [], yards: [] };
+    if (!this.T) this.T = { W: new KBuf(true), D: new KBuf(false, true), Y: new KBuf(false), G: new KBuf(true), S: new KBuf(true), L: new KBuf(true), E: new KBuf(true), O: new AOBuf(), solids: [], treads: [], pads: [], boards: [], yards: [] };
     return this.T;
   }
 }
@@ -1066,20 +1066,31 @@ export function realHouses(scene, { buildings, groundAt, streets, pois, streetCl
     });
   };
   // The steps drawn before a front door bear whoever goes up them. Shoes sank into them while they were only a picture.
-  const steps = new Map(), STEP_CELL = 4, stepKey = (x, z) => Math.floor(x / STEP_CELL) + ':' + Math.floor(z / STEP_CELL);
-  const eachStepCell = (s, fn) => { for (const a of [-1, 1]) for (const b of [-1, 1]) fn(stepKey(s[0] + a * 1.6, s[1] + b * 1.6)); };
+  // The cement round a house (house-yard.js) is a few centimetres of the same: a pad { pad, x, z, ux, uz, hu, hv, y0, y1 }.
+  const steps = new Map(), STEP_CELL = 4, stepKey = (x, z) => Math.floor(x / STEP_CELL) * 1e5 + Math.floor(z / STEP_CELL);
+  const eachStepCell = (s, fn) => {
+    if (!s.pad) { for (const a of [-1, 1]) for (const b of [-1, 1]) fn(stepKey(s[0] + a * 1.6, s[1] + b * 1.6)); return; }
+    const rx = Math.abs(s.ux) * s.hu + Math.abs(s.uz) * s.hv, rz = Math.abs(s.uz) * s.hu + Math.abs(s.ux) * s.hv;
+    for (let i = Math.floor((s.x - rx) / STEP_CELL); i <= Math.floor((s.x + rx) / STEP_CELL); i++) for (let j = Math.floor((s.z - rz) / STEP_CELL); j <= Math.floor((s.z + rz) / STEP_CELL); j++) fn(i * 1e5 + j);
+  };
   const layStep = (s) => eachStepCell(s, (k) => { const list = steps.get(k); if (!list) steps.set(k, [s]); else if (!list.includes(s)) list.push(s); });
   const liftStep = (s) => eachStepCell(s, (k) => { const list = steps.get(k)?.filter((o) => o !== s); if (list?.length) steps.set(k, list); else steps.delete(k); });
   const stepAt = (x, z) => {
     let top = null;
-    for (const [sx, sz, ux, uz, nx, nz, half, base] of steps.get(stepKey(x, z)) || []) {
+    for (const s of steps.get(stepKey(x, z)) || []) {
+      if (s.pad) {
+        const dx = x - s.x, dz = z - s.z, u = dx * s.ux + dz * s.uz;
+        if (Math.abs(u) <= s.hu && Math.abs(dz * s.ux - dx * s.uz) <= s.hv) top = Math.max(top ?? -1e9, s.y0 + (s.y1 - s.y0) * (u / s.hu + 1) / 2);
+        continue;
+      }
+      const [sx, sz, ux, uz, nx, nz, half, base] = s;
       const u = Math.abs((x - sx) * ux + (z - sz) * uz), v = (x - sx) * nx + (z - sz) * nz;
       if (v < -.05) continue;
       for (let j = 2; j >= 0; j--) if (v < .59 - j * .18 && u < half - j * .035) { top = Math.max(top ?? -1e9, base + .168 * (j + 1)); break; }
     }
     return top;
   };
-  const solidify = (t) => { tread(t); t.treads?.forEach(layStep); t.solid = (t.solids || []).map((o) => api.addSolid?.(...o)).filter(Boolean); };
+  const solidify = (t) => { tread(t); t.treads?.forEach(layStep); t.pads?.forEach(layStep); t.solid = (t.solids || []).map((o) => api.addSolid?.(...o)).filter(Boolean); };
   const begin = (t) => { K.job = { t, i: 0, y: 0, poles: false, p: 0, T: null, out: [] }; };
   const publish = mesh => {
     scene.tileBounds?.add(mesh);
@@ -1089,7 +1100,7 @@ export function realHouses(scene, { buildings, groundAt, streets, pois, streetCl
     for (const m of t.meshes) { scene.tileBounds?.remove(m); scene.remove(m); m.geometry.dispose(); }
     t.meshes = t.yard = null;
     if (t.solid?.length) api.removeSolids?.(t.solid);
-    if (t.solid) t.treads?.forEach(liftStep);
+    if (t.solid) { t.treads?.forEach(liftStep); t.pads?.forEach(liftStep); }
     treadTown(t.x - TILE / 2, t.z - TILE / 2, TILE, null);
     t.solid = null;
     for (let i = show.length - 1; i >= 0; i--) if (show[i].tile === t) show.splice(i, 1);
@@ -1182,7 +1193,7 @@ export function realHouses(scene, { buildings, groundAt, streets, pois, streetCl
       while (K.job || cursor < pending.length) {
         if (!K.job) begin(pending[cursor++][1]);
         if (!work(until)) break;
-        const t = K.job.t, out = K.job.out; t.solids = K.job.T?.solids; t.treads = K.job.T?.treads; K.job = null;
+        const t = K.job.t, out = K.job.out; t.solids = K.job.T?.solids; t.treads = K.job.T?.treads; t.pads = K.job.T?.pads; K.job = null;
         t.meshes = out; stats.built++; stats.live++;
         if (force) { solidify(t); for (const m of out) publish(m); }
         else show.push({ tile: t, uploaded: 0 });

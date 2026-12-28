@@ -83,9 +83,11 @@ function soleOf(tpl) {
   if (soleCache.has(tpl)) return soleCache.get(tpl);
   let result = null;
   const mesh = []; tpl.root.traverse((o) => { if (o.isSkinnedMesh) mesh.push(o); });
-  const body = mesh.find(o => o.material.name === 'NPC_Shoes')
-    || mesh.sort((a, b) => b.geometry.attributes.position.count - a.geometry.attributes.position.count)[0];
-  if (body) {
+  mesh.sort((a, b) => (b.material.name === 'NPC_Shoes') - (a.material.name === 'NPC_Shoes')
+    || b.geometry.attributes.position.count - a.geometry.attributes.position.count);
+  // The largest mesh of a saree has no feet in it: the next one that has both is taken.
+  for (const body of mesh) {
+    if (result) break;
     const name = (b) => b.name.replace(/^mixamorig\d*:?/, '').replace(/_\d+$/, '');
     const bones = body.skeleton.bones, pos = body.geometry.attributes.position;
     const si = body.geometry.attributes.skinIndex, sw = body.geometry.attributes.skinWeight;
@@ -113,7 +115,7 @@ function soleOf(tpl) {
 
 // The clips carry their soles a few cm under the root. plantFeet lifts a posed avatar onto them; the baked tiers
 // (people-far.js, people-cards.js) raise the whole clip by this much, or a person would sink as they walk away.
-const STANDS = /^(idle2?|talkI?|phoneI?|fold|eat|agree|yes|no|headShake)$/;
+const STANDS = /^(idle2?|talkI?|phoneI?|fold|eat|agree|yes|no|headShake|pace|serve)$/;
 export function soleLift(tpl, key, root, mixer) {
   const clip = tpl.clips[key], gait = tpl.gaits?.[key], soles = clip && (gait || STANDS.test(key)) && soleOf(tpl);
   if (!soles) return 0;
@@ -126,9 +128,19 @@ export function soleLift(tpl, key, root, mixer) {
       action.time = i / n * clip.duration; mixer.update(0); root.updateMatrixWorld(true);
       for (const [name, p] of soles.flat()) if (bones[name]) low = Math.min(low, v.copy(p).applyMatrix4(bones[name].matrixWorld).y);
     }
-    lifts[key] = low === Infinity ? 0 : THREE.MathUtils.clamp(-low, 0, .06);
+    lifts[key] = low === Infinity ? 0 : THREE.MathUtils.clamp(-low, 0, .09);
   }
   return lifts[key];
+}
+
+// The same for a full avatar whose feet are not planted (22 m and more away): measured once per clip on a spare rig.
+const spare = new WeakMap();
+function restingLift(tpl, key) {
+  if (tpl.soleLift?.[key] !== undefined) return tpl.soleLift[key];
+  if (!tpl.clips[key] || !tpl.gaits?.[key] && !STANDS.test(key)) return 0;
+  let rig = spare.get(tpl);
+  if (!rig) { const root = SkeletonUtils.clone(tpl.root); root.position.set(0, 0, 0); root.rotation.set(0, 0, 0); root.scale.setScalar(1); spare.set(tpl, rig = { root, mixer: new THREE.AnimationMixer(root) }); }
+  return soleLift(tpl, key, rig.root, rig.mixer);
 }
 
 // SkeletonUtils.clone gives every skinned mesh of a person its own copy of the same skeleton: body and
@@ -974,6 +986,19 @@ export class Avatar {
     });
   }
 
+  // Too far away for each foot to be planted: the whole body stands as high as its clip needs, as the baked tiers do.
+  // Without this the shoes of everybody 22 to 36 m away were 5 to 8 cm down in the paving.
+  raise(name, dt) {
+    const hips = this.bones.Hips; if (!hips) return;
+    this.hipDrop = THREE.MathUtils.damp(this.hipDrop || 0, restingLift(this.tpl, name) * this.root.scale.x, 12, dt);
+    for (const f of this.feet) { f.weight = 0; f.planted = false; }
+    if (Math.abs(this.hipDrop) < 1e-4) return;
+    hips.getWorldPosition(want3).y += this.hipDrop;
+    (this.hipFrom ||= new THREE.Vector3()).copy(hips.position); this.hipSet = true;
+    hips.position.copy(hips.parent.worldToLocal(want3));
+    hips.updateMatrixWorld(true);
+  }
+
   // Standing still: a foot left out of place by the last stride of a stop, or by turning on the spot, takes a
   // short lifted step back under the body (one foot at a time, the furthest first), as a person settles into
   // their stance or shuffles round when turning, instead of holding a frozen mid-stride split or twisting on
@@ -1220,7 +1245,9 @@ export class Avatar {
     if (stance > 0.01) this.fightFeet(dt, stance);
     else {
       for (const f of this.feet) f.ok = false;
-      if (lockFeet) this.plantFeet(want, phase, dt, groundAt, motion);
+      // somebody pacing with a phone or serving at a cart has no planted feet either
+      if (motion.afar && (!lockFeet || !this.tpl.gaits[want] && !motion.standing)) this.raise(want, dt);
+      else if (lockFeet) this.plantFeet(want, phase, dt, groundAt, motion);
     }
     if (this.pt > 0) {
       this.pt += dt;

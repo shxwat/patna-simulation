@@ -1,7 +1,7 @@
 // Counter fronts face the station. One shared box batch for the sheet-metal
 // shells, shelves, snack packets, drinks, shutters and striped awnings.
 import * as THREE from 'three';
-import { forecourtAt, FC_FRONT } from './forecourt.js';
+import { forecourtAt, FC_FRONT, KIOSKS } from './forecourt.js';
 
 export function stationKiosks(scene, world, stalls) {
   const shops = [
@@ -15,9 +15,9 @@ export function stationKiosks(scene, world, stalls) {
   const parts = [], bulbs = [];
   const yaw = Math.atan2(-FC_FRONT[0],-FC_FRONT[1]);
   let i = 0;
-  for (const [start,u] of [[-69,43],[-29,43],[27,45],[52,45]]) {
+  for (const [start,u] of KIOSKS.rows) {
     for (let k=0;k<3;k++,i++) {
-      const s = start+k*3.85, [x,z] = forecourtAt(s,u);
+      const s = start+k*KIOSKS.step, [x,z] = forecourtAt(s,u);
       const h = 3.18+(i%3)*.09, color = paint[i%paint.length];
       function box(dx,y,front,w,height,depth,tint,tilt=0) {
         const [a,b] = forecourtAt(s+dx,u-front);

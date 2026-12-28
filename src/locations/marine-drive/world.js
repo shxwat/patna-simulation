@@ -1346,7 +1346,10 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
       return deck !== null && Math.abs(deck-y) < .7 && deck - terrain.at(x,z) > 1.2 ? null : bounds(x,z,r,foot,prevX,y);
     };
     W.update = (time,dt=1/60,deferRiver=false) => { sim(time,dt,deferRiver); district.simulate(dt,time); };
-    W.walkAt = (x,z,y,ground) => district.walkSurface(x,z,y) ?? walk(x,z,y,ground);
+    W.walkAt = (x,z,y,ground) => {
+      const h = district.walkSurface(x,z,y) ?? walk(x,z,y,ground), paved = district.pavingAt(x,z);
+      return paved !== null && paved > h && paved < h + .5 ? paved : h;
+    };
     const update = W.updateScenery;
     W.updateScenery = (camera, dt, actor) => { update(camera, dt, actor); district.update(camera, dt, actor); };
   }

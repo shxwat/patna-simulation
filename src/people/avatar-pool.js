@@ -325,7 +325,8 @@ export class AvatarPool {
           gesture: f || down ? null : p.gesture?.kind ? p.gesture : p.mode === 'stand' ? p.attention?.gesture : null,
           phase: p.phase ?? p.ph,
           groundAt: levelAware ? this._boundGround : groundAt,
-          lockFeet: d2 < 22 ** 2 && !down,
+          lockFeet: d2 < (p.mode === 'stand' ? 36 : 22) ** 2 && !down,   // who stands still can have a kerb between the feet
+          afar: !down,
           onStep: d2 < 12 ** 2 && !down ? this.onStep : undefined,
           fighting: p.mode === 'fight',
           flinch: p.flinch,

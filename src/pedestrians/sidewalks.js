@@ -155,7 +155,10 @@ export class SidewalkCrowd {
   roomAt(x, z, verge) {
     if (!this.walksHere(x, z, verge)) return false;
     const base = this.world.groundAt(x, z);
-    return verge || !this.blocked(x, z, .3, this.world.walkAt(x, z, base, base));
+    if (verge) return true;
+    const y = this.world.walkAt(x, z, base, base);
+    // a ramp, a flyover's barrier and the station hold people off as well: they are no walls in the list
+    return !this.blocked(x, z, .3, y) && !this.world.bounds?.(x, z, .25, true, x, y);
   }
 
   // The line of a footpath comes from the map, and a railing can stand right on it for a whole street. Such a point

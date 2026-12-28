@@ -304,7 +304,7 @@ export function stationCrowdLayout(W, quality, ctx, stalls = [], R = rng(9119)) 
       if (p.lx !== undefined) { p.x = p.lx; p.z = p.lz; if (p.mode === 'walk') p.path.length = 0; }
     },
     toRail() {},
-    standY(p) { return standAt(p.x, p.z, p.y); },
+    standY(p) { return standAt(p.x, p.z, p.y) + (p.mode === 'sit' && p.floor ? .02 : 0); },
     decide(p, { go, stand, sitBack }) {
       const a = p.area; if (!a) return false;
       // ran and left the case behind: go back for it, unless there is no way to it
@@ -330,7 +330,7 @@ export function stationCrowdLayout(W, quality, ctx, stalls = [], R = rng(9119)) 
           if (s) {
             if (Math.hypot(s.x - p.x, s.z - p.z) > 0.6) { go([{ x: s.x, z: s.z }]); return true; }
             p.look = s.look;
-            if (p.floor) { p.y = standAt(p.x, p.z, p.y) - 0.04; p.act = 'sitG'; sitBack(); return true; }
+            if (p.floor) { p.y = this.standY(p); p.act = 'sitG'; sitBack(); return true; }
             if (p.G) { stand(1e9, 1e9, s.look); return true; }
             stand(10, 50, s.look);
             if (!p.phone && R() < 0.2) p.act = 'crouch';
@@ -374,7 +374,7 @@ export function stationCrowdLayout(W, quality, ctx, stalls = [], R = rng(9119)) 
     };
     const some = () => { const k = R(); return k < 0.42 ? 'trolley' : k < 0.76 ? 'airbag' : 'sack'; };
     const wheel = (p) => { p.look ??= p.yaw; p.case = put(p, 'trolley', -0.6, 0.24, p.yaw); if (p.case) p.case.wheeled = true; };
-    const sitDown = (p) => { p.floor = true; p.mode = 'sit'; p.act = 'sitG'; p.timer = 1e9; p.y -= 0.04; };
+    const sitDown = (p) => { p.floor = true; p.mode = 'sit'; p.act = 'sitG'; p.timer = 1e9; };
     // somebody on their own: standing by a bag, on the ground with their back to it, or just waiting
     const waiting = (x, z, look) => {
       const p = add('wait', x, z, { look, yaw: look }); if (!p) return;
@@ -396,7 +396,7 @@ export function stationCrowdLayout(W, quality, ctx, stalls = [], R = rng(9119)) 
         if (j < 2) put(p, some(), sit ? -0.55 : -0.32, sit ? 0.15 : 0.4);
       }
       if (!G.mem.length) return;
-      if (sit) things.add('sheet', x, standAt(x, z, G.mem[0].y + 0.04), z, rr(0, 3), G.mem[0]);
+      if (sit) things.add('sheet', x, standAt(x, z, G.mem[0].y), z, rr(0, 3), G.mem[0]);
       groups.push(G);
     };
     const n = Math.round(a.area * a.density * (quality.low ? 0.5 : 1));
