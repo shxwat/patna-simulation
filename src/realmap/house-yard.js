@@ -51,7 +51,7 @@ const THINGS = {
   } },
   heap: { u: .8, v: .42, h: 0, make(K, T, p, q) { lump(K, T.Y, p.x, p.y - .16, p.z, .86, .54 + q * .14, .56, Math.atan2(p.uz, p.ux), q * 91, q < .5 ? C(0xa8946c) : C(0x9a8a78)); } },
   sacks: { u: .62, v: .32, h: .4, make(K, T, p, q) { for (let k = 0; k < 5; k++) { const [x, z] = p.at((k < 3 ? k - 1 : k - 3.5) * .4, 0); lump(K, T.Y, x, p.y + (k < 3 ? 0 : .17), z, .21, .19, .32, Math.atan2(p.uz, p.ux), q * 60 + k, SACK, 2); } } },
-  chairs: { u: .55, v: .27, h: 0, make(K, T, p, q) {
+  chairs: { u: .55, v: .27, h: .85, make(K, T, p, q) {
     for (const s of [-.3, .3]) {
       const c = of(CHAIR, q), at = (u, v) => p.at(s + u, v), [x, z] = at(0, 0), b = at(0, -.2);
       K.obox(T.Y, x, p.y + .42, z, p.ux, p.uz, .22, .018, .21, c, true); K.obox(T.Y, b[0], p.y + .65, b[1], p.ux, p.uz, .21, .2, .015, c);

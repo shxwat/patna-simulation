@@ -368,6 +368,7 @@ export function createCameraRig({
       const body = inTransfer ? interaction.pv : car;
       cameraAnchor.set(px, mounted ? body.y + body.dims.H + 0.24 : py + 1.5, pz);
       easeCameraObstruction(mounted ? body : tgt, cameraAnchor, camera.position, dt);
+      if (!mounted) world.sprayGarages?.keepLensInside(cameraAnchor, camera.position, look);
       camera.lookAt(look);
       fov = 54 + motionAmount * Math.min(9, spd * 0.21);
     } else if (m === 2) {

@@ -189,6 +189,9 @@ export function createTouch({ enabled, press, onFirstTouch }) {
   return {
     state,
     reset,
+    setDriveIn(seated) {
+      if (root && labels.use.hidden !== seated) labels.use.hidden = seated;
+    },
     setMode(next) { if (next !== mode) { reset(); mode = next; state.crouch = false; relabel(); } },
     // what the two on-foot buttons do right now, when it is not the usual thing
     setActions(use, jump) {

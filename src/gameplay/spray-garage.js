@@ -3,12 +3,10 @@ import { A, pbrTop } from '../core/assets.js';
 import { merge, paint } from '../core/geo.js';
 import { SHED, SPRAY_LOTS } from './spray-lots.js';
 
-// Drive-in garages: the car goes in, the shutter comes down, coloured spray pours out of the vents and
+// Drive-in garages: the car goes in, the shutter comes down, a fine mist drifts out of the vents and
 // the car leaves repaired and cleaned in the very paint it came in with.
 // The tins on the workbench: colours seen on cars in Patna.
 const TINS = [0xe9e8e2, 0x9c1016, 0x123a7c, 0x0c0d10, 0xa7abaf, 0xb8480f, 0x174a31, 0xa58a5c, 0x3f7fa8, 0x4d0d1c, 0xc79312, 0x4a4e54];
-// The gas has the colours of Holi.
-const GAS = [0xff2f86, 0x21c6ff, 0xffd21f, 0x37d65a, 0xff7a18, 0x9a4dff].map((c) => new THREE.Color(c));
 
 const { W, D } = SHED, H = 4.15, WALL = 0.2, FLOOR = 0.045;
 const DOOR_W = 4.2, DOOR_H = 3.35, HW = W / 2, HD = D / 2;
@@ -32,18 +30,19 @@ export function sprayGarages(scene, world) {
     if (Number.isFinite(y)) garages.push(build(scene, world, { ...site, y }, materials));
   }
   const gas = gasCloud(scene);
-  let job = null, barred = null;
+  let job = null, barred = null, inBay = false;
 
   const local = (g, p) => {
     const dx = p.x - g.x, dz = p.z - g.z;
     return [dx * g.c - dz * g.s, dx * g.s + dz * g.c];
   };
   // The whole car is clear of the shutter: it comes down behind the bumper, never through it.
-  function parkedIn(g, car) {
+  function inDoorway(g, car, fullyInside) {
     if (Math.abs(car.y - g.y) > 1.6) return false;
     const [u, v] = local(g, car), a = car.yaw - g.yaw;
     const long = Math.abs(Math.cos(a)) * car.dims.L / 2 + Math.abs(Math.sin(a)) * car.dims.W / 2;
-    return Math.abs(u) < DOOR_W / 2 && v + long < SHUTTER - 0.08 && v > -HD;
+    return Math.abs(u) < DOOR_W / 2 && v > -HD &&
+      (fullyInside ? v + long < SHUTTER - 0.08 : v - long < HD);
   }
   const near = (p, r) => garages.find((g) => Math.hypot(g.x - p.x, g.z - p.z) < r) || null;
   const fits = (car) => car.dims.L < SHUTTER - BENCH - 0.35 && car.dims.W < DOOR_W - 0.5 && car.dims.H < DOOR_H - 0.1;
@@ -51,8 +50,33 @@ export function sprayGarages(scene, world) {
   return {
     list: garages,
     get busy() { return !!job && job.phase !== 'leave'; },
+    get inBay() { return inBay; },
     get framing() { return !!job; },
     get phase() { return job?.phase || ''; },
+    // A close wall can fall between the chase camera's obstruction samples.
+    // Keep a walking player's view inside the shed, clear of the ceiling.
+    keepLensInside(focus, eye, look) {
+      const g = near(focus, 7);
+      if (!g || focus.y < g.y || focus.y > g.y + H) return;
+      const [u, v] = local(g, focus);
+      if (Math.abs(u) >= HW - WALL || v <= -HD + WALL || v >= HD) return;
+      const [a, b] = local(g, eye);
+      // Leave the normal chase view alone when looking in through the open door.
+      if (b >= HD) {
+        const k = (HD - v) / (b - v);
+        if (Math.abs(u + (a - u) * k) < DOOR_W / 2 - .25 &&
+            focus.y + (eye.y - focus.y) * k < g.y + DOOR_H - .2) return;
+      }
+      const side = HW - WALL - .2;
+      const x = THREE.MathUtils.clamp(a, -side, side);
+      const z = THREE.MathUtils.clamp(b, -HD + WALL + .2, HD - .55);
+      eye.x = g.x + x * g.c + z * g.s;
+      eye.z = g.z - x * g.s + z * g.c;
+      // Against a wall, lift the view rather than hiding inside the avatar.
+      const lift = 1 - THREE.MathUtils.smoothstep(Math.hypot(x - u, z - v), .4, 1.6);
+      eye.y = Math.min(g.y + H - .45, Math.max(eye.y, focus.y + 1.9 * lift));
+      look.lerp(focus, lift * .5);
+    },
     // paved plots carry no grass or litter
     pavedAt(x, z) {
       for (const g of garages) {
@@ -70,26 +94,28 @@ export function sprayGarages(scene, world) {
       }
       return best;
     },
-    inside: (g, car) => parkedIn(g, car),
+    inside: (g, car) => inDoorway(g, car, true),
     /** Advances the job. `on` (main.js) = { ready, sound, hint, renew(colour or null to keep it, pose), done, left } */
     update(dt, car, on) {
       gas.update(dt);
+      // Keep the driver seated while crossing the doorway, including the
+      // approach before the shutter starts and the drive out after service.
+      const g = job?.g || (car && near(car, 16));
+      inBay = !!(car && g && on.ready && fits(car) && inDoorway(g, car, false));
       if (!job) {
-        const g = car && near(car, 16);
         if (!g) { barred = null; return; }
-        const inside = parkedIn(g, car);
+        const inside = inDoorway(g, car, true);
         if (barred === g) { if (!inside) barred = null; return; }
         if (!inside) {
           const [u, v] = local(g, car);
           if (Math.abs(u) < HW && v < HD + 9 && v > 0) on.hint(g, fits(car) ? 'Gaadi andar le jao' : 'Itni badi gaadi andar nahi aayegi');
           return;
         }
-        if (!on.ready || car.speed > 3.2) return;
+        if (!on.ready || !fits(car) || car.speed > 3.2) return;
         job = { g, car, phase: 'lower', t: 0, puff: 0 };
         on.sound('shutter', g.door);
         return;
       }
-      const { g } = job;
       job.t += dt;
       if (job.phase === 'lower') {
         g.setDoor(1 - Math.min(1, job.t / LOWER) ** 1.5);
@@ -133,6 +159,7 @@ export function sprayGarages(scene, world) {
       }
     },
     abort() {
+      inBay = false;
       if (!job) return;
       job.g.setDoor(1);
       barred = job.g;
@@ -371,12 +398,12 @@ function signBoard({ board: [name, street], look }) {
     sky.addColorStop(0, ground[0]); sky.addColorStop(1, ground[1]);
     g.fillStyle = sky; g.fillRect(0, 0, w, h);
     g.strokeStyle = face; g.lineWidth = 12; g.strokeRect(12, 12, w - 24, h - 24);
-    // a sprayed band of colour behind the gun
-    ['#ff2f86', '#ff7a18', '#ffd21f', '#37d65a', '#21c6ff'].forEach((c, i) => {
-      g.fillStyle = c; g.globalAlpha = 0.92;
-      g.beginPath(); g.moveTo(1130, 136); g.lineTo(1510, 26 + i * 44); g.lineTo(1510, 26 + (i + 1) * 44); g.closePath(); g.fill();
-    });
-    g.globalAlpha = 1;
+    // Match the pale mist coming from the bay.
+    const mist = g.createLinearGradient(1130, 0, 1510, 0);
+    mist.addColorStop(0, 'rgba(235,235,235,.95)');
+    mist.addColorStop(1, 'rgba(235,235,235,0)');
+    g.fillStyle = mist;
+    g.beginPath(); g.moveTo(1130, 136); g.lineTo(1510, 26); g.lineTo(1510, 246); g.closePath(); g.fill();
     g.fillStyle = '#dfe6ea';
     g.fillRect(1036, 106, 90, 40); g.fillRect(1050, 142, 32, 76); g.fillRect(1020, 88, 52, 24);
     g.fillStyle = '#b3271c'; g.fillRect(1066, 60, 42, 48);
@@ -447,20 +474,20 @@ function gasCloud(scene) {
     geo.setAttribute(name, a);
     return a;
   };
-  const centres = attribute('centre', 3), tints = attribute('tint', 3), shapes = attribute('shape', 3);
+  const centres = attribute('centre', 3), shapes = attribute('shape', 3);
   const mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, forceSinglePass: true,
     vertexShader: `
-      attribute vec3 centre, tint, shape;
-      varying vec2 at; varying vec3 colour; varying vec2 state;
+      attribute vec3 centre, shape;
+      varying vec2 at; varying vec2 state;
       void main(){
-        at=position.xy*2.; colour=tint; state=shape.yz;
+        at=position.xy*2.; state=shape.yz;
         vec4 view=modelViewMatrix*vec4(centre,1.);
         view.xy+=position.xy*shape.x;
         gl_Position=projectionMatrix*view;
       }`,
     fragmentShader: `
-      varying vec2 at; varying vec3 colour; varying vec2 state;
+      varying vec2 at; varying vec2 state;
       float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
       float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
         return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
@@ -469,9 +496,9 @@ function gasCloud(scene) {
         vec2 q=at*1.7+state.y*17.+state.x*.8;
         float n=noise(q)*.62+noise(q*2.3)*.38;
         float body=1.-smoothstep(.12,.98,length(at)+(n-.5)*.75);
-        float a=body*(1.-state.x)*smoothstep(0.,.08,state.x)*.95;
+        float a=body*(1.-state.x)*smoothstep(0.,.08,state.x)*.38;
         if(a<.004)discard;
-        gl_FragColor=vec4(mix(colour*.62,colour*1.15,n),a);
+        gl_FragColor=vec4(vec3(mix(.48,.78,n)),a);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -494,9 +521,6 @@ function gasCloud(scene) {
       const [x, z] = g.toWorld(u, v);
       Object.assign(p, { x, y: g.y + h, z, vx: du * g.c + dv * g.s, vz: -du * g.s + dv * g.c, vy: dy, seed: r(), size: 0.9 + r() * 0.7 });
       p.life = p.max = (1.5 + r() * 1.2) * (0.55 + 0.45 * strength);
-      // the colour changes in broad waves rather than speckles
-      const wave = i / 21 + (out === 2 ? 1.5 : 0) + r() * 0.6, a = Math.floor(wave) % GAS.length;
-      p.color = (p.color || new THREE.Color()).copy(GAS[a]).lerp(GAS[(a + 1) % GAS.length], wave % 1);
       mesh.visible = true;
     },
     update(dt) {
@@ -510,12 +534,11 @@ function gasCloud(scene) {
         p.vx *= slow; p.vz *= slow; p.vy = p.vy * slow + 0.42 * dt;
         p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
         centres.setXYZ(n, p.x, p.y, p.z);
-        tints.setXYZ(n, p.color.r, p.color.g, p.color.b);
         shapes.setXYZ(n++, p.size * (1 + age * 2.6), age, p.seed);
       }
       mesh.visible = n > 0;
       geo.instanceCount = n;
-      if (n) centres.needsUpdate = tints.needsUpdate = shapes.needsUpdate = true;
+      if (n) centres.needsUpdate = shapes.needsUpdate = true;
     },
   };
 }

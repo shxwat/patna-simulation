@@ -1311,10 +1311,12 @@ function serveGarage(dt) {
   garageJob.ready = started && !wasted && !police?.detained && !interactions.active && !story?.active &&
     engineState(car, t) !== 'fire' && (car.rigid?.up ?? 1) > .8;
   garages.update(dt, mode === 'car' && !captureFocus ? car : null, garageJob);
+  const seated = garages.busy || garages.inBay;
+  touch.setDriveIn(seated);
+  if (seated) once.delete('KeyF');
   if (!garages.busy) return;
   inputCache.up = inputCache.down = inputCache.steer = 0;
   inputCache.hand = true;
-  once.delete('KeyF');
 }
 walker.onFall = (speed) => hurt(fallDamage(speed));
 walker.onStruck = (v, speed) => {
@@ -1800,7 +1802,7 @@ function step(dt, draw = true, present = true) {
     hud.prompt(storyPrompt);
   } else if (mode === 'car') {
     hud.speed(car.speed * 3.6, vehicleName(car.variant) || carName(car.type));
-    hud.prompt(police.detained || touch.state.active || interactions.active || garages?.busy ? '' : car.blockedTime > .65 ? 'S  Back up · A/D  Turn' : car.speed < .9 && supportsInteraction(car) ? overturned(car) ? 'A/D  Rock · F  Climb out · R  Reset' : 'F  Get out' : '');
+    hud.prompt(police.detained || touch.state.active || interactions.active || garages?.busy ? '' : garages?.inBay ? (garages.framing ? 'W  Drive out' : 'Drive in slowly or back out') : car.blockedTime > .65 ? 'S  Back up · A/D  Turn' : car.speed < .9 && supportsInteraction(car) ? overturned(car) ? 'A/D  Rock · F  Climb out · R  Reset' : 'F  Get out' : '');
   } else {
     const n = tower?.prompt || tower?.airborne ? null : nearestEnterable();
     hud.prompt(tower?.prompt || (n && !police.detained && !interactions.active ? takeLabel(n) : ''));

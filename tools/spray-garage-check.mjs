@@ -100,16 +100,29 @@ try {
     Object.assign(g.car, { x: s.x, z: s.z }); tick(20);
     check(!G.busy, 'burning car accepted'); g.car.condition = null; g.hp = 100;
     tick(5); check(G.busy, 'accepted once the fire is out'); finish(); leave();
-    // 4. reset, horn, map and getting out during the job
-    await put(s, s.apron + 9); enter(); check(G.busy, 'second visit');
+    // 4. Pressing exit on the threshold must not interrupt entry.
+    await put(s, 5);
+    window.__press('KeyF'); tick(20);
+    check(G.inBay && !G.busy && g.mode === 'car' && !g.interactions.active, 'exited on approach');
+    enter(); check(G.busy, 'second visit');
     for (const k of ['KeyR', 'KeyF', 'KeyH', 'KeyC', 'KeyV']) {
       window.__press(k); tick(6);
       check(G.busy && g.mode === 'car' && Math.abs(local(s)[1]) < 5, k + ' left the job: ' + [G.phase, g.mode, local(s)]);
     }
+    for (let n = 0; n < 120 && G.phase === 'lower'; n++) tick(1);
+    check(G.phase === 'spray', 'missing spray');
+    window.__press('KeyF'); tick(20);
+    check(g.mode === 'car' && !g.interactions.active, 'exited during spray');
     finish();
-    // 5. getting out in the open garage gives the camera back
+    // 5. The shutter has opened but the driver stays seated until clear.
+    window.__press('KeyF'); tick(60);
+    check(g.mode === 'car' && G.inBay && !g.interactions.active, 'exited in the bay');
+    leave();
+    for (let n = 0; n < 120 && G.inBay; n++) tick(1, ['KeyW']);
+    tick(120, ['Space']);
+    check(!G.inBay, 'exit still blocked outside');
     window.__press('KeyF'); tick(260);
-    check(g.mode === 'foot' && !G.phase, 'on foot in the garage: ' + g.mode + ' ' + G.phase);
+    check(g.mode === 'foot' && !G.phase, 'on foot outside the garage: ' + g.mode + ' ' + G.phase);
     check(Math.hypot(g.camera.position.x - g.walker.x, g.camera.position.z - g.walker.z) < 7, 'camera follows on foot');
     window.__press('KeyF'); tick(260); check(g.mode === 'car', 'back into the car');
     leave();
