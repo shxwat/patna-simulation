@@ -144,7 +144,7 @@ export function streetClutter({ streets, groundAt, streetCls, blocked: built, re
       bar(P(-.17, .8), P(.38, .82), .015, paint); bar(P(-.05, .3), P(.4, .72), .015, paint); bar(P(.53, .34), P(.37, .95), .014, STEEL);
       const g = P(.35, .98), st = P(-.19, .91), rk = P(-.5, .74); K.obox(D, g[0], g[1], g[2], nx, nz, .26, .012, .012, STEEL); K.obox(D, st[0], st[1], st[2], ux, uz, .13, .03, .07, DARK, true); K.obox(D, rk[0], rk[1], rk[2], ux, uz, .19, .01, .07, DARK, true);
     }
-    T.solids.push([x, z, .28 * n - .1, .82, Math.atan2(ux, uz), y + base, .95]);
+    T.solids.push([x + nx * .1 + ux * .06, z + nz * .1 + uz * .06, .28 * n - .02, .94, Math.atan2(ux, uz), y + base, .95]);   // from handlebar to wall side, wheel to wheel
   }
   function bins(K, T, x, z, y, ux, uz) {   // the corporation's pair, one always overflowing
     const D = T.Y;

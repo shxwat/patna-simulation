@@ -28,3 +28,39 @@ export const driverFits = {
   Motorbike_02: fit(0, 0.76, -0.22, 1.79, 0.055, 1.02, 0.25, 0.25, 0.33, 0.14),
   Motorbike_03: fit(0, 0.74, -0.25, 1.83, 0.09, 1.03, 0.29, 0.29, 0.25, -0.34),
 };
+
+// Where passengers sit in the three-wheelers, in the same frame: cushion height, floor under the shoes, how far ahead of
+// the hips the feet stand, what an outer hand can hold on to, and which way the bench faces (yaw). In the order in
+// which the places fill up. `beside` is the edge of the driver's own seat: the driver moves over for them.
+export const benches = {
+  Auto: { roof: 1.6, size: 0.93, places: [
+    { x: 0.32, z: -0.56, y: 0.715, floor: 0.37, reach: 0.40 },
+    { x: -0.32, z: -0.56, y: 0.715, floor: 0.37, reach: 0.40 },
+    { x: 0, z: -0.41, y: 0.715, floor: 0.38, reach: 0.37 },
+    { x: 0.33, z: 0.38, y: 0.71, floor: 0.37, reach: 0.36, beside: true },
+  ] },
+  // The two rows face each other. They sit a little out of line, so that the feet stand beside each other.
+  Erick: { roof: 1.755, size: 0.93, places: [
+    { x: 0.27, z: -0.9, y: 0.85, floor: 0.39, reach: 0.37, grip: [0.516, 1.06, -0.6] },
+    { x: -0.19, z: -0.9, y: 0.85, floor: 0.39, reach: 0.37, grip: [-0.516, 1.06, -0.6] },
+    { x: -0.27, z: 0, y: 0.77, floor: 0.39, reach: 0.38, yaw: Math.PI, grip: [-0.516, 1.06, -0.3] },
+    { x: 0.19, z: 0, y: 0.77, floor: 0.39, reach: 0.38, yaw: Math.PI, grip: [0.516, 1.06, -0.3] },
+  ] },
+};
+// The rear bench of the cars whose cabin has one: where they sit on it, its height and the roof over their heads, measured
+// in the models. In the others there is only the floor, and the seat comes from occupants().
+const bench = (z, y, roof) => ({ z, y, roof });
+export const rears = {
+  M800: bench(-0.75, 0.48, 1.32), Omni: bench(-0.82, 0.76, 1.55), Eeco: bench(-0.9, 0.81, 1.7), Nano: bench(-0.78, 0.64, 1.59),
+  City: bench(-0.9, 0.52, 1.42), Ertiga: bench(-1.1, 0.66, 1.65), AmbyTaxi: bench(-0.86, 0.61, 1.47), Ambassador: bench(-0.86, 0.61, 1.47),
+  Innova: bench(-0.78, 0.74, 1.62), Bolero: bench(-0.76, 0.85, 1.71), ScorpioS11: bench(-0.98, 0.8, 1.85), Scorpio: bench(-1.05, 0.76, 1.75), Swift: bench(-0.93, 0.61, 1.45), Roxx: bench(-1.02, 0.97, 1.86),
+};
+export const BESIDE = -0.1;   // how far the driver moves over
+
+// The first empty place of a three-wheeler, or -1 where nobody else fits.
+export const freePlace = (v) => (benches[v.variant] || benches.Auto).places.findIndex((_, i) => !v.seats.some((s) => s.place === i));
+// A place on a bench as a seat record. seat-crew.js fits it to whoever sits there.
+export function benchSeat(variant, place, who, more) {
+  const { x, y, z, yaw = 0 } = (benches[variant] || benches.Auto).places[place];
+  return { x, y: y + 0.1, z, yaw, who, scale: 0.9, driver: false, place, ...more };
+}

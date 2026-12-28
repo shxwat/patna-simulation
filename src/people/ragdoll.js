@@ -149,6 +149,7 @@ export class Ragdoll {
     };
     const {world}=jobs;
     for (const wall of world.walkerWalls?.(x,z) || world.near(z)) {
+      if (wall.soft) continue;
       // Boundary segments preserve empty corners on concave buildings.
       if (wall.footprint) {
         const points=wall.footprint;

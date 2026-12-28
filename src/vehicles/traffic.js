@@ -7,7 +7,6 @@ import { repair, syncDents } from './damage.js';
 import { limitAcceleration, suspension } from '../sim/handling.js';
 import { lanePortals } from '../sim/portals.js';
 import { resolveVehicles, loose } from './vehicle-contact.js';
-import { MAX_FARES } from '../sim/fares.js';
 import { copyFinish } from '../vehicles/finish.js';
 import * as THREE from 'three';
 import { WET } from '../env/wet.js';
@@ -15,10 +14,11 @@ import { turn } from '../core/interp.js';
 import * as C from '../core/config.js';
 import { TYPES } from './vehicles.js';
 import { rng } from '../core/geo.js';
-import { A, TYRE_LIFT, variantFor, occupants, bikeRider, seatedPerson, loadHi, hasHighModel, tyrePatch } from '../core/assets.js';
+import { A, TYRE_LIFT, variantFor, occupants, loadHi, hasHighModel, tyrePatch } from '../core/assets.js';
 import { PlayerVehicle } from '../gameplay/player.js';
 import { boxesOverlap, circleOBB, sameLevel, vehicleBox } from '../core/collision.js';
 import { contactMaterial, vehicleCaster } from './vehicle-shadows.js';
+import { SeatCrew } from './seat-crew.js';
 import { lampLensMat, auxLampMat, beamMaterial, beamGeometry, beamSize, lampLevels, packLamps, tailPoolTexture, INDICATOR } from './vehicle-lamps.js';
 
 const R = rng(77 ^ (Number(new URLSearchParams(globalThis.location?.search).get('simSeed')) >>> 0));
@@ -136,8 +136,7 @@ export class Traffic {
         };
         v.speed = v.des * 0.8;
         v.seats = occupants(variant, type, vd, this.vehicles.length);
-        // the bike's rider (drawn as part of the bike model): the same person in every view and when they get off
-        if (type === 'bike') v.rider = bikeRider(variant);
+        v.rider = v.pillion = v.crew = null;   // who is on a bike: two-up.js
         v.lift = vd.lift;
         (byVar[variant] ||= []).push(v);
         this.vehicles.push(v);
@@ -158,6 +157,9 @@ export class Traffic {
       (byVar[v.variant] ||= []).push(v);
     }
     this.groups = [];
+    // everybody on and in the vehicles: two-up.js and seat-crew.js
+    this.crew = new SeatCrew(scene, this.vehicles.filter((v) => v.type === 'bike').length, this.vehicles.reduce((n, v) => n + v.seats.length, 0), quality);
+    this.crew.traffic = this;
     // lights4: lamp lenses look like lenses by day and glow from their own surface (per-instance emissive)
     this.headMat = lampLensMat(false, true);
     this.tailMat = lampLensMat(true, true);
@@ -168,6 +170,7 @@ export class Traffic {
       const near = this.batch(scene, vd, list.length, true);
       list.forEach((v) => {
         vehiclePlate(v);
+        if (v.type === 'bike' && !v.parked) this.crew.cast(v);
         v.renderNear = near;
         v.pcol = vd.paint ? vd.paint.clone() : v.type === 'bike' ? paintColor(SCOOTER_PAINTS, SCOOTER_SUM) : paintColor();
         v.wr = vd.parts.find((q) => q.r)?.r || 0.32;
@@ -183,38 +186,6 @@ export class Traffic {
     for (const [vd, list] of farGroups) {
       const far = this.batch(scene, vd, list.length, false);
       for (const v of list) v.renderFar = far;
-    }
-    // Keep the even passenger indices stable for boarding. Cache each fitted
-    // driver once per model and identity, not once per traffic vehicle.
-    const seatCounts = A.people.flatMap(() => [MAX_FARES, 0]);
-    const driverBatches = new Map(), drivers = [];
-    for (const v of this.vehicles) for (const seat of v.seats) {
-      seat.batch = seat.who * 2;
-      if (seat.driver) {
-        const key = v.variant + '/' + seat.who;
-        if (!driverBatches.has(key)) {
-          const id = seatCounts.length;
-          driverBatches.set(key, id);
-          drivers[id] = { who: seat.who, variant: v.variant };
-          seatCounts.push(0);
-        }
-        seat.batch = driverBatches.get(key);
-      }
-      seatCounts[seat.batch]++;
-    }
-    this.occupantGroups = seatCounts.map((n, id) => n ? {
-      n: 0,
-      meshes: seatedPerson(drivers[id]?.who ?? Math.floor(id / 2), drivers[id]?.variant ?? 'sitC').map((person) => {
-        const mesh = new THREE.InstancedMesh(person.geometry, person.material, n);
-        mesh.frustumCulled = false; mesh.count = 0; mesh.matrixAutoUpdate = false;
-        mesh.userData.noReflect = true;
-        mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-        scene.add(mesh);
-        return mesh;
-      }),
-    } : null);
-    for (const group of this.occupantGroups) if (group) {
-      for (const part of group.meshes) part.instanceMatrix = group.meshes[0].instanceMatrix;
     }
     // headlight beams on the road
     // low-beam pools that brighten the road under them, faded per car with distance
@@ -243,7 +214,6 @@ export class Traffic {
     this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._e = new THREE.Euler(); this._p = new THREE.Vector3(); this._s = new THREE.Vector3(1, 1, 1);
     this._o = {};
     this._carTransform = new THREE.Matrix4();
-    this._occupantTransform = new THREE.Matrix4();
     this._color = new THREE.Color();
     this.night = 1;
     this.dens = 1;
@@ -840,7 +810,7 @@ export class Traffic {
         let g = d - a.dims.L / 2 - ol;
         // On a bend the straight-ahead test sweeps across the kerb and the median, so a car parked
         // beside the road would hold up the lane forever. Measure along and across the lane instead.
-        if (turning) { if (d > 12) continue; }
+        if (turning) { if (d > 12 || (!(Math.abs(o.speed || 0) > .5) && !this.onTurn(a, o))) continue; }
         else if (!path.straight(a.s)) {
           const so = path.nearest(o.x, o.z, a.s, 30), q = path.sample(so, this._obsAt ||= {});
           const ox = o.x - q.x, oz = o.z - q.z, across = ox * Math.cos(q.yaw) - oz * Math.sin(q.yaw);
@@ -1038,6 +1008,26 @@ export class Traffic {
     const strip = vehicleBox(a, this._strip ||= {}), reach = 2;
     strip.x += fx * reach; strip.z += fz * reach; strip.hl += reach; strip.hw += .1;
     return boxesOverlap(strip, vehicleBox(b, this._stripB ||= {}));
+  }
+
+  // Whether something that stands still is in the way of the rest of a's corner. Straight ahead of the bonnet is the far
+  // kerb there, and whatever is parked on it.
+  onTurn(a, o) {
+    const edge = a.turnEdge;
+    if (!edge) return true;
+    const pose = this._turnPose ||= {}, wide = o.dims ? 0 : (o.r || .3) + .35;
+    if (!pose.dims) pose.dims = {};
+    pose.dims.W = a.dims.W + .16; pose.dims.L = a.dims.L + .3; pose.dims.H = a.dims.H;
+    const box = o.dims && vehicleBox(o, this._turnObs ||= {});
+    for (let f = a.turnProgress; f < 1.45; f += .15) {
+      const at = Math.min(1, f);
+      this.living.dispatch.nav.turn(edge, at, pose);
+      if (f > 1) { const on = (f - 1) * 8; pose.x += Math.sin(pose.yaw) * on; pose.z += Math.cos(pose.yaw) * on; }
+      if (box) { if (boxesOverlap(vehicleBox(pose, this._turnBox ||= {}), box)) return true; continue; }
+      const dx = o.x - pose.x, dz = o.z - pose.z, c = Math.cos(pose.yaw), s = Math.sin(pose.yaw);
+      if (Math.abs(dx * c - dz * s) < pose.dims.W / 2 + wide && Math.abs(dx * s + dz * c) < pose.dims.L / 2 + wide) return true;
+    }
+    return false;
   }
 
   // How far a can go before the rest of b's turn crosses in front of it, unless a is through first.
@@ -1428,6 +1418,9 @@ export class Traffic {
       // back and the other eases past.
       const facing = v.leadKind === 'side' && v.lead.lead === v && v.lead.leadKind === 'side' && v.speed < 1 && v.lead.speed < .2 &&
         Math.cos(v.yaw - v.lead.yaw) <= .91 && Math.max(v.stuck, v.lead.stuck) > 3;
+      // Something that does not drive off stands on the way round the corner.
+      if (v.turnProgress && v.turnEdge && v.leadKind === 'obs' && leadV < .3 && v.lead && v.lead.active === undefined && v.speed < .4 &&
+          !v.yieldTo && this.age - v.stillAt > 6) this.leaveTurn(v, path);
       const givesWay = facing && (v.gap < v.lead.gap || (v.gap === v.lead.gap && v.id > v.lead.id));
       if (facing && !givesWay) safe = Math.max(safe, .72);
       // pulling out round the stopped car it was stuck behind: creep on while the nose swings clear of it
@@ -1874,6 +1867,7 @@ export class Traffic {
       let model = this.detailPool.get(v.variant)?.pop();
       if (!model) {
         model = new PlayerVehicle(this.scene, v.type, v.variant, { traffic: true, plateId: v.plateId });
+        if (v.type === 'bike') this.crew.dismiss(model);   // before its materials are compiled
         if (this.warmModel) {
           model.group.visible = false;
           this.warmModel(model.group).then(() => { model._warmed = true; }).catch(() => { model._warmed = true; });
@@ -1913,7 +1907,7 @@ export class Traffic {
   // alpha blends each moving vehicle between its last two ticks (see src/core/interp.js)
   writeMatrices(alpha = 1) {
     const m = this._m, q = this._q, e = this._e, p = this._p, sc = this._s;
-    const col = this._color, carTransform = this._carTransform, seatTransform = this._occupantTransform;
+    const col = this._color, carTransform = this._carTransform;
     const night = this.lights ?? this.night, cam = this.cam, fogLamp = this.env?.fogLamp || 0;   // env-life: headlights on at dusk, in rain and fog
     const cx = cam.position.x, cz = cam.position.z;
     cam.updateMatrixWorld();
@@ -1923,7 +1917,7 @@ export class Traffic {
     let bi = 0, contacts = 0, tails = 0;
     const blinkPhase = this.age * BLINK_HZ, level = this._level ||= {};
     for (const g of this.groups) { g.n = 0; g.nearShadow = false; if (g.caster) g.caster.count = 0; }
-    for (const g of this.occupantGroups) if (g) g.n = 0;
+    this.crew.begin(this.age);
     const candidates = this._candidates ||= [];
     const candPool = this._candPool ||= [];
     candidates.length = 0;
@@ -2018,6 +2012,10 @@ export class Traffic {
         group.tail?.setColorAt(slot, col.setScalar(dead ? -1 : lamps.tail));
         group.aux?.setColorAt(slot, dead ? col.setRGB(0, 0, 0) : packLamps(col, sigL, sigR, fogOn, lamps.low, lamps.tail));
       }
+      if (v.type === 'bike' && !v.parked) {
+        this.crew.cast(v);
+        this.crew.draw(v, useDetail ? this.crew.saddle(detail) : carTransform, d, shadowOnly, useDetail ? v.steer || 0 : 0);
+      }
       if (!shadowOnly && d < 155) {
         p.set(v.x, renderY + .043, v.z);
         e.set(slope, v.yaw, 0, 'YXZ');
@@ -2025,13 +2023,7 @@ export class Traffic {
         (this._contactQ ||= new THREE.Quaternion()).setFromEuler(e);
         this.contacts.setMatrixAt(contacts++, m.compose(p, this._contactQ, sc));
       }
-      if (!shadowOnly && !far && d < (this.quality.high ? 81 : this.quality.low || this.quality.limited ? 25 : 58)) for (const seat of v.seats) {
-        const people = this.occupantGroups[seat.batch], i = people.n++;
-        seatTransform.makeScale(seat.scale, seat.scale, seat.scale);
-        seatTransform.setPosition(seat.x, seat.y, seat.z);
-        m.multiplyMatrices(carTransform, seatTransform);
-        people.meshes[0]?.setMatrixAt(i, m);
-      }
+      if (!shadowOnly && !far && d < (this.quality.high ? 81 : this.quality.low || this.quality.limited ? 25 : 58)) this.crew.sit(v, carTransform, d);
       // Use the road pitch from the contact patch, excluding body roll and dive.
       if (!v.parked && !dead && d < 145 && (night > .03 || (v.braking && WET.wet > .1))) {
         const half = v.dims.L * .5, dy = Math.sin(v.pitch || 0) * half;
@@ -2080,10 +2072,7 @@ export class Traffic {
       upload(tail?.instanceColor, n);
       upload(aux?.instanceColor, n);
     }
-    for (const g of this.occupantGroups) if (g) for (const mesh of g.meshes) {
-      mesh.count = g.n; mesh.visible = g.n > 0;
-      if (mesh === g.meshes[0]) upload(mesh.instanceMatrix, g.n);
-    }
+    this.crew.end();
     this.trails.count = tails; this.trails.visible = tails > 0; upload(this.trails.instanceMatrix, tails);
     if (tails) upload(this.trails.instanceColor, tails);
     this.contacts.count = contacts; this.contacts.visible = contacts > 0;

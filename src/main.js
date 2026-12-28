@@ -29,6 +29,7 @@ import { settings, saveSettings, autoQuality, laptopMode, canSave, hasCoarsePoin
 import { createMenu } from './ui/menu.js';
 import { createTouch } from './ui/touch.js';
 import { viewportPoint, viewportSize } from './core/game-viewport.js';
+import { riderAvatar } from './vehicles/two-up.js';
 import { Traffic } from './vehicles/traffic.js';
 import { createOfficerEyes } from './pedestrians/officer-face.js';
 import { Crowd } from './people/crowd.js';
@@ -38,7 +39,7 @@ import { CarReflections } from './render/car-reflections.js';
 import { boxesOverlap, circleOBB, sameLevel, vehicleBox, separatePedestrian } from './core/collision.js';
 import { TYPES } from './vehicles/vehicles.js';
 import { CHUNK_SIZE } from './stream/api.js';   // sim14: vehicles left behind are filed per chunk
-import { Avatar, PUNCH_CONTACT, PUNCH_LENGTH } from './people/people.js';
+import { PUNCH_CONTACT, PUNCH_LENGTH } from './people/people.js';
 import { HUD } from './ui/hud.js';
 import { Vitals } from './ui/gauges.js';
 import { impactEffects } from './render/impact.js';
@@ -57,7 +58,7 @@ import { Sound } from './audio/index.js';
 import { createFullMap } from './ui/fullmap.js';
 import { createFastTravel } from './ui/fast-travel.js';
 import { createSourceOverlay } from './ui/source-overlay.js';
-import { loadAll, loadHi, glassMarksAlpha, A, VARIANTS, seatedPerson, bikeRider, wearHelmet, streamPedestrians, releaseCast } from './core/assets.js';
+import { loadAll, loadHi, glassMarksAlpha, A, VARIANTS, bikeRider, streamPedestrians, releaseCast } from './core/assets.js';
 import { createCityLife, LIGHT } from './env/city-life.js';
 import { clothOf, dressedMaterial } from './pedestrians/clothes.js';
 import { remember, blendIn, blendOut } from './core/interp.js';
@@ -909,27 +910,22 @@ function promoteTraffic(v) {
   // rider, see bikeRider) or the car's seated driver, never a default stand-in
   const rider = v.type === 'bike' ? v.rider || bikeRider(v.variant) : null;
   const driver = v.seats?.[0] || { ...pv.driver.position, scale:pv.driver.scale.x, who:rider?.who ?? 1 };
-  const avatar = new Avatar(A.people[driver.who]);
+  const avatar = riderAvatar(rider || driver);
   avatar.shadow(true);
   scene.add(avatar.root);
-  if (rider?.helmet !== undefined) wearHelmet(avatar, rider.helmet);
-  pv.npc = { avatar, who:driver.who, helmet:rider?.helmet, scale:driver.scale, position:new THREE.Vector3(driver.x,driver.y,driver.z) };
+  if (v.pillion) traffic.crew.alight(v, pv, walker, (x, z) => interactions.pointClear(pv, x, z, .28, .25));
+  pv.npc = { avatar, who:driver.who, helmet:rider?.helmet, palette:(rider || driver).palette, scale:driver.scale, position:new THREE.Vector3(driver.x,driver.y,driver.z) };
   poseOccupant(pv, 1/60);
   for (const mesh of pv.riderMeshes || []) mesh.visible = false;
   pv.passengers = (v.seats || []).slice(1).map(st => {
     const g = new THREE.Group();
-    g.position.set(st.x,st.y,st.z); g.scale.setScalar(st.scale); g.userData.who = st.who;
-    // Door-equipped vehicles hand the same rig from the seat to the exit
-    // animation and then to the crowd. Ordinary traffic stays instanced.
-    if (pv.doors.size) {
-      const avatar = new Avatar(A.people[st.who]);
-      avatar.shadow(true);
-      avatar.seatPose('car', 1, new THREE.Vector3());
-      g.add(avatar.root);
-      g.occupant = avatar;
-    } else {
-      for (const mesh of seatedPerson(st.who,'sitC')) g.add(mesh.clone());
-    }
+    g.position.set(st.x,st.y,st.z); g.rotation.y = st.yaw || 0; g.scale.setScalar(st.scale); g.userData.who = st.who; g.userData.palette = st.palette;
+    // The same person in the same clothes, as a full rig: from the seat to the exit animation and then to the
+    // crowd. Ordinary traffic stays instanced.
+    const avatar = riderAvatar(st);
+    avatar.seatPose('car', 1, new THREE.Vector3());
+    g.add(avatar.root);
+    g.occupant = avatar;
     pv.body.add(g); return g;
   });
   traffic.hide(v);
@@ -995,13 +991,14 @@ const interactions = new VehicleInteractions({
     const npc = rider || v.npc;
     const heading = v.yaw - side * Math.PI * .5;
     crowd.leaveVehicle(npc, pos, heading, v.y, thrown || (v.type === 'bike' ? 'stumble' : false), { x:v.x, z:v.z, yaw:v.yaw });
+    if (npc.palette) crowd.people[crowd.people.length - 1].palette = npc.palette;
     if (rider) return;
     v.npc = null; v.taken = true;
   },
   // a front passenger put out with the driver: the seated figure's own person as a full rig
   unseat(v, group) {
-    const who = group.userData.who;
-    const avatar = group.occupant || new Avatar(A.people[who]);
+    const { who, palette } = group.userData;
+    const avatar = group.occupant || riderAvatar({ who, palette });
     if (group.occupant) {
       scene.attach(avatar.root);
       group.occupant = null;
@@ -1009,7 +1006,7 @@ const interactions = new VehicleInteractions({
       avatar.shadow(true);
       scene.add(avatar.root);
     }
-    return { avatar, who, scale: group.scale.x };
+    return { avatar, who, palette, scale: group.scale.x };
   },
   reseat(rider) { rider.avatar.root.removeFromParent(); rider.avatar.dispose(); },
   sound: (event,x,y,z) => sound.contact(event,{x,y,z}),
@@ -1694,6 +1691,7 @@ function step(dt, draw = true, present = true) {
   const interacting = interactions.update(dt,mode,car,inputCache,camS.yaw + camS.uYaw,solidCars);
   // Entry/exit may have completed this tick. Police must target the new actor.
   if (mode !== beforeMode && !captureFocus) focus = mode === 'car' ? car : walker;
+  traffic.crew.step(dt, crowd, world);
   for (const p of parked) if (p.npc && !(p.interaction?.phase === 'vacate' && p.interaction.npcStand)) poseOccupant(p,dt);
   if (mode === 'foot') {
     if (!police.detained && !interacting && !storyLock && beforeMode === 'foot' && !tower?.drive(dt, inputCache)) walker.update(dt, inputCache, camS.yaw + camS.uYaw, world, traffic, solidCars, crowd.nearby(walker.x, walker.z, walker.y, 1.6));

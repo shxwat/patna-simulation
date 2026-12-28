@@ -111,7 +111,7 @@ export class Roadside {
       const x = at.x, z = at.z;
       if (!dispatch.crew.clear(at, { ...at, x: v.x + (x - v.x) * .98, z: v.z + (z - v.z) * .98 }, blocks)) continue;
       const out = v.yaw + side * Math.PI / 2;
-      const p = person({ ...at, zone: 'road', tpl: seat.who, visualTpl: seat.who, s: seat.scale, mode: 'stand', act: 'idle', yaw: out, look: out,
+      const p = person({ ...at, zone: 'road', tpl: seat.who, visualTpl: seat.who, palette: seat.palette, s: Math.max(.95, seat.scale), mode: 'stand', act: 'idle', yaw: out, look: out,
         v: 1.5, spd: 0, path: [], timer: .4, hp: 3, pin: true, driver: true, side, ...how });
       crowd.initPerson(p);
       crowd.people.push(p);

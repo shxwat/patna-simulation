@@ -81,6 +81,32 @@ const legOf = (av, i, point, bend, weight = 1) => {
   if (f?.ankle) reach(f.thigh, f.shin, f.ankle, point, bend, weight);
 };
 
+// The shoe comes down flat, its sole on the road and not through it.
+function flatten(av, i, point, bend, floor, weight) {
+  const f = av.feet[i];
+  if (!f?.ankle || !av.sole) return;
+  for (let pass = 0; pass < 3; pass++) {
+    av.levelShoe(f, weight);
+    const under = floor + .004 - av.soleY(i);
+    if (under <= .001 || pass > 1) return;
+    f.ankle.getWorldPosition(point); point.y += under; legOf(av, i, point, bend);
+  }
+}
+
+// Arms that hang while he is still low are bent enough to keep the fingers off the road.
+function clearHand(av, name, floor, svc, weight) {
+  const wristBone = av.bones[name + 'Hand'], tipBone = av.bones[name + 'HandMiddle3'];
+  if (!wristBone || !tipBone) return;
+  for (let pass = 0; pass < 2; pass++) {
+    tipBone.getWorldPosition(tmp); wristBone.getWorldPosition(hand);
+    const under = svc.ground(tmp.x, tmp.z, floor + .6) + .03 - Math.min(tmp.y, hand.y - .02);
+    if (under <= 0) return;
+    hand.y += under * weight;
+    av.bones[name + 'ForeArm'].getWorldPosition(pole).sub(hand); pole.y = Math.abs(pole.y) * .3;
+    limb(av, name, ARM, hand, pole, 1);
+  }
+}
+
 // One tick. svc: { walker, ground(x, z, y), prepare(pos, yaw, dt, scale), sound(name, x, y, z) }.
 // Returns true once he stands beside the wreck.
 export function stepWreckExit(j, dt, svc) {
@@ -171,7 +197,8 @@ function climb(j, t, dt, svc, av, yaw, scale, door) {
       if (fall < 1) foot.y = Math.max(foot.y, hip.y - .86, land.y + ankle);
     }
     pole.set(dir.x, .3, dir.z);
-    legOf(av, i, foot, pole, smoothstep(t, .2, .6) * (1 - smoothstep(t, T.end - .3, T.end)));
+    legOf(av, i, foot, pole, smoothstep(t, .2, .6));
+    flatten(av, i, foot, pole, fall > 0 ? land.y : svc.ground(foot.x, foot.z, v.rigid.floor + .6), smoothstep(fall, .4, .9));
   }
   // hands: on both rims of the doorway, then beside him on the car's side, out for balance as he drops
   const hold = smoothstep(t, T.rise - .55, T.rise - .1) * (1 - smoothstep(t, T.sill - .15, T.sill + .1));
@@ -249,7 +276,9 @@ function crawl(j, t, dt, svc, av, yaw, scale) {
     const plant = smoothstep(rise, i ? .02 : .22, i ? .34 : .58);
     knee.set(toe[i].x, land.y + ankle, toe[i].z);
     foot.lerp(knee, plant); foot.y += .16 * Math.sin(Math.PI * plant);
-    legOf(av, i, foot, pole.set(dir.x * lerp(.25, 1, plant), lerp(-1, .3, plant), dir.z * lerp(.25, 1, plant)), down * (1 - smoothstep(rise, .86, 1)));
+    legOf(av, i, foot, pole.set(dir.x * lerp(.25, 1, plant), lerp(-1, .3, plant), dir.z * lerp(.25, 1, plant)), down);
+    flatten(av, i, foot, pole, plant > .5 ? land.y : svc.ground(foot.x, foot.z, floor + .6), smoothstep(plant, .5, 1));
+    clearHand(av, name, floor, svc, down);
   }
   if (!j.landed && t > ROOF.drop * .7) { j.landed = true; svc.sound('land', v.x, v.y, v.z); }
   settle(svc.walker, land, yaw, hip, rise);

@@ -46,6 +46,8 @@ export function medianRuns(world,{main,minGap,maxGap},emit) {
     const px=x-s.tz*off,pz=z+s.tx*off, y=world.terrainAt(px,pz);
     // A car turns into a drive-in garage across the whole road: the median is cut there.
     if(SPRAY_LOTS.some(g=>{ const u=px-g.x,v=pz-g.z,c=Math.cos(g.yaw),n=Math.sin(g.yaw); return Math.abs(u*c-v*n)<6.5 && u*n+v*c>0 && u*n+v*c<20; }))return;
+    // Bailey Road: cars turn round behind the end of the divider and need its first metres to straighten up.
+    if(Math.hypot(px+1776,pz+3714.5)<6)return;
     // Leave junctions, ramps, marked cross streets and service accesses open.
     for(const b of nearby){
       if(b.road===s.road || b.road===pair.road)continue;

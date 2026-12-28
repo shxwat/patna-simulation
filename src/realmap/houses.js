@@ -1,3 +1,4 @@
+import { frameBudget } from '../core/frame-budget.js';
 import { nearGate } from './maidan-gates.js';
 import { frontageIndex } from './localities.js';
 // Real OSM / Microsoft footprints dressed as Patna houses (the same facade atlas, paints and roof clutter
@@ -21,7 +22,7 @@ import { onSprayLot } from '../gameplay/spray-lots.js';
 import { BOARD_SHELF, BOARD_TRADES, SIGN, signMaterial } from './sign-art.js';
 import { glowTexture, lightPool } from '../core/tex.js';
 import { boardFor, hoarding, posterRow, projectingSign, shopFront, shopLight, sign, wallPainting } from './shop-front.js';
-import { streetClutter, roadside } from './street-clutter.js';
+import { pavingAt, streetClutter, roadside } from './street-clutter.js';
 import { mast, plotScrub, yardLife } from './house-yard.js';
 import { underJunctionSpan } from './junction-spans.js';
 import { accentOf, cable, coil, drainPipe, flatBalcony, livedSurface, streetFronts, wallCables } from './facade-life.js';
@@ -92,7 +93,7 @@ export function specFor(b, landmark) {
 class PolyKit extends HouseKit {
   constructor() { super({ ground: GROUND }); this.at(0, 0, 0); this.cx = 0; this.tiles = new Map(); }
   tile() {
-    if (!this.T) this.T = { W: new KBuf(true), D: new KBuf(false, true), Y: new KBuf(false), G: new KBuf(true), S: new KBuf(true), L: new KBuf(true), E: new KBuf(true), O: new AOBuf(), solids: [], treads: [], pads: [], boards: [], yards: [] };
+    if (!this.T) this.T = { W: new KBuf(true), D: new KBuf(false, true), Y: new KBuf(false), G: new KBuf(true), S: new KBuf(true), L: new KBuf(true), E: new KBuf(true), O: new AOBuf(), solids: [], treads: [], pads: [], heaps: [], boards: [], yards: [] };
     return this.T;
   }
 }
@@ -1038,7 +1039,8 @@ export function realHouses(scene, { buildings, groundAt, streets, pois, streetCl
     if (!J.poles) { poles(K, t.k); J.poles = true; J.T = K.T; if (performance.now() > until) { K.T = null; return false; } }
     if (clutter && !J.cluttered) {
       J.clutter ||= clutter(K, Math.floor(t.x / TILE), Math.floor(t.z / TILE));
-      do { J.cluttered = J.clutter.next().done; J.T = K.T; if (performance.now() > until) { K.T = null; return false; } } while (!J.cluttered);
+      J.from ??= K.tile().Y.P.length;
+      do { J.cluttered = J.clutter.next().done; J.T = K.T; J.from = heapsIn(K.T, J.from); if (performance.now() > until) { K.T = null; return false; } } while (!J.cluttered);
     }
     J.T = K.T; K.T = null;
     while (J.p < PARTS.length) {
@@ -1050,6 +1052,23 @@ export function realHouses(scene, { buildings, groundAt, streets, pois, streetCl
       if (J.p < PARTS.length && performance.now() > until) return false;
     }
     return true;
+  };
+  // Sweepings, tied bags and sand lie low and stop no wheel. People on foot go round them, or their shoes are in the
+  // heap: a box for each of them out of the points that the last stretch of street has just added. Returns where it ends.
+  const heapsIn = (T, from) => {
+    const { a, length } = T.Y.P, groups = [], floors = new Map();
+    for (let i = from; i < length; i += 3) {
+      const x = a[i], z = a[i + 2], cell = Math.round(x * 2) * 1e5 + Math.round(z * 2);
+      if (!floors.has(cell)) floors.set(cell, groundAt(x, z) + pavingAt(x, z));
+      const h = a[i + 1] - floors.get(cell); if (h < .05) continue;
+      let g = groups.find((o) => x > o.x0 - .6 && x < o.x1 + .6 && z > o.z0 - .6 && z < o.z1 + .6);
+      if (!g) groups.push(g = { x0: x, x1: x, z0: z, z1: z, top: h, y: floors.get(cell) });
+      g.x0 = Math.min(g.x0, x); g.x1 = Math.max(g.x1, x); g.z0 = Math.min(g.z0, z); g.z1 = Math.max(g.z1, z); g.top = Math.max(g.top, h);
+    }
+    // what stands higher (a bin, a post, a stall) has a wall of its own
+    for (const g of groups) if (g.top < .75 && Math.max(g.x1 - g.x0, g.z1 - g.z0) < 3.2 && Math.min(g.x1 - g.x0, g.z1 - g.z0) > .25)
+      T.heaps.push([(g.x0 + g.x1) / 2, (g.z0 + g.z1) / 2, (g.x1 - g.x0) / 2, (g.z1 - g.z0) / 2, 0, g.y, g.top]);
+    return length;
   };
   const show = [];   // completed tiles awaiting their offscreen uploads
   // Goods and brick stacks are solid only while their tile is on show.
@@ -1090,7 +1109,7 @@ export function realHouses(scene, { buildings, groundAt, streets, pois, streetCl
     }
     return top;
   };
-  const solidify = (t) => { tread(t); t.treads?.forEach(layStep); t.pads?.forEach(layStep); t.solid = (t.solids || []).map((o) => api.addSolid?.(...o)).filter(Boolean); };
+  const solidify = (t) => { tread(t); t.treads?.forEach(layStep); t.pads?.forEach(layStep); t.solid = (t.solids || []).map((o) => api.addSolid?.(...o)).filter(Boolean); t.heaped = (t.heaps || []).map((o) => api.addHeap?.(...o)).filter(Boolean); };
   const begin = (t) => { K.job = { t, i: 0, y: 0, poles: false, p: 0, T: null, out: [] }; };
   const publish = mesh => {
     scene.tileBounds?.add(mesh);
@@ -1100,6 +1119,8 @@ export function realHouses(scene, { buildings, groundAt, streets, pois, streetCl
     for (const m of t.meshes) { scene.tileBounds?.remove(m); scene.remove(m); m.geometry.dispose(); }
     t.meshes = t.yard = null;
     if (t.solid?.length) api.removeSolids?.(t.solid);
+    if (t.heaped?.length) api.removeHeaps?.(t.heaped);
+    t.heaped = null;
     if (t.solid) { t.treads?.forEach(liftStep); t.pads?.forEach(liftStep); }
     treadTown(t.x - TILE / 2, t.z - TILE / 2, TILE, null);
     t.solid = null;
@@ -1189,11 +1210,13 @@ export function realHouses(scene, { buildings, groundAt, streets, pois, streetCl
       }
       // A house missing next to the player (after a jump, or at speed) is worth more of the frame than one at the horizon.
       const next = K.job?.t || pending[cursor]?.[1], beside = next && Math.hypot(next.x - cam.x, next.z - cam.z) < TILE * 1.6;
-      const until = force ? Infinity : start + (this.rush ? 24 : stats.live < 5 || beside ? 6.0 : BUDGET);
+      // A district or a street tile has just taken its share of this very frame: only a little on top of it.
+      const share = stats.live < 5 || beside ? 6.0 : BUDGET;
+      const until = force ? Infinity : start + (this.rush ? 24 : frameBudget.busy ? Math.min(1.5, share) : share);
       while (K.job || cursor < pending.length) {
         if (!K.job) begin(pending[cursor++][1]);
         if (!work(until)) break;
-        const t = K.job.t, out = K.job.out; t.solids = K.job.T?.solids; t.treads = K.job.T?.treads; t.pads = K.job.T?.pads; K.job = null;
+        const t = K.job.t, out = K.job.out; t.solids = K.job.T?.solids; t.treads = K.job.T?.treads; t.pads = K.job.T?.pads; t.heaps = K.job.T?.heaps; K.job = null;
         t.meshes = out; stats.built++; stats.live++;
         if (force) { solidify(t); for (const m of out) publish(m); }
         else show.push({ tile: t, uploaded: 0 });

@@ -360,8 +360,9 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
       return solid.add(row[13], row[15], r, r, Math.atan2(row[3], row[1]), row[14] - .3, 3.2 * Math.hypot(row[5], row[6], row[7]));
     });
   }
-  function mount(data) {
-    const rows = data.filter(row => row[0] < kinds.length).map(row => fit(row)).filter(Boolean);
+  const fitted = (data) => data.filter(row => row[0] < kinds.length).map(row => fit(row)).filter(Boolean);
+  function mount(data, ready = false) {
+    const rows = ready ? data : fitted(data);
     if (!rows.length) return () => {};
     const boxes = trunks(rows);
     const rowsIn = rows.map((row) => [row[0], new THREE.Matrix4().fromArray(row, 1), new THREE.Color().fromArray(row, 17)]);
@@ -387,7 +388,7 @@ export function buildTrees({ land, streets, index, R, quality, extra = [], built
     };
   }
   const bake = () => kinds.flatMap(kd => kd.M.map((m,i) => [kd.k, ...m.elements, ...kd.tint[i].toArray()]));
-  return { mesh, group, count: n, focus, mount, bake, solid };
+  return { mesh, group, count: n, focus, mount, fitted, bake, solid };
 }
 // ---------------------------------------------------------------- plant cards (tools/blender/plant_cards.py)
 // 4 x 2 atlas of 1 m sprays, stem base at the bottom centre: 0 oleander, 1 oleander in flower, 2 bougainvillea,

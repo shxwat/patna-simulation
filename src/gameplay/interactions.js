@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { groundShoes } from '../people/shoe-contact.js';
+import { reach } from '../people/rig.js';
 import { bounds } from './player.js';
 import { circleOBB, vehicleBox } from '../core/collision.js';
 import { cabinAperture } from '../vehicles/cabin-entry.js';
@@ -42,6 +43,16 @@ const cabinKeys = [0,1,2,3,4].map(()=>new THREE.Vector3()), footKey = new THREE.
 const cabinWorld = new THREE.Vector3(), cabinTo = new THREE.Vector3(), cabinFoot = new THREE.Vector3(), cabinPlant = new THREE.Vector3(), cabinPlant2 = new THREE.Vector3();
 
 const gripDirection = new THREE.Vector3(), gripSpan = new THREE.Vector3();
+const shoeFrom = new THREE.Vector3(), shoeToe = new THREE.Vector3(), shoeQ = new THREE.Quaternion(), shoeWas = new THREE.Quaternion(), shoeUp = new THREE.Vector3();
+const swing = new THREE.CatmullRomCurve3([0,1,2,3,4].map(() => new THREE.Vector3())), kneeWay = new THREE.Vector3();
+swing.arcLengthDivisions = 24;
+// Quickly up to one speed and down from it again.
+const evenly = (u) => .5 - Math.sin(Math.asin(1 - 2 * u) / 3);   // the time in a smoothstep: u is eased already
+const steady = (t) => t < .25 ? t * t / .375 : t > .75 ? 1 - (1 - t) * (1 - t) / .375 : (t - .125) / .75;
+// Which way the knee points while the far leg goes over (out from the machine, up, ahead): forward, out to the side
+// behind him, up over the saddle, forward again. Straight through from back to front it would flip over in one tick.
+const knees = new THREE.CatmullRomCurve3([[0,.18,1], [.9,.43,.03], [.67,.7,-.24], [.17,.95,.24], [-.31,.46,.83], [-.35,.64,.68], [-.69,.65,.32], [-.97,.11,.2], [-.2,.18,1]].map((k) => new THREE.Vector3(...k)), false, 'catmullrom');
+const seatedFoot = [0,1].map(() => ({ at: new THREE.Vector3(), turn: new THREE.Quaternion(), leg: [0,1,2].map(() => new THREE.Quaternion()) }));
 export class VehicleInteractions {
   constructor(services) {
     Object.assign(this, services);
@@ -445,13 +456,65 @@ export class VehicleInteractions {
     if (completed) this.complete(j.pv, j.exiting);
   }
 
-  prepareWalker(pos, yaw, dt, slot) {
+  prepareWalker(pos, yaw, dt, slot, planted = false) {
     const w = this.walker;
     w.x = pos.x; w.y = pos.y; w.z = pos.z; w.yaw = yaw;
     w.vx = w.vz = w.vy = w.speed = 0; w.ground = true; w._px = w.x;
     w.group.position.copy(pos); w.group.rotation.set(0,yaw,0,'YXZ');
     w.group.scale.setScalar(slot || 1);
-    w.av.move(0, dt, 'idle', 'walk', 0, {lockFeet:false, poise:1});
+    // Planted, the feet stay where he stopped, soles on the paving. Otherwise the caller places them.
+    w.av.move(0, dt, 'idle', 'walk', 0, planted ? {phase:w.phase, groundAt:(x,z,y)=>this.footing(x,z,y), standing:true, alignFeet:true, flatIdle:true, poise:1} : {lockFeet:false, poise:1});
+  }
+
+  // Sets one shoe down at (x, z), toes along `yaw`: level, or along a slope, and by its sole rather than its ankle.
+  // Where the leg is too short for that he stands on the toes.
+  shoeTo(av, index, x, z, yaw, level, weight = 1, lift = 0) {
+    const f = av.feet[index];
+    if (!f?.ankle || !f.toe || !av.sole) return;
+    const s = Math.sin(yaw), c = Math.cos(yaw), heel = this.footing(x - s*.07, z - c*.07, level), ball = this.footing(x + s*.17, z + c*.17, level);
+    // a kerb's edge is no slope: the shoe rests on the higher of the two
+    const slope = Math.abs(ball - heel) < .06, ground = slope ? this.footing(x, z, level) : Math.max(heel, ball), pitch = slope ? Math.atan2(heel - ball, .24) : 0;
+    f.ankle.getWorldPosition(shoeFrom); f.ankle.getWorldQuaternion(shoeWas);
+    const turn = (angle, x, y, z) => {
+      f.ankle.getWorldQuaternion(shoeQ).premultiply(leanQ.setFromAxisAngle(leanAxis.set(x,y,z),angle));
+      f.ankle.parent.getWorldQuaternion(leanParent);
+      f.ankle.quaternion.copy(leanParent.invert().multiply(shoeQ));
+      f.ankle.updateMatrixWorld(true);
+    };
+    let height = ground + lift + .11;
+    for (let pass = 0; pass < 3; pass++) {
+      av.footTo(index, foot.set(x, height, z));
+      av.levelShoe(f, 1);
+      f.ankle.getWorldPosition(shoeUp); f.toe.getWorldPosition(shoeToe).sub(shoeUp);
+      turn(angle(Math.atan2(shoeToe.x, shoeToe.z), yaw), 0, 1, 0);
+      if (pitch) turn(pitch, c, 0, -s);
+      const gap = av.soleY(index) - ground - lift - (slope ? -Math.abs(ball - heel)*.35 : 0);
+      if (Math.abs(gap) < .003) break;
+      if (pass === 2) { if (gap > .004) turn(Math.min(.7, Math.asin(Math.min(.65, gap / .19))), c, 0, -s); break; }
+      height -= gap;
+    }
+    if (weight >= 1) return;
+    // part of the way only: from where the foot was
+    f.ankle.getWorldPosition(foot); f.ankle.getWorldQuaternion(shoeQ);
+    av.footTo(index, foot.lerp(shoeFrom, 1 - weight));
+    f.ankle.parent.getWorldQuaternion(leanParent);
+    f.ankle.quaternion.copy(leanParent.invert().multiply(shoeWas.slerp(shoeQ, weight)));
+    f.ankle.updateMatrixWorld(true);
+  }
+
+  // Where a foot is put to the ground beside the machine, astride it or stepping up to it.
+  besideBike(v, side) {
+    const at = toWorld(v, side * ((v.bikeFit?.ankle[0] ?? v.dims.W * .23) + .074), .02);
+    at.yaw = v.yaw + side * .16;
+    return at;
+  }
+
+  // The two feet of somebody astride: on the pegs, the left boot down at a stop.
+  ridingFeet(v, av) {
+    if (v.bootDown > .02) {
+      const at = this.besideBike(v, 1);
+      this.shoeTo(av, 0, at.x, at.z, at.yaw, v.y, v.bootDown);
+    }
   }
 
   handle(j, av, amount, inside = false, adjust = false) {
@@ -541,6 +604,7 @@ export class VehicleInteractions {
       av.riderTurn(v.handlebar ? v.handlebar.rotation.y : steering, v.body.rotation.z, v.tuck);
     }
     this.drivingHands(v, av);
+    if (bike) this.ridingFeet(v, av);
     if (!v.interaction && ['Thar','Roxx','ScorpioS11'].includes(v.variant) && v.vf > 0) {
       const gear = [3.8,8.9,14,21,31].filter(speed=>v.vf>speed).length;
       if (gear !== this.gear && this.gear !== undefined && !this.shifting) this.shifting=.44;
@@ -610,9 +674,11 @@ export class VehicleInteractions {
     }
   }
 
+  // Into and out of an auto, which has no doors.
   transfer(j, av, u, dt, npc = null) {
     if (j.door) return this.cabinTransfer(j, av, u, dt, npc);
-    const v = j.pv, bike = v.type === 'bike', stand = npc ? j.npcStand : j.stand;
+    const v = j.pv, stand = npc ? j.npcStand : j.stand;
+    if (v.type === 'bike') return this.bikeTransfer(j, av, u, dt, npc, stand);
     const base = toWorld(v, stand.x, stand.z);
     const ground = this.footing(base.x, base.z, v.y);
     const scale = npc?.scale ?? v.driver.scale.x;
@@ -629,31 +695,133 @@ export class VehicleInteractions {
     av.bones.Hips.getWorldPosition(hip);
     localSeat.copy(npc?.position || v.driver.position);
     v.body.localToWorld(localSeat);
+    // the idle clip carries its soles a little under the root: stand on them
+    if (!npc && av.sole) { av.feet.forEach((f) => av.levelShoe(f,1)); hip.y += clamp(ground + .003 - Math.min(av.soleY(0), av.soleY(1)), 0, .08); }
     const portal = toWorld(v, j.side * (v.dims.W * .5 + .03), j.z);
     const middle = smoothstep(u, .07, .48);
     hip.x = lerp(lerp(base.x, portal.x, middle), localSeat.x, slide);
     hip.z = lerp(lerp(base.z, portal.z, middle), localSeat.z, slide);
-    hip.y = lerp(hip.y, localSeat.y, start) - (bike ? -.055 : .17) * Math.sin(Math.PI * slide);
-    const pitch = (bike ? .25 : .51) * Math.sin(Math.PI * start) + (bike ? (v.bikeFit?.pitch ?? .14) * slide : 0);
-    av.seatPose(bike ? 'bike' : 'car', legs, hip, pitch, j.side * .15 * Math.sin(Math.PI * slide), 0, 1);
-    if (!npc || bike) {
-      const outer = j.side < 0 ? 1 : 0, weight = 1 - smoothstep(u,.23,.68);
-      foot.set(base.x + Math.cos(v.yaw) * j.side * .06, ground + .085, base.z - Math.sin(v.yaw) * j.side * .06);
-      av.footTo(outer, foot, weight * smoothstep(u,0,.15));
-      if (bike) {
-        this.drivingHands(v,av,smoothstep(u,.33,.88));
-        // Swing the far boot over the pillion seat before settling on the peg.
-        const arc = Math.sin(Math.PI * smoothstep(u,.19,.84));
-        if (arc > 0) {
-          foot.set(j.side * .34 * Math.cos(Math.PI * smoothstep(u,.19,.84)), .19 + .83*arc, -.13 - .39*arc);
-          av.footTo(1-outer, v.body.localToWorld(foot), smoothstep(arc,0,.55));
-        }
+    hip.y = lerp(hip.y, localSeat.y, start) - .17 * Math.sin(Math.PI * slide);
+    av.seatPose('car', legs, hip, .51 * Math.sin(Math.PI * start), j.side * .15 * Math.sin(Math.PI * slide), 0, 1);
+    if (npc) return;
+    const outer = j.side < 0 ? 1 : 0, weight = 1 - smoothstep(u,.23,.68);
+    foot.set(base.x + Math.cos(v.yaw) * j.side * .06, ground + .085, base.z - Math.sin(v.yaw) * j.side * .06);
+    av.footTo(outer, foot, weight * smoothstep(u,0,.15));
+    // neither shoe goes through the road on the way
+    if (av.sole) for (const i of [0,1]) {
+      const { ankle } = av.feet[i];
+      if (!ankle) continue;
+      for (let pass = 0; pass < 2; pass++) {
+        ankle.getWorldPosition(foot);
+        const under = this.footing(foot.x, foot.z, v.y) + .004 - av.soleY(i);
+        if (under <= 0) break;
+        foot.y += under; av.footTo(i, foot);
       }
-      if (npc) return;
-      if (j.arrest) groundShoes(av,this.world,v.y);
-      this.walker.x = av.root.position.x; this.walker.z = av.root.position.z;
-      this.walker.y = Math.max(ground, av.root.position.y);
     }
+    if (j.arrest) groundShoes(av,this.world,v.y);
+    this.walker.x = av.root.position.x; this.walker.z = av.root.position.z;
+    this.walker.y = Math.max(ground, av.root.position.y);
+  }
+
+  // Onto a two-wheeler and off it: one step up beside it, the weight on that foot while the far leg goes over the
+  // pillion seat, then down on the saddle. u = 0 is standing beside it, 1 is astride.
+  bikeTransfer(j, av, u, dt, npc, stand) {
+    const v = j.pv, base = toWorld(v, stand.x, stand.z), ground = this.footing(base.x, base.z, v.y);
+    const scale = npc?.scale ?? v.driver.scale.x, entryHeading = v.yaw - j.side * Math.PI * .49;
+    const near = j.side < 0 ? 1 : 0, far = 1 - near;
+    v.bootDown ??= 1;
+    const key = npc ? 'npcStance' : 'stance';
+    // Getting on, he starts from the very stance he stopped in.
+    const read = () => ({ hip: av.bones.Hips.getWorldPosition(new THREE.Vector3()), feet: av.feet.map((f) => {
+      const at = f.ankle.getWorldPosition(new THREE.Vector3()), toe = f.toe.getWorldPosition(shoeToe);
+      return { x:at.x, z:at.z, yaw:Math.atan2(toe.x-at.x,toe.z-at.z), up:0 };
+    }) });
+    if (!j[key] && !npc && !j.exiting) {
+      av.root.updateMatrixWorld(true); j[key] = read();
+      // a foot still coming down from the last step finishes that first
+      if (av.sole) j[key].feet.forEach((f,i) => { f.up = clamp(av.soleY(i) - this.footing(f.x,f.z,v.y), 0, .2); });
+    }
+    const facing = entryHeading + angle(entryHeading, v.yaw) * smoothstep(u, .20, .90);
+    const pose = (yaw) => {
+      if (npc) {
+        av.root.scale.setScalar(scale);
+        av.root.rotation.set(0,yaw,0,'YXZ');
+        av.root.position.set(base.x,ground,base.z);
+        av.move(0,dt,'idle','walk',0,{lockFeet:false});
+      } else this.prepareWalker(target.set(base.x, ground, base.z), yaw, dt, lerp(1,scale,smoothstep(u,.04,.47)));
+      av.root.updateMatrixWorld(true);
+    };
+    if (!j[key]) {
+      // where he will stand: the idle stance beside the machine, raised until its soles are on the ground
+      pose(entryHeading);
+      av.feet.forEach((f) => av.levelShoe(f,1));
+      const sunk = ground + .003 - Math.min(av.soleY(0), av.soleY(1));
+      j[key] = read(); j[key].hip.y += sunk;
+    }
+    pose(facing);
+    const from = j[key], slide = smoothstep(u, .28, .89), middle = smoothstep(u, .03, .38), start = smoothstep(u, .04, .47);
+    localSeat.copy(npc?.position || v.driver.position); v.body.localToWorld(localSeat);
+    const portal = toWorld(v, j.side * (v.dims.W * .5 - .02), j.z);
+    hip.set(lerp(lerp(from.hip.x, portal.x, middle), localSeat.x, slide), lerp(from.hip.y, localSeat.y, start) + .055 * Math.sin(Math.PI * slide),
+      lerp(lerp(from.hip.z, portal.z, middle), localSeat.z, slide));
+    av.seatPose('bike', smoothstep(u, .24, .98), hip, .25 * Math.sin(Math.PI * start) + .20 * Math.sin(Math.PI * smoothstep(u, .26, .82)) + (v.bikeFit?.pitch ?? .14) * slide, j.side * .15 * Math.sin(Math.PI * slide), 0, 1);
+    this.drivingHands(v, av, smoothstep(u, .33, .88));
+    this.mountFeet(j, av, u, from, near, far);
+    if (npc) return;
+    this.walker.x = av.root.position.x; this.walker.z = av.root.position.z;
+    this.walker.y = Math.max(ground, av.root.position.y);
+  }
+
+  mountFeet(j, av, u, from, near, far) {
+    const v = j.pv, s = j.side, astride = smoothstep(u, .96, 1);
+    if (astride) this.ridingFeet(v, av);
+    // Both feet as they will be astride, to arrive exactly there.
+    av.feet.forEach((f, i) => {
+      const end = seatedFoot[i], sign = i ? -1 : 1, fit = v.bikeFit;
+      [f.thigh, f.shin, f.ankle].forEach((bone, k) => end.leg[k].copy(bone.quaternion));
+      if (fit) foot.set(sign * fit.ankle[0], fit.ankle[1], fit.ankle[2]);
+      else foot.set(sign * v.dims.W * .23, .35, v.driver.position.z - .09);
+      av.footTo(i, v.body.localToWorld(foot)); av.restFoot(i, v.body);
+      if (!i) this.ridingFeet(v, av);
+      f.ankle.getWorldPosition(end.at); f.ankle.getWorldQuaternion(end.turn);
+    });
+    const settle = (i, amount) => {
+      const { ankle } = av.feet[i];
+      ankle.getWorldQuaternion(shoeQ).slerp(seatedFoot[i].turn, amount);
+      ankle.parent.getWorldQuaternion(leanParent);
+      ankle.quaternion.copy(leanParent.invert().multiply(shoeQ));
+      ankle.updateMatrixWorld(true);
+    };
+    // the near foot: a step in, there it stands, and up to its peg once he sits (the left one stays down at a stop)
+    const spot = this.besideBike(v, s), rest = from.feet[near], step = smoothstep(u, .02, .175), landing = 1 - smoothstep(u, 0, .05);
+    this.shoeTo(av, near, lerp(rest.x, spot.x, step), lerp(rest.z, spot.z, step), rest.yaw + angle(rest.yaw, spot.yaw) * step, v.y, 1, rest.up * landing + .09 * Math.sin(Math.PI * step));
+    const peg = smoothstep(u, .85, .97);
+    if (near === 1 && peg) {
+      av.feet[near].ankle.getWorldPosition(foot).lerp(seatedFoot[near].at, peg);
+      foot.y += .04 * Math.sin(Math.PI * peg);
+      av.footTo(near, foot); settle(near, peg);
+    }
+    // the far one: up behind him, over the tail and down on the other side
+    const away = from.feet[far], over = steady(clamp((evenly(u) - .27) / .57, 0, 1)), seat = v.driver.position;
+    this.shoeTo(av, far, away.x, away.z, away.yaw, v.y, 1, away.up * landing);
+    if (over) {
+      const [a, b, c, d, e] = swing.points;
+      v.body.worldToLocal(av.feet[far].ankle.getWorldPosition(a));
+      b.set(s * .52, seat.y - .28, seat.z - .58); c.set(s * .02, seat.y + .17, seat.z - .80); d.set(-s * .38, seat.y - .14, seat.z - .36);
+      v.body.worldToLocal(e.copy(seatedFoot[far].at));
+      const { thigh, shin, ankle } = av.feet[far];
+      swing.updateArcLengths();
+      const along = swing.getUtoTmapping(over);   // at an even pace however the points lie
+      const swingTo = () => {
+        knees.getPoint(along, kneeWay); kneeWay.x *= s;
+        reach(thigh, shin, ankle, foot, kneeWay.transformDirection(v.body.matrixWorld)); settle(far, smoothstep(along, .55, 1));
+      };
+      v.body.localToWorld(swing.getPoint(along, foot)); swingTo();
+      // the toes do not trail through the road as the foot leaves it and comes down
+      const under = av.sole ? this.footing(foot.x, foot.z, v.y) + .004 - av.soleY(far) : 0;
+      if (under > 0) { foot.y += under; swingTo(); }
+    }
+    if (astride) av.feet.forEach((f, i) => { [f.thigh, f.shin, f.ankle].forEach((bone, k) => bone.quaternion.slerp(seatedFoot[i].leg[k], astride)); f.thigh.updateMatrixWorld(true); });
   }
 
   // Getting through a real door aperture: swivel and slide forward off the B-pillar, legs out
@@ -808,7 +976,7 @@ export class VehicleInteractions {
     }
     if (['reach','open','vacate','righting'].includes(j.phase)) {
       if (j.exiting) this.drivePose(v,dt);
-      else this.prepareWalker(target.set(w.x, y, w.z), heading, dt, 1);
+      else this.prepareWalker(target.set(w.x, y, w.z), heading, dt, 1, !j.door);
     }
     if (j.phase === 'reach' && j.door && j.door.angle > .9 && j.door.request(j,true)) {
       // the door is already standing open: nothing to reach for, just go through it

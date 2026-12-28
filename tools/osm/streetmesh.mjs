@@ -164,6 +164,14 @@ for (const w of ways) {
 const infill = unified ? [[[3039.2, -5902], [3039.3, -5929], [3038.9, -5967], [3039.2, -5985.5]], [[3043.3, -6018], [3044.6, -6033], [3047.2, -6059]]].map((pts) => ({ pts, r: 1.6 })) : [];
 const mouths = ways.filter((w) => w.cls <= 2 && !w.crossSection).map((w) => ({ pts: w.pts, r: w.w / 2 + 4 }));
 const linkLines = links.filter((l) => !l.br).map((l) => { const pts = []; for (let i = 0; i < l.p.length; i += 2) pts.push([l.p[i], l.p[i + 1]]); return { pts, r: Math.max(1, l.lanes || 1) * 1.75 + 1 }; }).filter((l) => l.pts.length > 1);
+// The feet of the flyovers that flyovers.mjs made: the footpath of the street they leave does not run on into their mouth.
+const rampFeet = !unified ? [] : JSON.parse(fs.readFileSync(path.join(OSM, 'city/osm-additions.json'))).bridges.filter((b) => b.made && b.wide).flatMap((b) => {
+  const pts = []; for (let i = 0; i < b.p.length; i += 2) pts.push([b.p[i], b.p[i + 1]]);
+  return [pts, [...pts].reverse()].filter((_, e) => b.atGrade?.[e] === 'ground').map((run) => {
+    const foot = [run[0]]; for (let i = 1, m = 0; i < run.length && m < 45; i++) { m += Math.hypot(run[i][0] - run[i - 1][0], run[i][1] - run[i - 1][1]); foot.push(run[i]); }
+    return { pts: foot, r: Math.round((b.wide / 2 + .3) * 100) / 100 };
+  });
+});
 const line = (pts) => ({ pts, r: PAINT });
 const centre = ways.filter((w) => w.cls <= 2 && !w.ow && w.crossSection?.kind !== 'atal-main').map((w) => trimmed(w.pts, cutBack(w.pts[0]), cutBack(w.pts.at(-1)))).filter(Boolean).map(line);
 const dashed = [], edges = [];
@@ -269,7 +277,7 @@ function layersOf(box) {
   }
   const grade = raw.map((paths) => union(paths));
   const whole = union([...grade[0], ...grade[1], ...grade[2]]);
-  const footpath = minus(minus(union(shape(paving, BUTT)), whole), union(shape(linkLines, ROUND)));
+  const footpath = minus(minus(union(shape(paving, BUTT)), whole), union(shape(linkLines, ROUND), shape(rampFeet, BUTT)));
   const strip = shape(edgeStrip, BUTT), silt = strip.length ? minus(union(strip), union(shape(core, ROUND), bows.length ? offset(bows, 2.6, CLOSED) : [])) : [];
   const inner = minus(offset(whole, -BAND, CLOSED), silt);
   let paint = within(shape(centre, BUTT), offset(grade[0].concat(grade[1]), -1.2, CLOSED));

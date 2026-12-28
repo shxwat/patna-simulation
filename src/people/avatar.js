@@ -117,7 +117,7 @@ function soleOf(tpl) {
 // (people-far.js, people-cards.js) raise the whole clip by this much, or a person would sink as they walk away.
 const STANDS = /^(idle2?|talkI?|phoneI?|fold|eat|agree|yes|no|headShake|pace|serve)$/;
 export function soleLift(tpl, key, root, mixer) {
-  const clip = tpl.clips[key], gait = tpl.gaits?.[key], soles = clip && (gait || STANDS.test(key)) && soleOf(tpl);
+  const clip = tpl.clips[key], gait = tpl.gaits?.[key], ground = key === 'sitG', soles = clip && (gait || ground || STANDS.test(key)) && soleOf(tpl);
   if (!soles) return 0;
   const lifts = (tpl.soleLift ||= {});
   if (lifts[key] === undefined) {
@@ -128,7 +128,13 @@ export function soleLift(tpl, key, root, mixer) {
       action.time = i / n * clip.duration; mixer.update(0); root.updateMatrixWorld(true);
       for (const [name, p] of soles.flat()) if (bones[name]) low = Math.min(low, v.copy(p).applyMatrix4(bones[name].matrixWorld).y);
     }
-    lifts[key] = low === Infinity ? 0 : THREE.MathUtils.clamp(-low, 0, .09);
+    // Sitting on the ground, a foot or the hem of a saree went 9 cm into the floor. What lies 5 cm down may stay there
+    // (cloth is soft), and the seat rises no more than the rest asks for.
+    if (ground) root.traverse((o) => {
+      const at = o.isSkinnedMesh && o.geometry.attributes.position;
+      if (at) for (let i = 0; i < at.count; i += 4) low = Math.min(low, o.applyBoneTransform(i, v.fromBufferAttribute(at, i)).applyMatrix4(o.matrixWorld).y);
+    });
+    lifts[key] = low === Infinity ? 0 : THREE.MathUtils.clamp(-low - (ground ? .05 : 0), 0, .09);
   }
   return lifts[key];
 }
@@ -137,7 +143,7 @@ export function soleLift(tpl, key, root, mixer) {
 const spare = new WeakMap();
 function restingLift(tpl, key) {
   if (tpl.soleLift?.[key] !== undefined) return tpl.soleLift[key];
-  if (!tpl.clips[key] || !tpl.gaits?.[key] && !STANDS.test(key)) return 0;
+  if (!tpl.clips[key] || !tpl.gaits?.[key] && key !== 'sitG' && !STANDS.test(key)) return 0;
   let rig = spare.get(tpl);
   if (!rig) { const root = SkeletonUtils.clone(tpl.root); root.position.set(0, 0, 0); root.rotation.set(0, 0, 0); root.scale.setScalar(1); spare.set(tpl, rig = { root, mixer: new THREE.AnimationMixer(root) }); }
   return soleLift(tpl, key, rig.root, rig.mixer);
@@ -826,6 +832,8 @@ export class Avatar {
     if (f.toe) {
       f.toe.getWorldPosition(soleV);
       g = Math.max(g, groundAt(x + (soleV.x - current.x) * 1.15, z + (soleV.z - current.z) * 1.15, y));
+      // A foot in the air clears a kerb with its heel as well: it dragged through the edge it had just stepped off.
+      if (!f.planted) g = Math.max(g, groundAt(x - (soleV.x - current.x) * .5, z - (soleV.z - current.z) * .5, y));
     }
     // past the edge of a roof or a wall there is nothing to stand on: the foot swings on, level, and does not reach down
     return g < y - 0.75 * this.root.scale.x ? y : g;
@@ -840,9 +848,13 @@ export class Avatar {
     dx /= len; dz /= len;
     const s = this.root.scale.x, y = this.root.position.y, back = 0.07 * s, front = len + 0.07 * s;
     const step = (d) => Math.abs(groundAt(f.lock.x + dx * (d - back), f.lock.z + dz * (d - back), y) - groundAt(f.lock.x + dx * (d + front), f.lock.z + dz * (d + front), y));
-    if (step(0) < 0.05) return;
-    for (let k = 1; k <= 8; k++) for (const d of [k * 0.025, -k * 0.025]) {
+    if (step(0) >= 0.05) for (let k = 1; k <= 8; k++) for (const d of [k * 0.025, -k * 0.025]) {
       if (step(d) < 0.02) { f.lock.x += dx * d; f.lock.z += dz * d; return; }
+    }
+    // along an edge: not half of the shoe's width over it either
+    const w = 0.06 * s, across = (d) => Math.abs(groundAt(f.lock.x + dx * len + dz * (d - w), f.lock.z + dz * len - dx * (d - w), y) - groundAt(f.lock.x + dx * len + dz * (d + w), f.lock.z + dz * len - dx * (d + w), y));
+    if (across(0) >= 0.035) for (const d of [.04, -.04, .08, -.08, .12, -.12]) {
+      if (across(d) < 0.02) { f.lock.x += dz * d; f.lock.z -= dx * d; return; }
     }
   }
 

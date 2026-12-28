@@ -1,5 +1,5 @@
 import { poseHand } from '../people/hand-pose.js';
-import { driverFits } from '../vehicles/driver-fit.js';
+import { benchSeat, driverFits } from '../vehicles/driver-fit.js';
 import * as THREE from 'three';
 import * as SkeletonUtils from '../../lib/addons/SkeletonUtils.js';
 import { mergeGeometries } from '../../lib/addons/BufferGeometryUtils.js';
@@ -103,7 +103,7 @@ export function seatedPerson(who, pose = 'sitC') {
   // 'police' is the uniformed officer; without the cast's extra models an ordinary driver takes the wheel
   const officer = who === 'police' && (A.templates?.find((t) => t.checkpoint) || A.templates?.find((t) => t.role === 'police'));
   if (who === 'police' && !officer) who = 0;
-  const tpl = officer || (who === HERO.name ? A.hero : A.people[who]);
+  const tpl = officer || (who === HERO.name ? A.hero : A.people[who] || A.templates[who]);
   const poses = (tpl.seated ||= new Map());
   if (!poses.has(pose)) poses.set(pose, bakePose(tpl, pose, CAR_SEATED_TIME, who));
   return poses.get(pose);
@@ -172,16 +172,12 @@ function fitSeat(seat, cabin, fit, player = false) {
   return fit ? aboveFloor(seat, fit) : seat;
 }
 
-// A traffic bike's rider is modelled into the bike (near batch and close-up model both draw that mesh), so
-// the bike's variant fixes who rides it. This is the one identity record for that person: whoever gets off,
-// is pulled off or stands up from the bike is this template, wearing this helmet, never a stand-in.
-// Motorbike_02 is the scooter (red as authored, any scooter colour in traffic) ridden by a woman in a peach saree
-// and red helmet; Motorbike_03 the
-// motorcycle ridden by a man in a white kurta and a sand-coloured helmet.
+// Who rides a bike that is not part of the traffic (a model set up on its own). In traffic everybody is cast one by
+// one, see two-up.js: v.rider and v.pillion there are the record of who gets off.
 const BIKE_RIDERS = {
   Pulsar150: { who: 3, helmet: 0x202125 },
   Classic350: { who: 5, helmet: 0x443427 },
-  Motorbike_02: { who: 2, helmet: 0xb4302a },
+  Motorbike_02: { who: 0, helmet: 0xb4302a },
   Motorbike_03: { who: 1, helmet: 0xc8ad6e },
 };
 export const bikeRider = (variant) => BIKE_RIDERS[variant] || { who: 1, helmet: 0x2a2a2a };
@@ -212,6 +208,26 @@ function buildHelmet() {
     mergeGeometries([edge, pivot.clone().translate(0.965, -0.04, 0.1), pivot.translate(-0.965, -0.04, 0.1)]),
     new THREE.MeshStandardMaterial({ color: 0x5e6167, roughness: 0.42, metalness: 0.45 })
   );
+}
+// The same helmet for the instanced riders of the traffic: its shell, its rim, and a light one for further off.
+let helmetKit;
+export function helmetShape() {
+  if (!helmetGeo) buildHelmet();
+  if (helmetKit) return helmetKit;
+  const cut = new THREE.SphereGeometry(1, 12, 6, 0, Math.PI * 2, 0, 3), at = cut.attributes.position;
+  for (let i = 0; i < at.count; i++) {
+    const az = ((i % 13) * Math.PI) / 6, front = THREE.MathUtils.smoothstep(Math.sin(az), 0.16, 0.65);
+    const angle = (Math.floor(i / 13) / 6) * (2.48 - 0.8 * front);
+    at.setXYZ(i, -0.97 * Math.cos(az) * Math.sin(angle), Math.cos(angle), 1.09 * Math.sin(az) * Math.sin(angle));
+  }
+  cut.computeVertexNormals();
+  return (helmetKit = { shell: helmetGeo, trim: helmetTrim.geometry, trimMaterial: helmetTrim.material, afar: cut,
+    material: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.32, metalness: 0.05 }) });
+}
+// Where it goes on this person's head, as a matrix on the head bone.
+export function helmetOf(tpl) {
+  const fit = helmetFit(tpl);
+  return fit && { local: new THREE.Matrix4().compose(fit.position, fit.quaternion, fit.scale.clone().multiplyScalar(fit.r)) };
 }
 const helmetMats = new Map(),
   helmetFits = new WeakMap();
@@ -263,6 +279,16 @@ export function wearHelmet(avatar, color) {
   return mesh;
 }
 
+// How many passengers a three-wheeler carries. They are shared in Patna: the back bench is usually full. The shares are an
+// estimate from what is seen on the street, not a count: of a hundred autos 10 are empty and looking for passengers,
+// 9 carry one, 16 two, 38 three and 27 have a fourth beside the driver; of a hundred e-rickshaws 11, 10, 19, 20 and 40.
+const RIDERSHIP = { Auto: [10, 19, 35, 73, 100], Erick: [11, 21, 40, 60, 100] };
+function riders(variant, seed) {
+  const at = (((seed + 2) * 0.6180339887) % 1) * 100;
+  return (RIDERSHIP[variant] || RIDERSHIP.Auto).findIndex((share) => at < share);
+}
+const CAST = [1, 2, 6, 5, 4, 0, 3];
+
 export function occupants(variant, type, dims, seed, player = false) {
   if (type === 'bike') return [];
   const men = [0, 1, 3, 5, 6];
@@ -280,6 +306,12 @@ export function occupants(variant, type, dims, seed, player = false) {
       aft: -1.06,
     };
     const seats = [seat(0, electric ? 0.83 : 0.74, electric ? 0.41 : 0.32, driver, 0.91, true)];
+    if (!player) {
+      const n = riders(variant, seed);
+      for (let i = 0; i < n; i++) seats.push(benchSeat(variant, i, CAST[(seed + i) % 7]));
+      seats[0] = fitSeat(seats[0], cabin, driverFits[variant]);
+      return seats;
+    }
     if (seed % 5 !== 0) seats.push(seat(0.23, 0.79, -0.49, seed % 2 ? 2 : 4, 0.9));
     if (seed % 3 === 0) seats.push(seat(-0.23, 0.79, -0.53, (seed + 1) % 7, 0.9));
     return seats.map((s) => fitSeat(s, cabin, driverFits[variant]));
@@ -300,6 +332,8 @@ export function occupants(variant, type, dims, seed, player = false) {
         );
       }
     }
+    // the small loader often has a helper beside the driver (an estimate: two in five)
+    if (variant === 'Ace' && seed % 5 < 2) seats.push(seat(w * 0.22, h * 0.61, l / 2 - 1.05, men[(seed + 2) % men.length], 0.94));
     return seats.map((s) => fitSeat(s, cabin, driverFits[variant]));
   }
   const classic = variant === SCORPIO_S11;

@@ -1,4 +1,4 @@
-import { localTrim } from '../vehicles/local-trim.js';
+import { localTrim, faceBenches } from '../vehicles/local-trim.js';
 import { trafficCabin, fortunerTrafficCabin, tuckBoards } from '../vehicles/car-interior.js';
 import { shellDoorProfile } from '../vehicles/shell-doors.js';
 import { debadge } from '../vehicles/debadge.js';
@@ -241,7 +241,7 @@ function prepVehicle(node, fix = {}) {
   });
   const parts = [...byMat.values()].map(({ mat, gs, wheel, isRider }) => ({
     mat, wheel, gs, rider: isRider || (bike && !wheel && /component|^Motor/.test(mat.name)),
-  }));
+  })).filter((part) => !part.rider);   // the people on the bikes are drawn by two-up.js; theirs only counted for the size of the box
   const s = box.getSize(new THREE.Vector3());
   const mergeOr = (gs) => gs.length ? mergeGeometries(gs) : null;
   // A true wheel: round side profile and centre at about its radius above the road.
@@ -279,7 +279,7 @@ function prepVehicle(node, fix = {}) {
 
 // Real Indian cars (Sketchfab CC-BY, re-exported with assets/models/cars/<Name>.glb)
 // Motorbike_02 is the 110 cc automatic scooter (Activa / Jupiter class) built by tools/blender/build_scooter.py,
-// carrying the woman rider of the original traffic pack (see bikeRider).
+// its modelled rider stays hidden: the people on the bikes come from the city's own cast (two-up.js).
 export { CARS };
 function ensureBoxUV(g, matrix = null) {
   if (g.attributes.uv) return;
@@ -639,7 +639,7 @@ async function finishHighModel(name, pending) {
     fitRegistrations(h, name);
     dressIndianCar(h, name);
     mendTyres(h, name, vehiclePartName);
-    if (name === 'Erick') h.add(localTrim(name));
+    if (name === 'Erick') { faceBenches(h); h.add(localTrim(name)); }
     fitLamps(h, name, vehiclePartName, A.veh[name].lift);
     lampPatches(h, name, vehiclePartName, A.veh[name].lift);
     A.veh[name].hi = h;
@@ -712,6 +712,7 @@ async function loadVehicles(quality, requested) {
     fitRegistrations(node, CARS[i]);
     dressIndianCar(node, CARS[i]);
     tuckBoards(node);
+    if (CARS[i] === 'Erick') faceBenches(node);
     mendTyres(node, CARS[i], vehiclePartName);
     const bolero = CARS[i] === 'Bolero' && glazeTrafficCar(node, true);
     if (bolero) {
@@ -956,6 +957,7 @@ export function loadPatnaModule(name) {
   return generated.loadAsync(ROOT + `assets/generated/${name}.glb`).then((asset) => asset.scene);
 }
 
+const NOBODY = new THREE.MeshBasicMaterial({ name: 'rider room', visible: false });
 async function loadStreetKit(people) {
   const sources = new Map();
   for (const {model} of Object.values(bikes)) {
@@ -991,7 +993,8 @@ async function loadStreetKit(people) {
   if (!A.roadBarriers.yellowBlack || !A.roadBarriers.whiteBlack) throw new Error('JerseyBarrier.glb is missing a paint variant');
   const { bakePose } = await import('../people/people.js');
   for (const [id, fit] of Object.entries(bikes)) {
-    const rider = bakePose(A.people[bikeRider(id).who], 'commuter', fit);
+    // An unseen block as tall as somebody in the saddle: a bike takes up the room it takes with its rider.
+    const rider = [{ geo: new THREE.BoxGeometry(.4, fit.top - .8, .4).translate(0, (fit.top + .8) / 2 - fit.hip, 0), mat: NOBODY }];
     const source = await sources.get(fit.model);
     const make = far => source ? roadBike(source, rider, id, far) : commuterBike(rider, id, far);
     const vehicle = prepVehicle(make(true));
@@ -1014,8 +1017,27 @@ async function loadStreetKit(people) {
   }
 }
 
+const RIDER_ROOM = new THREE.Box3(new THREE.Vector3(-.327, .305, -.385), new THREE.Vector3(.327, 1.66, .295));
+function withoutRider(geometry) {
+  const { position } = geometry.attributes, index = geometry.index?.array || Array.from({ length: position.count }, (_, i) => i);
+  const spots = new Map(), parent = [], p = new THREE.Vector3(), boxes = new Map(), keep = [];
+  const find = (i) => { while (parent[i] !== i) i = parent[i] = parent[parent[i]]; return i; };
+  const spot = Array.from(index, (i) => {
+    const key = p.fromBufferAttribute(position, i).toArray().map((v) => Math.round(v * 1000)).join();
+    if (!spots.has(key)) { spots.set(key, parent.length); parent.push(parent.length); }
+    return spots.get(key);
+  });
+  for (let i = 0; i < spot.length; i += 3) for (const j of [1, 2]) parent[find(spot[i])] = find(spot[i + j]);
+  spot.forEach((s, i) => { const k = find(s); (boxes.get(k) || boxes.set(k, new THREE.Box3()).get(k)).expandByPoint(p.fromBufferAttribute(position, index[i])); });
+  for (let i = 0; i < spot.length; i += 3) if (!RIDER_ROOM.containsBox(boxes.get(find(spot[i])))) keep.push(index[i], index[i + 1], index[i + 2]);
+  const bare = geometry.clone().setIndex(keep);
+  bare.boundingBox = bare.boundingSphere = null;
+  return bare;
+}
+
 export async function loadAll(renderer, quality = { high: true }, hero, real = false) {
   initAssetCache(renderer);
+  A.renderer = renderer;
   initPBRTextures(renderer, quality);
   const roadside = loadTextures(Math.min(renderer.capabilities.getMaxAnisotropy(), quality.high ? 16 : quality.low ? 4 : 8), real);
   progress('Loading Patna');
@@ -1027,6 +1049,10 @@ export async function loadAll(renderer, quality = { high: true }, hero, real = f
       const nm = mesh.name.startsWith('shadow_') ? mesh.name : mesh.parent?.name?.startsWith('shadow_') ? mesh.parent.name : '';
       if (nm) A.shadows.set(nm.slice(7), mesh.geometry);
     });
+    // Two of these outlines had the old modelled riders in them. The scooter's comes off in whole pieces; the other
+    // bike is one skin with its rider and casts the shadow of its own panels, like the road bikes.
+    if (A.shadows.has('Motorbike_02')) A.shadows.set('Motorbike_02', withoutRider(A.shadows.get('Motorbike_02')));
+    A.shadows.delete('Motorbike_03');
     if (!A.shadows.has('Motorbike_02') && A.shadows.has('Activa')) A.shadows.set('Motorbike_02', A.shadows.get('Activa'));
     if (!A.shadows.has('Roxx') && A.shadows.has('Thar')) A.shadows.set('Roxx', A.shadows.get('Thar'));
     if (!A.shadows.has(SCORPIO_S11) && A.shadows.has('Scorpio')) A.shadows.set(SCORPIO_S11, A.shadows.get('Scorpio'));

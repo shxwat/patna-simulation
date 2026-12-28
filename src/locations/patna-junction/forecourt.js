@@ -161,6 +161,8 @@ export function buildForecourt(scene, { W, quality = {}, onNight, R }) {
       const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz), nx = -dz / L * 0.25, nz = dx / L * 0.25;
       const pts = [[ax + nx, az + nz], [bx + nx, bz + nz], [bx - nx, bz - nz], [ax - nx, az - nz]];
       slab(pts, DIVIDER_TOP, curbTop);
+      // Too high for a wheel to climb at once: it stops cars, as the kerbs of the mandir do. People step over it.
+      colliders.push({ x: (ax + bx) / 2, z: (az + bz) / 2, hw: .25, hl: L / 2, yaw: Math.atan2(dx, dz), y1: DIVIDER_TOP, foot: false, name: 'forecourt divider' });
       for (let i = 0; i < 4; i++) {
         const [x, z] = pts[i], [px, pz] = pts[(i + 1) % 4];
         paving.quad([x, .03, z], [px, .03, pz], [px, DIVIDER_TOP, pz], [x, DIVIDER_TOP, z], [z - pz, 0, px - x], null, curbSide);

@@ -11,6 +11,8 @@
 // OpenStreetMap maps a divided road as two lines, often closer together than the real carriageways. Where the two widths
 // and the divider need more room than there is between the lines, both move apart by the same amount (moves, see
 // settleStreet in src/realmap/network.js). Nothing moves where a bridge, a ramp or a link takes over.
+// A road without a divider that runs too close along one row of houses moves away from it (`aside`). What still stands in
+// it afterwards goes back with tools/osm/set-back-houses.mjs.
 import fs from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
@@ -21,7 +23,7 @@ const osm = fileURLToPath(new URL('../../assets/osm/', import.meta.url)), file =
 const read = (name) => JSON.parse(fs.readFileSync(osm + name + '.json'));
 
 // name (or `at`: the end points of single ways), w: metres kerb to divider, or kerb to kerb without one; gap: divider;
-// cuts: readings. A twin carriageway without a name takes the row of the one beside it.
+// aside: may move off the houses; cuts: readings. A twin carriageway without a name takes the row of the one beside it.
 export const SECTIONS = [
   { at: ['2411.2,-3519.9/3035.2,-5989.3', '3043.5,-5984.4/2958.5,-5035.7'], w: 6.6, gap: .9, cuts: [5.7, 5.5, 6, 6.8] },   // Digha: the narrowest part, stalls on both sides
   { at: ['2958.5,-5035.7/2419.2,-3515.0'], w: 7.4, gap: .9, cuts: [7.5, 6.8, 13.5, 6.5] },
@@ -60,7 +62,7 @@ export const SECTIONS = [
   { name: /^Malahi Pakdi Road$/, w: 8.8, gap: .9, one: true, cuts: [9, 7.5] },
   { at: ['-3121.0,2775.9'], start: true, w: 10, cuts: [10.5, 9] },   // Kanti Factory Road, the wide half
   { name: /^Jagdeo Path$/, two: true, above: 2000, long: true, w: 9, cuts: [8.5, 10.5] },
-  { name: /^Jagdeo Path$/, two: true, w: 5.2, cuts: [6.5] },   // mapped houses stand 2.6 m from the line in a tenth of it
+  { name: /^Jagdeo Path$/, two: true, w: 6.5, aside: true, cuts: [6.5] },   // houses 2.6 m from the line on its right, 5 m and more on its left
   { name: /^Nehru Nagar$/, two: true, w: 7.6, cuts: [12, 7.5, 7] },
   { name: /^Ashok Raj Path$/, two: true, below: 7, w: 6.9, cuts: [7, 6, 6.5, 7, 6, 8] },   // the old city, from shop front to shop front
   { name: /^Sudarshan Path$/, two: true, w: 8, cuts: [9.5, 7] },
@@ -75,6 +77,7 @@ export const SECTIONS = [
 const OTHERS = [[8.8, 1.2], [8, 1], [7.2, .8]];
 const MOST = 1.5;   // m: how far one carriageway may move
 const SLOPE = 18;   // m of road for every metre of shift
+const GENTLE = 60;   // the same for a road that moves by itself: nothing beside it hides the bend
 
 const table = JSON.parse(fs.readFileSync(new URL('./street-widths-mapped.json', import.meta.url))), widths = table.widths;
 const road = read('road'), links = road.links, linkKeys = new Set(links.map(linkStreetKey));
@@ -159,12 +162,12 @@ function wallAt(x, z, dx, dz) {
   return best;
 }
 // every 4 m of a way: [metres along, room on the left of the line, room on the right]
-const roomOf = (w) => {
+const roomOf = (w, step = 4) => {
   const out = [];
   for (let i = 1; i < w.pts.length; i++) {
     const [ax, az] = w.pts[i - 1], [bx, bz] = w.pts[i], L = w.s[i] - w.s[i - 1]; if (L < .5) continue;
     const tx = (bx - ax) / L, tz = (bz - az) / L;
-    for (let t = Math.min(2, L / 2); t < L; t += 4) { const x = ax + tx * t, z = az + tz * t; out.push([w.s[i - 1] + t, wallAt(x, z, tz, -tx), wallAt(x, z, -tz, tx)]); }
+    for (let t = Math.min(step / 2, L / 2); t < L; t += step) { const x = ax + tx * t, z = az + tz * t; out.push([w.s[i - 1] + t, wallAt(x, z, tz, -tx), wallAt(x, z, -tz, tx)]); }
   }
   return out;
 };
@@ -209,6 +212,18 @@ for (const w of ways) {
   w.free = roomOf(w).map(([d, l, r]) => [d, Math.max(0, (w.ow > 0 ? l : r) - w.w / 2 - CLEAR)]);   // on the outside, where it moves to
   w.v = need.map((n, i) => n ?? Math.max(0, ...need.map((m, k) => (m ? m - Math.abs(w.s[i] - w.s[k]) / SLOPE : 0))));
 }
+// away from the houses on one side: metres to the left of the line's own direction, the larger need of a stretch wins
+for (const w of ways) if (w.rule?.aside && !w.ow && !w.fixed) {
+  const need = w.pts.map(() => 0), more = (i, by) => { if (Math.abs(by) > Math.abs(need[i])) need[i] = by; };
+  for (const [d, l, r] of roomOf(w, 1)) {
+    const by = Math.min(MOST, Math.max(0, w.w / 2 + CLEAR - Math.min(l, r))) * (r < l ? 1 : -1);
+    let i = 1; while (i < w.s.length - 1 && w.s[i] < d) i++;
+    more(i - 1, by); more(i, by);
+  }
+  const reach = (sign) => need.map((_, i) => Math.max(0, ...need.map((m, k) => m * sign - Math.abs(w.s[i] - w.s[k]) / GENTLE)));
+  const left = reach(1), right = reach(-1);
+  w.aside = need.map((_, i) => left[i] - right[i]);
+}
 const at = new Map();
 for (const w of ways) w.pts.forEach((p, i) => { if (w.ow && !w.fixed) { const k = spot(...p); if (!at.has(k)) at.set(k, []); at.get(k).push([w, i]); } });
 for (let round = 0; round < 6; round++) {
@@ -231,6 +246,10 @@ for (const [k, list] of at) {
   dx = Math.round(dx / list.length * 10); dz = Math.round(dz / list.length * 10);
   if (dx || dz) { const [x, z] = k.split(':').map(Number); moves.push(x, z, dx, dz); }
 }
+for (const w of ways) if (w.aside) w.pts.forEach((p, i) => {
+  const k = spot(...p), [tx, tz] = tangent(w, i), dx = Math.round(tz * w.aside[i] * 10), dz = Math.round(-tx * w.aside[i] * 10);
+  if (!pins.has(k) && !at.has(k) && (dx || dz)) moves.push(...k.split(':').map(Number), dx, dz);
+});
 widths.moves = moves;
 const total = {};
 for (const [n, c, len, a, b] of report) { const o = total[n + ' c' + c] ??= { len: 0, from: new Set(), to: new Set() }; o.len += len; o.from.add(a); o.to.add(b); }

@@ -38,6 +38,33 @@ function material() {
     side: THREE.DoubleSide,
   }));
 }
+// The benches of an e-rickshaw face each other, with room for the feet between them. The model came with both backrests
+// back to back in the middle: the front bench moves up behind the driver with its backrest on the driver's side, the
+// other backrest goes to the tail board. Where the middle of each part stands, in metres along the vehicle.
+const BENCH = { bench1: -0.08, back1: 0.155, back2: -1.068 };
+export function faceBenches(node) {
+  node.traverse((o) => { if (o.name in BENCH) { o.position.z = BENCH[o.name]; o.updateMatrixWorld(true); } });
+}
+
+// The light version for far away and the outline that casts the shadow are one mesh each, baked before that: there the same
+// pieces are found by their place. The outline has no posts.
+export function faceFarBenches(geometry, posts = true) {
+  if (geometry.userData.faced) return;
+  geometry.userData.faced = true;
+  const { position } = geometry.attributes, within = (v, a, b) => v > a && v < b;
+  for (let i = 0; i < position.count; i++) {
+    const x = Math.abs(position.getX(i)), y = position.getY(i), z = position.getZ(i), post = posts && within(x, 0.38, 0.44);
+    if (x > 0.47 || !within(y, 0.4, 1.2)) continue;
+    if (post && within(y, 0.78, 0.857) && (within(z, -0.76, -0.735) || within(z, -0.412, -0.39))) position.setXYZ(i, position.getX(i), y - 0.15, z + 0.52);
+    else if (post && within(z, -0.32, -0.28)) position.setXYZ(i, position.getX(i), Math.min(y, 0.665), z + 0.07);
+    else if (post && y < 0.78 && within(z, -0.49, -0.44)) position.setXYZ(i, position.getX(i), 0.39, BENCH.back1 + 0.055);
+    else if (y > 0.78 && within(z, -0.53, -0.43)) position.setZ(i, z + BENCH.back1 + 0.48);
+    else if (within(z, -0.76, -0.68) && (y > 0.857 || post)) position.setZ(i, z + BENCH.back2 + 0.72);
+    else if (x > (posts ? 0.44 : 0.41) && within(y, 0.66, 0.78) && within(z, -0.47, -0.02)) position.setZ(i, z + BENCH.bench1 + 0.25);
+  }
+  position.needsUpdate = true;
+}
+
 export function localTrim(id) {
   if (kits.has(id)) return kits.get(id).clone();
   const parts = [];
@@ -131,16 +158,17 @@ export function localTrim(id) {
       box(0.118, 0.042, 0.84, 0, s * w, 0.333, -0.004);
       for (let i = -4; i <= 4; i++) box(0.107, 0.006, 0.011, 1, s * w, 0.357, i * 0.083);
       if (ev) {
-        rod([s * 0.41, 0.73, -0.47], [s * 0.41, 1.155, -0.47], 0.019, 0);
-        rod([s * 0.41, 0.73, -0.72], [s * 0.41, 1.155, -0.72], 0.019, 0);
-        box(0.035, 0.053, 0.36, 0, s * 0.41, 0.82, -0.575);
+        // the posts of the front bench's backrest stand on the floor and carry the bench; the rear one hangs on the tail
+        rod([s * 0.41, 0.39, BENCH.back1 + 0.055], [s * 0.41, 1.155, BENCH.back1 + 0.055], 0.019, 0);
+        box(0.035, 0.045, 0.4, 0, s * 0.41, 0.667, BENCH.bench1 + 0.03);
+        for (const y of [0.93, 1.1]) box(0.05, 0.03, 0.05, 0, s * 0.41, y, BENCH.back2 - 0.03);
         const rear = -1.13;
         rod([x, 0.48, rear], [x, top, rear], 0.023, 1);
         rod([x, 0.78, rear], [x, 0.78, -0.146], 0.019, 1);
         rod([x, 0.88, rear], [x, 0.88, -0.146], 0.011, 1);
         rod([x, 1.05, -0.8], [x, 1.05, -0.12], 0.018, 0);
         rod([x, 1.05, -0.795], [x, 0.75, -0.795], 0.018, 1);
-        rod([s * 0.415, 0.42, -0.3], [s * 0.415, 1.09, -0.3], 0.019, 0);
+        rod([s * 0.41, 0.39, BENCH.bench1 - 0.15], [s * 0.41, 0.665, BENCH.bench1 - 0.15], 0.019, 0);
         rod([s * 0.19, 0.39, 0.41], [s * 0.17, 0.707, 0.41], 0.022, 0);
         box(0.119, 0.21, 0.043, 0, s * 0.39, 0.608, -1.257);
         box(0.095, 0.108, 0.019, 4, s * 0.39, 0.579, -1.285);

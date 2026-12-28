@@ -209,8 +209,11 @@ export function streetLiftAt(walk, size, lift = .05) {
     if (!t.offsets) indexStreetContacts(t,size);
     const { X, Z, tris, offsets, indices }=t;
     const cell=Math.floor((x-t.x0)/4)*Math.ceil(size/4)+Math.floor((z-t.z0)/4);
+    // Footpath and road overlap by a hand here and there. What is seen, and stood on, is the higher one.
+    let road = false;
     for(let entry=offsets[cell];entry<offsets[cell+1];entry++){
       const k=indices[entry];
+      if (road && t.layer[tris[k]] !== FOOTPATH_LAYER) continue;
       const a = tris[k], b = tris[k + 1], c = tris[k + 2];
       const d1 = (x - X[b]) * (Z[a] - Z[b]) - (X[a] - X[b]) * (z - Z[b]);
       const d2 = (x - X[c]) * (Z[b] - Z[c]) - (X[b] - X[c]) * (z - Z[c]);
@@ -222,8 +225,9 @@ export function streetLiftAt(walk, size, lift = .05) {
             beyondPaintEdge(x,z,X[b],Z[b],X[c],Z[c],sign*d2) ||
             beyondPaintEdge(x,z,X[c],Z[c],X[a],Z[a],sign*d3)) continue;
       }
-      return lift + (t.layer[a] === FOOTPATH_LAYER ? KERB : 0);
+      if (t.layer[a] === FOOTPATH_LAYER) return lift + KERB;
+      road = true;
     }
-    return null;
+    return road ? lift : null;
   };
 }

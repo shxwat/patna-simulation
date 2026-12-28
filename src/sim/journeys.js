@@ -96,7 +96,7 @@ export class Journeys {
         !this.saved.has(key) ||
         trip.turnTime ||
         trip.until <= this.sim.t ||
-        (trip.fare && v.seats.length >= 3) ||
+        (trip.fare && v.seats.some((s) => s.place === trip.fare.seat.place)) ||
         (window && (trip.s < window.lo || trip.s > window.hi))
       )
         continue;
@@ -113,7 +113,7 @@ export class Journeys {
         trip.turnTime ||
         v.lane !== trip.lane ||
         Math.abs(v.s - trip.s) > 2 ||
-        (trip.fare && v.seats.length >= 3)
+        (trip.fare && v.seats.some((s) => s.place === trip.fare.seat.place))
       )
         continue;
       this.saved.delete(key);

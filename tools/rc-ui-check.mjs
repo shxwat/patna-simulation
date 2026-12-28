@@ -211,7 +211,7 @@ const areas = {
         }, 0);
       });
       await check('startup survives a context lost while shaders warm up', async () => {
-        const { page, errors } = await openPage(ctx, '?autostart&start=drive&map=compact&' + VISIT, options);
+        const { page, errors } = await openPage(ctx, '?autostart&start=drive&map=compact&mobile=1&' + VISIT, options);
         await until(page, () => window.mainContext && document.querySelector('.fail h2')?.textContent === 'Something went wrong' ||
           (window.__boot?.ready && !document.getElementById('loading')), null, 90000);
         assert.equal(await page.evaluate(() => document.querySelector('.fail')?.innerText ?? null), null);

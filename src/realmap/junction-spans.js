@@ -43,6 +43,8 @@ const SPANS = [
   // where the ramps at the open ends come down, and the first metres of street before them
   [6.5, [-637,407], [-616,414]], [6.8, [-1864,935], [-1864,958]], [6.8, [-1856,937], [-1856,960]],
   [5, [-2666,-751], [-2690,-758]], [6.8, [-3040,-393], [-3062,-399]],
+  // the ramp up to the Mithapur station deck
+  [3.4, [-3062,-399], [-3039,-398], [-2959,-379], [-2754,-328], [-2703,-315]],
 ];
 const CELL = 60, grid = new Map(), key = (x, z) => Math.floor(x / CELL) * 100003 + Math.floor(z / CELL);
 for (const [half, ...pts] of SPANS) for (let i = 1; i < pts.length; i++) {

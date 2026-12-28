@@ -46,6 +46,23 @@ function sheet(spans) {
     plain('dak', 1024, 1028, 1024, 160, '#1550b4', [['डाकबंगला चौराहा', .34, 70, '#fff'], ['DAK BUNGALOW CHAURAHA', .77, 48, '#fff', 'Arial']]);
     SHOPS.forEach(([hi, en, bg, ink], i) => plain('shop' + i, i % 4 * 512, 1188 + Math.floor(i / 4) * 128, 512, 128, bg, [[hi, .36, 56, ink], [en, .78, 32, ink, 'Arial']]));
     plain('curtain', 1024, 1444, 256, 92, '#b9a377', []);
+    // What is seen through the arches of the post office, after dark by its own light: rooms upstairs, doors below.
+    const wash = (w, h, stops) => { const l = g.createLinearGradient(0, 0, 0, h); stops.forEach(([at, c]) => l.addColorStop(at, c)); g.fillStyle = l; g.fillRect(0, 0, w, h); };
+    const folds = (w, h, dark) => { for (let x = 0, i = 0; x < w; x += 5 + i * 3 % 4, i++) { g.fillStyle = `rgba(58,34,12,${dark * (i % 2 ? 1 : .35)})`; g.fillRect(x, 0, 2.5, h); } };
+    const leaves = (w, h, fan) => {   // two teak leaves under a fanlight
+      wash(w, h, fan); g.fillStyle = '#2c1c12'; g.fillRect(w / 2 - 1, 0, 2, 30); g.fillRect(0, 28, w, 4);
+      for (const x of [0, w / 2]) { g.fillStyle = '#5a3823'; g.fillRect(x + 1, 32, w / 2 - 2, h - 32); g.fillStyle = '#432817'; for (const [y, k] of [[36, 20], [60, 26]]) g.fillRect(x + 6, y, w / 2 - 12, k); }
+      g.fillStyle = '#c9a24c'; g.fillRect(w / 2 - 5, 62, 2.5, 4); g.fillRect(w / 2 + 2.5, 62, 2.5, 4);
+    };
+    [
+      ['roomWarm', (w, h) => { wash(w, h, [[0, '#ffdf9e'], [.35, '#e9ba70'], [1, '#93683a']]); folds(w, h, .2); }],
+      ['roomDim', (w, h) => { wash(w, h, [[0, '#5d482e'], [1, '#33281d']]); folds(w, h, .3); }],
+      ['roomTube', (w, h) => { wash(w, h, [[0, '#8fa39b'], [.3, '#b9c9bd'], [1, '#6d7b72']]); g.fillStyle = '#ffffff'; g.fillRect(10, 24, w - 26, 3); g.fillStyle = '#3f4b47'; g.fillRect(4, 58, 22, h - 58); g.fillRect(34, 68, w - 38, h - 68); g.fillStyle = '#7d6a4a'; for (let y = 62; y < h; y += 9) g.fillRect(6, y, 18, 5); }],
+      ['hall', (w, h) => { wash(w, h, [[0, '#8a6334'], [.3, '#ffd892'], [.62, '#c08a4c'], [1, '#6b4727']]); g.fillStyle = '#3a2415'; g.fillRect(0, 66, w, h - 66); g.fillStyle = '#59381f'; g.fillRect(0, 64, w, 4); g.fillStyle = '#2c2118'; for (let x = 4; x < w; x += 8) g.fillRect(x, 30, 1.6, h - 30); g.fillRect(0, 28, w, 3); }],
+      ['doorLit', (w, h) => leaves(w, h, [[0, '#a87a40'], [.3, '#e3b468'], [1, '#e3b468']])],
+      ['doorShut', (w, h) => leaves(w, h, [[0, '#26323a'], [1, '#1c262d']])],
+      ['lampGlass', (w, h) => wash(w, h, [[0, '#fffaf0'], [1, '#fffaf0']])],
+    ].forEach(([id, paint], i) => cell(id, 1290 + i * 70, 1444, 64, 92, paint));
     plain('fruit', 0, 1444, 1024, 92, '#f0b01e', [['ताज़ा फल  •  FRESH FRUIT', .54, 54, '#8f1622']]);
   });
 }
@@ -84,29 +101,36 @@ function solids(W, F, ring, y, h) {
 function postOffice(scene, W, M, S, terrain) {
   const { F, ring } = local(CITY_BLOCKS.gpo), y = terrain.at(F.x, F.z) - .05, near = new LandmarkKit(), far = new LandmarkKit(), WHITE = 0xf0eee7, RED = 0x8f1a26, H = 11;
   shell(near, ring, 0, H, WHITE, 0x9a948a); shell(far, ring, 0, H, WHITE, 0x9a948a);
-  for (const e of edgesOf(ring)) {
+  const P = edgesOf(ring).find((e) => Math.hypot(e.mx + F.x + 1870.35, e.mz + F.z + 779.7) < 1), chance = (a, b) => { const v = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return v - Math.floor(v); };
+  edgesOf(ring).forEach((e, side) => {
     for (const [y0, h, d] of [[0, .6, .16], [5.15, .45, .3], [9.7, .4, .36], [H - .12, .34, .2]]) { near.add(e.to(block(e.L + d, h, d, 0, y0, d / 2)), RED); if (d > .2) far.add(e.to(plane(e.L, h, 0, y0, .12)), RED); }
-    const n = Math.floor(e.L / 3.9); if (!n) continue;
+    const n = Math.floor(e.L / 3.9); if (!n) return;
     const step = e.L / n;
     far.add(e.to(plane(e.L - 1.2, 2.6, 0, 1, .1)), 0x6f6764);
     for (let i = 0; i < n; i++) {
-      const x = (i + .5) * step - e.L / 2, k = new LandmarkKit();
-      k.archPanel(2.3, 2.5, x, .6, .07, DARK).arch(2.3, 2.5, .3, x, .6, .02, .2, RED).archPanel(1.35, 1.75, x, 6.3, .07, 0x33424a).arch(1.35, 1.75, .22, x, 6.3, .02, .16, RED);
-      k.box(1.9, .16, .4, x, 6.1, .2, WHITE); k.box(.07, 1.9, .05, x, 6.3, .1, WHITE); k.box(1.3, .07, .05, x, 7.5, .1, WHITE);
-      // somebody still sorts the post after dark: a drawn curtain, lit from behind
-      if (i % 3 !== 2) k.face(S.regions.curtain, 1.16, 1.5, x, 6.36, .085);
-      if (i % 4 === 1) k.face(S.regions.curtain, 1.9, 1.9, x, .75, .085);
+      const x = (i + .5) * step - e.L / 2, k = new LandmarkKit(), q = chance(side + 1, i), r = chance(i + 3, side + 7);
+      // Most rooms are dark at night. Somebody still sorts the post: a lamp behind a curtain, a tube light over the files.
+      const room = q < .2 ? 'roomWarm' : q < .32 ? 'roomTube' : q < .46 ? 'roomDim' : null, door = e.mx === P.mx && e.mz === P.mz ? 'hall' : r < .1 ? 'hall' : r < .3 ? 'doorLit' : 'doorShut';
+      k.face(S.regions[door], 2.3, 3.65, x, .6, .07, { spring: 2.5 }).arch(2.3, 2.5, .3, x, .6, .02, .2, RED).arch(1.35, 1.75, .22, x, 6.3, .02, .16, RED);
+      if (room) k.face(S.regions[room], 1.35, 2.425, x, 6.3, .07, { spring: 1.75 }); else k.archPanel(1.35, 1.75, x, 6.3, .07, 0x33424a);
+      k.box(1.9, .16, .4, x, 6.1, .2, WHITE); k.box(.07, 2.36, .05, x, 6.3, .1, WHITE); k.box(1.3, .07, .05, x, 7.2, .1, WHITE).box(1.3, .07, .05, x, 8.02, .1, WHITE);
       near.solid.push(...k.solid.map((g) => e.to(g))); near.print.push(...k.print.map((g) => e.to(g.toNonIndexed())));
+      // the lit ones are still seen from far off
+      const f = new LandmarkKit(); if (room && room !== 'roomDim') f.face(S.regions[room], 1.35, 2.2, x, 6.3, .1); if (door !== 'doorShut') f.face(S.regions[door], 2.3, 3.2, x, .6, .13);
+      far.print.push(...f.print.map((g) => e.to(g.toNonIndexed())));
     }
-  }
-  const P = edgesOf(ring).find((e) => Math.hypot(e.mx + F.x + 1870.35, e.mz + F.z + 779.7) < 1), porch = new LandmarkKit();
+  });
+  const porch = new LandmarkKit();
   for (const x of [-3.7, -1.3, 1.3, 3.7]) porch.cyl(.24, .2, 0, 4, x, 1.7, WHITE, 10).box(.6, .4, .6, x, 0, 1.7, RED);
   porch.box(8.6, .45, 2.2, 0, 4, 1.05, WHITE); porch.add(new THREE.BoxGeometry(8.9, .16, 2.75).rotateX(.42).translate(0, 5.25, 1.2), 0xa8472f);
   for (let x = -4.2; x <= 4.3; x += .6) porch.add(new THREE.BoxGeometry(.12, .1, 2.75).rotateX(.42).translate(x, 5.35, 1.22), 0x8d3825);
   porch.face(S.regions.gpo, 7.4, .9, 0, 9.98, .42);   // over the upper windows
+  // a round lamp hangs under the porch
+  porch.box(.05, .3, .05, 0, 3.7, 1.05, 0x3a3a3c); for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3; porch.face(S.regions.lampGlass, .19, .26, Math.sin(a) * .16, 3.46, 1.05 + Math.cos(a) * .16, { ry: a }); }
   for (const g of porch.solid) near.solid.push(P.to(g)); for (const g of porch.print) near.print.push(P.to(g.toNonIndexed()));
   placeLandmark(scene, M, 'Patna General Post Office', near, far, F, y, { swap: 260 });
   solids(W, F, ring, y, H);
+  const [lx, lz] = frame(F.x + P.mx, F.z + P.mz, P.nx, P.nz).at(0, 1.4); W.lampPos?.push([lx, y + 3.4, lz, .6, y]);
 }
 
 // The corner block at Dak Bungalow: seven storeys of pink-brown stone behind deep ribs, shops and boards at its foot.
@@ -126,7 +150,8 @@ function cornerBlock(scene, W, M, S, terrain) {
       for (let i = 0; i < n; i++) {
         const x = (i + .5) * step - e.L / 2, w = step - .85;
         if ((i * 7 + f * 3) % 5) near.add(e.to(plane(w, 1.75, x, y0 + 1.05, .07)), DARK);
-        else { const k = new LandmarkKit(); k.face(S.regions.curtain, w, 1.75, x, y0 + 1.05, .07); near.print.push(...k.print.map((g) => e.to(g.toNonIndexed()))); }   // a drawn curtain, lit after dark near.add(e.to(block(w + .2, .12, .7, x, y0 + 2.86, .35)), RIB);
+        else { const k = new LandmarkKit(); k.face(S.regions.curtain, w, 1.75, x, y0 + 1.05, .07); near.print.push(...k.print.map((g) => e.to(g.toNonIndexed()))); }   // a drawn curtain, lit after dark
+        near.add(e.to(block(w + .2, .12, .7, x, y0 + 2.86, .35)), RIB);
         if ((i * 5 + f * 11) % 6 === 0) near.add(e.to(block(.85, .55, .45, x + .3, y0 + .35, .35)), 0xd3d2cb);   // an air cooler here and there
       }
     }

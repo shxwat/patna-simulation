@@ -39,12 +39,12 @@
   background: none; color: #fff; font: 500 clamp(22px, calc(var(--game-height) * .042), 42px)/1 var(--disp); letter-spacing: .02em; transition: opacity .5s;
 }
 #press[hidden], #loading[data-failed] ~ #press { display: none }
-#press span { text-shadow: 0 1px 12px #000a; animation: pressIn .6s 2.3s both, pressCall 2.4s 2.9s ease-in-out infinite }
+#press span { padding: .42em 1.1em .36em; border: 1px solid #ffffff59; border-radius: 999px; background: #0b1018b8; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: 0 10px 34px #0007; font-weight: 600; animation: pressIn .6s 2.3s both, pressCall 2.4s 2.9s ease-in-out infinite }
 #press::after { content: ""; position: absolute; inset: 0; background: #ffe9cf; opacity: 0; pointer-events: none }
 #press[data-gone] { opacity: 0; pointer-events: none }
 #press[data-gone]::after { animation: blow .5s ease-out }
 @keyframes pressIn { from { opacity: 0 } }
-@keyframes pressCall { 50% { opacity: .32 } }
+@keyframes pressCall { 50% { transform: scale(1.045); border-color: #ffffffb3 } }
 @keyframes blow { from { opacity: .5 } }
 @media (prefers-reduced-motion: no-preference) {
   #loading[data-opened] ~ #start :is(#modes button, #legal) { animation: wordRun .5s cubic-bezier(.2, .8, .3, 1) backwards; animation-delay: calc(.38s + var(--n, 0) * .07s) }

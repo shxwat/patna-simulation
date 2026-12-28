@@ -158,7 +158,8 @@ export function junctionDistrict(scene, quality, world, materials) {
       return h===null?null:h+frame.position.y;
     },
     contact(x,z,r,foot,y){
-      if(!active || Math.abs(x-origin.x)>900 || Math.abs(z-origin.z)>1200)return null;
+      // the Mithapur ramps come down 1,150 m south of the station: with a limit of 900 m every car went through their walls
+      if(!active || Math.abs(x-origin.x)>1200 || Math.abs(z-origin.z)>1200)return null;
       const push=active.contacts.pushOut(x-origin.x,(z-origin.z)/scaleZ,r,y-frame.position.y,foot);
       if(push)push.z*=scaleZ;
       return push;

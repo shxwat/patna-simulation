@@ -11,6 +11,7 @@ import { onDuty as serving } from '../sim/minds.js';
 import { circleOBB, sameLevel, vehicleBox, PavementGrid, separatePedestrian } from '../core/collision.js';
 import { lieClear } from './lying.js';
 import { person } from './person.js';
+import { PU1, LEDGE } from '../realmap/promenade.js';
 
 // Everyone on Ganga Path is a small agent: stand a while (looking around), walk somewhere that fits
 // where they are (promenade, railing, ghat steps, the sand, the water's edge, the city footpath),
@@ -227,13 +228,57 @@ export class Crowd {
     this.events = [];
   }
 
+  // The stone under the promenade's railing is a step 30 cm high: a stride needs more room before it than a pair of
+  // shoes at rest, and whoever leans on the rail has one foot well forward. Null when there is room, or no ledge.
+  offLedge(p, most = Infinity) {
+    const F = this.layout?.F;
+    if (!F?.at || p.sidewalk || p.districtLayout || p.mode === 'sit' || this.layout.areaOf(p).ar !== 'prom') return null;
+    const f = F.near(p.x, p.z, p.fi, this._ledge ||= {}); if (f.i < 0) return null;
+    const over = f.u - (PU1 - LEDGE - (p.mode !== 'stand' ? .44 : p.act === 'rail' || p.act === 'railC' ? .36 : .3));
+    return over <= 0 || over > .5 ? null : F.at(f.s, f.u - Math.min(over, most), this._ledgeAt ||= {});
+  }
+
+  // Nobody gets out of a tight corner over the railing.
+  pastLedge(p, x, z) {
+    const F = this.layout?.F;
+    if (!F?.at || p.sidewalk || p.districtLayout || this.layout.areaOf(p).ar !== 'prom') return false;
+    const f = F.near(x, z, p.fi, this._past ||= {}); return f.i >= 0 && f.u > PU1 - LEDGE - .25;
+  }
+
+  // Somebody who stands with a shoe over the edge of a kerb takes half a step to where both have the same ground.
+  // Asked now and then, and only for those near enough to be seen that well.
+  footRoom(p) {
+    const W = this.world, y = p.y, flat = (x, z) => {
+      const h = W.walkAt(x, z, y); if (Math.abs(h - y) > .3) return false;
+      for (let k = 0; k < 8; k++) if (Math.abs(W.walkAt(x + Math.sin(k * Math.PI / 4) * .26, z + Math.cos(k * Math.PI / 4) * .26, y) - h) > .045) return false;
+      return true;
+    };
+    p.roomCheck = 1.2;
+    const spot = this.offLedge(p), walls = spot && (W.walkerWalls ? W.walkerWalls(p.x, p.z) : W.near(p.z));
+    if (spot) {
+      // Between a bench and the railing there is no room for that, and they stay as they are.
+      return walls.some((w) => circleOBB(spot.x, spot.z, .26, w, undefined, p.y)) ? null : { x: spot.x, z: spot.z };
+    }
+    if (flat(p.x, p.z)) return null;
+    for (const r of [.12, .22, .32, .44]) for (let k = 0; k < 8; k++) {
+      const x = p.x + Math.sin(k * Math.PI / 4) * r, z = p.z + Math.cos(k * Math.PI / 4) * r;
+      if (flat(x, z) && !W.pedestrianRoadAt?.(x, z, y)) return { x, z };
+    }
+    p.roomCheck = 8;   // on a stair there is none
+    return null;
+  }
+
   // ---------- behaviour ----------
   // where may this person stand? clamp into their zone so nobody wanders onto the carriageway
   clamp(p) {
     // Running for it, or busy with what happened, people on a footpath leave their beat and walk back to it afterwards.
     // On the promenade, the ghats and the bank there is an edge to fall off, and that holds for everyone.
     if (this.layout) {
-      if (!p.sidewalk || !p.deed && p.mode !== 'flee') return this.layout.clamp(p);
+      if (!p.sidewalk || !p.deed && p.mode !== 'flee') {
+        this.layout.clamp(p);
+        const spot = this.offLedge(p, .01); if (spot) { p.x = spot.x; p.z = spot.z; }   // a centimetre at a time: nobody is seen to jump
+        return;
+      }
       p.astray = true;
       return;
     }
@@ -511,19 +556,29 @@ export class Crowd {
   escapeRoute(p, road, traffic, parked, threats) {
     const fires = this.street.fires(p, 16);
     const way = this.escapeWay(p, road, traffic, parked, threats, fires);
-    return way.length || !fires.length ? way : this.escapeWay(p, road, traffic, parked, threats, []);
+    if (way.length || !fires.length) return way;
+    const past = this.escapeWay(p, road, traffic, parked, threats, []);
+    // Hemmed in between the doors of two cars or a car and a wall, they squeeze through sideways.
+    return past.length ? past : this.escapeWay(p, road, traffic, parked, threats, [], .24);
   }
-  escapeWay(p, road, traffic, parked, threats, fires) {
-    const W = this.world, pad = Math.max(.37, .46 * p.s);
+  escapeWay(p, road, traffic, parked, threats, fires, pad = Math.max(.37, .46 * p.s)) {
+    const W = this.world;
     const cars = traffic.near(p.x, p.z, 22, this._escapeCars ||= []);
     for (const v of parked) cars.push(v);
     for (const v of threats) if (v.player && v.dims) cars.push(v);
     const boxes = cars.filter(v => sameLevel(p.y, 1.6, v)).map(v => vehicleBox(v));
+    // What a walker goes round: heaps and posts too. Whoever already touches one may leave along its side.
+    const berth = (w) => w.soft ? .26 : Math.min(pad, .4), step = this._escapePush ||= {};
+    const stops = (x, z, y) => {
+      const walls = W.walkerWalls ? W.walkerWalls(x, z) : W.near(z);
+      for (const w of walls) if (circleOBB(x, z, berth(w), w, step, y) && (circleOBB(x, z, .1, w, step, y) || !circleOBB(p.x, p.z, berth(w), w, step, p.y))) return true;
+      return false;
+    };
     const clear = (x, z, allowRoad) => {
       const y = W.walkAt(x, z, p.y);
       return Math.abs(y - p.y) < .65 && (allowRoad || !W.pedestrianRoadAt(x, z, y))
-        && !W.bounds(x, z, pad, true, p.x, y)
-        && !boxes.some(box => circleOBB(x, z, pad + .12, box));
+        && !W.bounds(x, z, pad, true, p.x, y) && !stops(x, z, y)
+        && !boxes.some(box => circleOBB(x, z, pad > .3 ? pad + .12 : pad, box));
     };
     const hot = fires.map(s => ({ x: s.x, z: s.z, least: Math.min(7, Math.hypot(s.x - p.x, s.z - p.z) - .3) }));
     const burns = (x, z) => hot.some(s => Math.hypot(s.x - x, s.z - z) < s.least);
@@ -1075,7 +1130,7 @@ export class Crowd {
       const getWalls = () => walls || (walls = W.walkerWalls ? W.walkerWalls(p.x, p.z) : W.near(p.z));
       // Stallholders know their way between their own crates, and patrons between the chairs. Kept a full pace off each,
       // they were squeezed into the next.
-      const own = p.zone === 'keeper' || p.zone === 'chair', berth = (w) => own && w.floor ? .14 : pad;
+      const own = p.zone === 'keeper' || p.zone === 'chair', berth = (w) => w.soft ? .24 : own && w.floor ? .14 : pad;
       const push = this._push ||= {};
       const hard = (x, z) => {
         const ws = getWalls();
@@ -1118,7 +1173,8 @@ export class Crowd {
             const hand = Math.sign(veer) || 1;
             let turn;
             for (const a of TURNS) { if (!test(dir + a * hand)) { turn = a * hand; break; } if (!test(dir - a * hand)) { turn = -a * hand; break; } }
-            if (turn === undefined) want = 0;
+            // Running for their life with something close on every side, they slide along it instead of standing there.
+            if (turn === undefined) { if (p.mode !== 'flee' || !p.escape?.length) want = 0; }
             // To within a degree or two: whole steps made them weave along a railing.
             else for (let k = 0, lo = turn * (Math.abs(turn) > .16 ? .6 : 0); k < 4; k++) { const mid = (lo + turn) / 2; if (test(dir + mid)) lo = mid; else turn = mid; }
             veer = turn || 0;
@@ -1235,7 +1291,7 @@ export class Crowd {
           // Someone set down inside a stall, a pole or their own chair finds every way blocked and would never take
           // a step. Walk them to the nearest clear spot.
           // Standing close against a railing or a counter is fine. Standing in it is not.
-          const ws = getWalls(), inside = (x, z, room = .24) => ws.some(w => circleOBB(x, z, room, w, push, p.y)) || mapped && !!W.containsBuilding?.(x, z) && Math.abs(p.y - W.terrainAt(x, z)) < .9
+          const ws = getWalls(), inside = (x, z, room = .24) => ws.some(w => circleOBB(x, z, w.soft ? .24 : room, w, push, p.y)) || mapped && !!W.containsBuilding?.(x, z) && Math.abs(p.y - W.terrainAt(x, z)) < .9
             || mapped && !!p.sidewalk && p.mode === 'stand' && !!W.bounds(x, z, .2, true, x, p.y);   // a flyover's ramp that was built after they came
           p.wallCheck = .6;
           if (inside(p.x, p.z, p.mode === 'stand' && !p.wayOut ? .06 : .24)) {
@@ -1245,7 +1301,7 @@ export class Crowd {
             const goal = p.path?.[0], ahead = goal && p.mode !== 'stand' ? Math.round(Math.atan2(goal.x - p.x, goal.z - p.z) / (Math.PI / 6)) : 0;
             for (let r = .3; !out && r < 2.6; r += .25) for (let i = 0; i < 12 && !out; i++) {
               const k = ahead + (i & 1 ? 1 : -1) * ((i + 1) >> 1), x = p.x + Math.sin(k * Math.PI / 6) * r, z = p.z + Math.cos(k * Math.PI / 6) * r;
-              if (!inside(x, z) && !(mapped && W.pedestrianRoadAt(x, z, p.y))) out = { x, z };
+              if (!inside(x, z) && !(mapped && (W.pedestrianRoadAt(x, z, p.y) || this.pastLedge(p, x, z)))) out = { x, z };
             }
             if (out) {
               if (p.mode === 'walk') { p.x = beforeX; p.z = beforeZ; }   // first out, then on: the two steps undid each other
@@ -1256,6 +1312,14 @@ export class Crowd {
           } else p.wayOut = null;
         }
       }
+      if (mapped && this.layout && p.mode === 'stand' && p.av?.root.visible && p.spd === 0 && !p.deed && !p.wayOut) {
+        if ((p.roomCheck = (p.roomCheck ?? p.ph) - dt) < 0) p.footTo = this.footRoom(p);
+        if (p.footTo) {
+          const dx = p.footTo.x - p.x, dz = p.footTo.z - p.z, far = Math.hypot(dx, dz), step = Math.min(1, .3 * dt / (far || 1)), x = p.x + dx * step, z = p.z + dz * step;
+          if (far > .6 || hard(x, z) && !hard(p.x, p.z)) p.footTo = null;
+          else { p.x = x; p.z = z; if (step === 1) p.footTo = null; }
+        }
+      } else p.footTo = null;
       // Apply to every pose, including seated, staggered and fallen pedestrians.
       let shoved = false;
       if (!pavement || pavement.mayOverlap(p)) {

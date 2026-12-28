@@ -1,9 +1,10 @@
 import { door } from './interactions.js';
 import { distance, enter, level, onDuty } from './minds.js';
 import { person } from '../people/person.js';
+import { benchSeat, freePlace } from '../vehicles/driver-fit.js';
 
-// One extra seat per participating auto. Seat instance capacity is reserved
-// once at startup. Never keep a streamed sidewalk or avatar alive on a ride.
+// Somebody takes a free place on the bench, and it is that person, in those clothes, who gets out again.
+// Never keep a streamed sidewalk or avatar alive on a ride.
 export const MAX_FARES = 8;
 export class Fares {
   constructor(sim) {
@@ -20,11 +21,17 @@ export class Fares {
       this.arrivals.delete(key);
     return this.riding.has(key) || this.arrivals.has(key);
   }
+  // Only somebody whose seated body is there already: making one takes too long for a frame.
+  known(p) {
+    const { crew } = this.sim.traffic;
+    return !crew || !!crew.sets[p.visualTpl ?? p.tpl]?.rows;
+  }
   request(p, m, t) {
     const station = p.area?.kind === 'fore' && (p.zone === 'pass' || p.zone === 'wait');
     if (
       (!station && p.zone !== 'sidewalk') ||
       !p.citizen ||
+      !this.known(p) ||
       p.mode !== 'stand' ||
       onDuty(p) ||
       p.shelter ||
@@ -46,7 +53,7 @@ export class Fares {
         v.wreck ||
         v.plan ||
         v.stopT > 0 ||
-        v.seats.length >= 3 ||
+        freePlace(v) < 0 ||
         v.speed > 4 ||
         this.jobs.has(v) ||
         !level(v, p)
@@ -152,8 +159,13 @@ export class Fares {
           this.release(v);
           continue;
         }
-        const x = v.seats.some((s) => !s.driver && s.x > 0) ? -0.23 : 0.23;
-        job.seat = { who: p.tpl, batch: p.tpl * 2, x, y: 0.79, z: -0.49, scale: 0.9, driver: false };
+        const place = freePlace(v);
+        if (place < 0) {
+          this.release(v);
+          continue;
+        }
+        job.seat = benchSeat(v.variant, place, p.visualTpl ?? p.tpl, { palette: p.palette, fare: true });
+        job.look = { tpl: p.tpl, visualTpl: p.visualTpl, palette: p.palette, appearance: p.appearance, role: p.role, s: p.s, dressed: true };
         v.seats.push(job.seat);
         job.key = p.citizen;
         this.arrivals.delete(job.key);
@@ -202,7 +214,7 @@ export class Fares {
           const p = person({
             citizen: job.key,
             mind: job.mind,
-            tpl: job.seat.who,
+            ...job.look,
             ...step,
             yaw: q.yaw,
             zone: 'sidewalk',

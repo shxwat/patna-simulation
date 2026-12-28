@@ -562,7 +562,7 @@ export function streetCrowdLayout(W, roads, quality, stalls) {
   // Both feet on the same paving: nobody stands for minutes with one shoe on the kerb.
   const level = (x, z, y) => {
     const h = W.walkAt(x, z, y);
-    return [[.17, 0], [-.17, 0], [0, .17], [0, -.17]].every(([a, b]) => Math.abs(W.walkAt(x + a, z + b, y) - h) < .06);
+    return [[.24, 0], [-.24, 0], [0, .24], [0, -.24], [.17, .17], [-.17, .17], [.17, -.17], [-.17, -.17]].every(([a, b]) => Math.abs(W.walkAt(x + a, z + b, y) - h) < .06);
   };
   let next = 0, lastX, lastZ, arrivalUntil = 0, arriving = false;
   const layout = {
@@ -601,7 +601,7 @@ export function streetCrowdLayout(W, roads, quality, stalls) {
       candidates.sort((a,b) => a.priority - b.priority);
       const addPerson = (person) => {
         // half a step aside from a kerb's edge, where there is room for it
-        if (person.mode === 'stand' && !level(person.x, person.z, person.y)) for (const [a, b] of [[.25, 0], [-.25, 0], [0, .25], [0, -.25], [.4, 0], [-.4, 0], [0, .4], [0, -.4]]) {
+        if (person.mode === 'stand' && !level(person.x, person.z, person.y)) for (const [a, b] of [[.25, 0], [-.25, 0], [0, .25], [0, -.25], [.4, 0], [-.4, 0], [0, .4], [0, -.4], [.4, .4], [-.4, .4], [.4, -.4], [-.4, -.4]]) {
           const px = person.x + a, pz = person.z + b, py = W.walkAt(px, pz, person.y);
           if (level(px, pz, py) && clear(px, pz)) { person.x = px; person.z = pz; person.y = py; break; }
         }

@@ -36,7 +36,7 @@ function deckSurface(raised) {
   const grid = new SpatialGrid(40), ways = [], node = (p) => Math.round(p[0] * 5) + ':' + Math.round(p[1] * 5), uses = new Map();
   for (const s of raised) s.pts.forEach((p) => uses.set(node(p), (uses.get(node(p)) || 0) + 1));
   raised.forEach((s, order) => {
-    const hw = STREET_WIDTHS[s.cls] / 2 * (s.oneway ? 0.8 : 1), frame = roadFrame(s.pts), strips = [], ends = [];
+    const hw = s.w ? s.w / 2 : STREET_WIDTHS[s.cls] / 2 * (s.oneway ? 0.8 : 1), frame = roadFrame(s.pts), strips = [], ends = [];
     let length = 0;
     for (let i = 0; i + 1 < s.pts.length; i++) {
       const [ax, az] = s.pts[i], [bx, bz] = s.pts[i + 1], L = Math.hypot(bx - ax, bz - az);

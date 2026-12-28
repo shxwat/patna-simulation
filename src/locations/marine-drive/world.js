@@ -277,14 +277,20 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
       sClsGrid.addBox(Math.min(ax, bx) - hw, Math.min(az, bz) - hw, Math.max(ax, bx) + hw, Math.max(az, bz) + hw, [ax, az, bx, bz, s.cls, hw, s.br]);
     }
   }
-  const sClsSet = new Set();
+  // Asked thousands of times for each district that arrives (every ring of every crown): no set, no square roots for nothing.
   const streetCls = (x, z, r) => {
-    let best = -1, bd = 1e9; sClsSet.clear();
+    let best = -1, near = r;
     // A negative margin queries the interior of the carriageway.
-    for (const [ax, az, bx, bz, cls, hw] of sClsGrid.around(x, z, Math.max(0, r), sClsSet)) {
-      const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
-      const d = Math.hypot(x - ax - dx * t, z - az - dz * t) - hw;
-      if (d < r && d < bd) { bd = d; best = cls; }
+    const c = sClsGrid.cell, reach = Math.max(0, r), i1 = Math.floor((x + reach) / c), j1 = Math.floor((z + reach) / c);
+    for (let i = Math.floor((x - reach) / c); i <= i1; i++) for (let j = Math.floor((z - reach) / c); j <= j1; j++) {
+      const list = sClsGrid.map.get(sClsGrid.k(i, j));
+      if (list) for (let n = 0; n < list.length; n++) {
+        const s = list[n], ax = s[0], az = s[1], dx = s[2] - ax, dz = s[3] - az, hw = s[5], most = near + hw;
+        if (most <= 0) continue;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+        const ex = x - ax - dx * t, ez = z - az - dz * t, d2 = ex * ex + ez * ez;
+        if (d2 < most * most) { near = Math.sqrt(d2) - hw; best = s[4]; }
+      }
     }
     return best;
   };
@@ -916,6 +922,17 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     W.obbs = W.obbs.filter((o) => !gone.has(o));
     for (const k of rows) if (W.grid.has(k)) W.grid.set(k, W.grid.get(k).filter((o) => !gone.has(o)));   // a new row: walkerWalls caches by identity
   };
+  // Heaps of sand and rubbish: only the crowd goes round them (walkerWalls), wheels and the player do not notice them.
+  const heapRows = new Map();
+  houses.addHeap = (x, z, hw, hl, yaw, base, height) => {
+    const o = { x, z, hw, hl, c: Math.cos(yaw), s: Math.sin(yaw), bottom: base, top: base + height, soft: true };
+    for (let k = Math.floor((z - 4) / 20); k <= Math.floor((z + 4) / 20); k++) heapRows.set(k, [...heapRows.get(k) || [], o]);
+    return o;
+  };
+  houses.removeHeaps = (heaps) => {
+    const gone = new Set(heaps), rows = new Set(heaps.flatMap((o) => [Math.floor((o.z - 4) / 20), Math.floor((o.z + 4) / 20)]));
+    for (const k of rows) { const left = heapRows.get(k)?.filter((o) => !gone.has(o)); if (left?.length) heapRows.set(k, left); else heapRows.delete(k); }
+  };
   if (trees) { trees.solid.add = W.addOBB; trees.solid.remove = houses.removeSolids; }
   registerPoles(W,...L.meshes,10,L.lampPos,1,L.darken);
   if (RB.streetlights) registerPoles(W,...RB.streetlights,9,RB.lampPos.slice(-RB.streetlights[0].count));
@@ -1014,8 +1031,14 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
           !yardContains(row[13] - origin.x, (row[15] - origin.z) / scaleZ, row[0] < 5 ? 5 : 0));
         // The authored trees reuse the tile's existing impostor draw and near-LOD pool.
         if (plaza && foliage.some(row => row[0] < 5)) outsidePaving.push(...plaza);
+        // Whether a crown stands clear of streets and decks takes its time: some trees a frame.
+        const fitted = [];
+        for (let from = 0; from < outsidePaving.length; from += 48)
+          W.streetTiles.later(tile, () => fitted.push(...trees.fitted(outsidePaving.slice(from, from + 48))));
         W.streetTiles.later(tile, () => {
-          tile.removeTrees = trees.mount(outsidePaving);
+          tile.removeTrees = trees.mount(fitted, true);
+        });
+        W.streetTiles.later(tile, () => {
           tile.removeShrubs = citySideBits.mountShrubs(outsidePaving.filter(row => row[0] === 5));
         });
       }
@@ -1050,11 +1073,11 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   // can leave old collision geometry in a live slice.
   const slices = new WeakMap(), noWalls = [];
   W.walkerWalls = (x, z) => {
-    const row = W.grid.get(Math.floor(z / 20));
-    if (!row?.length) return noWalls;
+    const band = Math.floor(z / 20), row = W.grid.get(band), heaps = heapRows.get(band);
+    if (!row?.length) return heaps || noWalls;
     let entry = slices.get(row);
-    if (!entry || entry.count !== row.length) {
-      entry = { count: row.length, columns: new Map() };
+    if (!entry || entry.count !== row.length || entry.heaps !== heaps) {
+      entry = { count: row.length, heaps, columns: new Map() };
       slices.set(row, entry);
     }
     const col = Math.floor(x / 20);
@@ -1062,7 +1085,9 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     if (!walls) {
       const center = col * 20 + 10;
       // Match the existing eight metre margin, including rotated boxes.
-      walls = row.filter(o => Math.abs(o.x-center) <= 18 + Math.abs(o.c)*o.hw + Math.abs(o.s)*o.hl);
+      const beside = o => Math.abs(o.x-center) <= 18 + Math.abs(o.c)*o.hw + Math.abs(o.s)*o.hl;
+      walls = row.filter(beside);
+      if (heaps) walls.push(...heaps.filter(beside));
       entry.columns.set(col, walls);
     }
     return walls;

@@ -234,7 +234,7 @@ function chairGeo() {
   }
   for (let k = 0; k < 4; k++) {   // curved back: four slats between the posts
     const y = 0.54 + k * 0.095, h = k === 3 ? 0.08 : 0.05;
-    const c = new THREE.CylinderGeometry(0.55, 0.55, h, 12, 1, true, Math.PI - 0.4, 0.8).translate(0, y, 0.55 - 0.2 - 0.022 * (k + 1) * 1.05 - 0.55);
+    const c = new THREE.CylinderGeometry(0.55, 0.55, h, 12, 1, true, Math.PI - 0.4, 0.8).translate(0, y, 0.55 * Math.cos(0.4) - 0.19 - 0.1 * (y - 0.43) / 0.43);   // their ends meet the raked posts
     o.push(P(c, W, 1));
   }
   return asPlastic(merge(o));

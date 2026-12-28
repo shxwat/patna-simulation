@@ -4,8 +4,11 @@ import { groundShoes } from '../people/shoe-contact.js';
 import { Avatar } from '../people/people.js';
 import { surrender, SURRENDER_SECONDS } from '../people/surrender.js';
 
-const {smoothstep, damp} = THREE.MathUtils;
+const {smoothstep, damp, lerp} = THREE.MathUtils;
 const grip = new THREE.Vector3(), hip = new THREE.Vector3();
+const joint = new THREE.Vector3(), shoe = new THREE.Vector3(), side = new THREE.Vector3(), up = new THREE.Vector3(0,1,0);
+const tilt = new THREE.Quaternion(), above = new THREE.Quaternion(), held = new THREE.Quaternion();
+const legs = [0,1].map(() => [0,1,2,3].map(() => new THREE.Quaternion()));
 function beside(v, x, z) {
   const c=Math.cos(v.yaw), s=Math.sin(v.yaw);
   return { x:v.x+c*x+s*z, z:v.z-s*x+c*z, y:v.y };
@@ -42,6 +45,7 @@ export class Arrest {
     this.pulled=false;
     this.trail=null;
     this.wind=1; this.stuck=0;
+    this.stance=null;
   }
 
   begin(source, car) {
@@ -330,6 +334,7 @@ export class Arrest {
       }
     }
     const pos=this.officer.root.position;
+    let down=1;
     this.pose(dt,pos,w,0);
     if (this.physical) {
       const {Ragdoll,FALL_SECONDS,RECOVERY_SECONDS}=this.physics;
@@ -346,11 +351,77 @@ export class Arrest {
         this.physical=false;
         this.fall=null;
       }
-    } else surrender(w,dt,remaining,this.pulled);
+    } else {
+      surrender(w,dt,remaining,this.pulled);
+      down=smoothstep(SURRENDER_SECONDS-remaining,.38,1.32)*smoothstep(remaining,.28,1.12);
+      // someone thrown down is on both knees at once and only gets up like this
+      if (!this.pulled || remaining<1.2) this.kneel(w,this.pulled ? smoothstep(remaining,.28,1.12) : down);
+    }
     // Correct standing shoes at the root. Rotating a straight shin
     // for a small sole gap kicks the ankle forward at handoff.
     const folded=this.physical ? 1 : smoothstep(SURRENDER_SECONDS-remaining,this.pulled ? 0 : .38,this.pulled ? .46 : 1.32)
       *smoothstep(remaining,.28,1.12);
     groundShoes(w.av,this.jobs.world,w.y,folded);
+    if (!down) this.stance=this.standing(w.av,w.y);
+  }
+
+  // Where the hips and feet are while he still stands.
+  standing(av,floor) {
+    const [l,r]=av.feet;
+    if (!l.thigh || !r.thigh || !l.ankle || !r.ankle) return null;
+    av.root.updateMatrixWorld(true);
+    const height=(l.thigh.getWorldPosition(joint).y+r.thigh.getWorldPosition(shoe).y)/2-floor;
+    return {height,feet:av.feet.map(f=>{ f.ankle.getWorldPosition(joint); return {x:joint.x,z:joint.z}; })};
+  }
+
+  // Onto the knees one leg after the other, and up again the same way: the right foot goes back and its knee comes
+  // down while the left one carries him, then the left follows. With both shins folding at once he hung on his toes.
+  kneel(w,k) {
+    const av=w.av, {root,feet}=av, whole=smoothstep(k,0,.08)*(1-smoothstep(k,.95,1));
+    if (!whole || !av.sole || feet.some(f=>!f.thigh || !f.shin || !f.ankle || !f.toe)) return;
+    const s=Math.sin(w.yaw), c=Math.cos(w.yaw);
+    root.updateMatrixWorld(true);
+    feet.forEach((f,i)=>[f.thigh,f.shin,f.ankle,f.toe].forEach((bone,n)=>legs[i][n].copy(bone.quaternion)));
+    const thigh=feet[0].thigh.getWorldPosition(joint).distanceTo(feet[0].shin.getWorldPosition(shoe));
+    const shin=shoe.distanceTo(feet[0].ankle.getWorldPosition(hip));
+    const now=(joint.y+feet[1].thigh.getWorldPosition(shoe).y)/2-w.y;
+    const height=lerp(this.stance?.height ?? (thigh+shin)*.985+.09,.085+thigh*.912,smoothstep(k,.10,.78));
+    root.position.y+=(height-now)*whole;
+    root.updateMatrixWorld(true);
+    side.set(c,0,-s);
+    feet.forEach((f,i)=>{
+      const back=i ? smoothstep(k,.02,.44) : smoothstep(k,.48,.94);
+      f.thigh.getWorldPosition(joint);
+      const from=this.stance?.feet[i] ?? joint, reach=thigh*.41-shin;
+      const x=lerp(from.x,joint.x+s*reach,back), z=lerp(from.z,joint.z+c*reach,back);
+      const floor=this.jobs.footing(x,z,w.y);
+      let y=floor+.11;
+      for (let pass=0;pass<3;pass++) {
+        av.footTo(i,hip.set(x,y,z));
+        av.levelShoe(f,1);
+        f.ankle.getWorldPosition(joint); f.toe.getWorldPosition(shoe);
+        // Levelling a shoe that was rolled over leaves it turned any way: point it ahead again.
+        const off=w.yaw+(i ? -.12 : .12)-Math.atan2(shoe.x-joint.x,shoe.z-joint.z);
+        f.ankle.getWorldQuaternion(held).premultiply(tilt.setFromAxisAngle(up,off));
+        f.ankle.parent.getWorldQuaternion(above);
+        f.ankle.quaternion.copy(above.invert().multiply(held));
+        f.ankle.updateMatrixWorld(true);
+        // from flat on the sole to the instep on the road, toes behind him
+        const drop=Math.asin(Math.min(1,Math.max(0,(joint.y-shoe.y)/joint.distanceTo(shoe))));
+        tilt.setFromAxisAngle(side,(Math.PI-.245-drop)*back);
+        f.ankle.getWorldQuaternion(held).premultiply(tilt);
+        f.ankle.parent.getWorldQuaternion(above);
+        f.ankle.quaternion.copy(above.invert().multiply(held));
+        f.ankle.updateMatrixWorld(true);
+        const low=Math.min(av.soleY(i),f.toe.getWorldPosition(shoe).y-.055*back,joint.y-.11*back);
+        const gap=floor+.004+.035*Math.sin(Math.PI*back)-low;
+        if (Math.abs(gap)<.003) break;
+        y+=gap;
+      }
+      if (whole<1) {
+        [f.thigh,f.shin,f.ankle,f.toe].forEach((bone,n)=>bone.quaternion.slerp(legs[i][n],1-whole));
+        f.thigh.updateMatrixWorld(true);
+      }
+    });
   }
 }

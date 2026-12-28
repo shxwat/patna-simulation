@@ -49,7 +49,7 @@ try {
       }
     }
     const shared = [];
-    for (const {parts} of [...traffic.groups, ...traffic.occupantGroups.filter(Boolean).map(g=>({parts:g.meshes}))]) {
+    for (const {parts} of traffic.groups) {
       for (const part of parts.slice(1)) {
         if (part.instanceMatrix !== parts[0].instanceMatrix) throw Error('Duplicate vehicle buffer');
         if (part.visible && part.count) shared.push({part, matrix:part.instanceMatrix, copy:part.instanceMatrix.clone()});

@@ -38,7 +38,11 @@ export function streetBoards(scene, world, quality) {
       const dx=(bx-x)/len, dz=(bz-z)/len;
       for (let s=10;s<len-6;s+=170) {
         const u=streetWidth(road)/2+.87, side=total%2?1:-1;
-        const px=x+dx*s+dz*side*u, pz=z+dz*s-dx*side*u;
+        // The board reaches a metre to either side of its post: not into a shop front. A few steps on along the kerb, then.
+        const inWall=a=>[-1.05,-.55,.55,1.05].some(w=>world.containsBuilding?.(x+dx*a+dz*(side*u+w),z+dz*a-dx*(side*u+w),.06));
+        const at=[s,s+5,s-5,s+10,s+16,s+24].find(a=>a>5 && a<len-5 && !inWall(a));
+        if (at===undefined) continue;
+        const px=x+dx*at+dz*side*u, pz=z+dz*at-dx*side*u;
         const y=world.terrainAt(px,pz);
         nearby.clear();
         if ([...grid.around(px,pz,110,nearby)].some(p=>(p.x-px)**2+(p.z-pz)**2 < (p.name===name?110:36)**2) ||

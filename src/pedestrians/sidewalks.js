@@ -124,7 +124,8 @@ export class SidewalkCrowd {
     const w = this.world, walls = w.walkerWalls ? w.walkerWalls(x, z) : w.near(z);
     const hit = this._hit ||= {};
     for (let i = 0; i < walls.length; i++) {
-      if (circleOBB(x, z, radius, walls[i], hit, y)) return true;
+      // a heap of sweepings does not close a footpath: whoever comes along it steps aside (crowd.js)
+      if (!walls[i].soft && circleOBB(x, z, radius, walls[i], hit, y)) return true;
     }
     return false;
   }

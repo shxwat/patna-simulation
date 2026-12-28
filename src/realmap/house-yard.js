@@ -161,6 +161,7 @@ export function yardLife(K, ctx, s, e) {
     const ends = [-1, 1].map((k) => at(u + k * thing.u, v)); if (ends.some(([a, b]) => ctx.party(a, b) || ctx.reserved(a, b, .2) || Math.abs(ground(a, b) - ground(x, z)) > .1)) continue;
     const y = ground(x, z);
     thing.make(K, T, { x, z, y, ux, uz, nx, nz, at: (a, b) => [x + ux * a + nx * b, z + uz * a + nz * b] }, hash(q, t));
+    if (thing === THINGS.heap) T.heaps.push([x, z, .34, .56, Math.atan2(ux, uz), y + K.ground, .5]);   // walked round, not into
     if (thing.h) T.solids.push([x, z, thing.v, thing.u, Math.atan2(ux, uz), y + K.ground, thing.h]);
   }
 }
@@ -182,6 +183,7 @@ export function* plotScrub(K, ctx, x0, z0, side) {
       tuft(K, T.Y, px, pz, ctx.groundAt(px, pz) - K.ground + pavingAt(px, pz) - .03, .34 + e * .3, .3 + hash(k, q) * .75, e, kind < .3 ? LEAF : WEED, 7);
     } else if (kind < .9) {
       lump(K, T.Y, x, y - .03, z, .85 + q * .3, .42 + q * .3, .65, q * 6.3, q * 91, C(0x8b6f5c));
+      T.heaps.push([x, z, .62, .62, 0, y + K.ground, .5]);
       for (let k = 0; k < 7; k++) { const e = hash(q * 5, k), a = k * 2.4; K.obox(T.Y, x + Math.cos(a) * (.4 + e), y + .04 + (e < .4 ? .12 : 0), z + Math.sin(a) * (.3 + e * .8), Math.cos(e * 9), Math.sin(e * 9), .11, .036, .055, BRICK[k % 3]); }
     } else THINGS.bricks.make(K, T, { x, y, z, ux: Math.cos(q * 6), uz: Math.sin(q * 6) }, q);
   }

@@ -23,6 +23,26 @@
 <meta name="twitter:title" content="Patna Simulation">
 <meta name="twitter:description" content="The real J.P. Ganga Path with live Patna weather, traffic and the ghats along the river. Runs in the browser.">
 <meta name="twitter:image" content="https://patnasimulation.site/og-image.jpg">
+<script>
+// The game is for laptops and PCs: a phone runs out of memory while the city loads. Phones and iPads get a message and
+// nothing else, before anything of the game is fetched; a laptop with a touch screen has a fine pointer and goes on.
+// ?mobile=1 plays anyway, and the test hooks (?capture, ?debug) are left alone.
+(() => {
+  if (/[?&](mobile=1|capture|debug)\b/.test(location.search)) return;
+  const touch = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
+  const phone = touch && Math.min(screen.width || innerWidth, screen.height || innerHeight) < 600;
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (!phone && !ios) return;
+  // what follows an open <plaintext> is text to the parser: no style, script or film of the game is loaded
+  document.write(`<style>
+    html, body { margin: 0; height: 100%; background: #0b1018 }
+    #pc { position: fixed; inset: 0; box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-end; padding: 28px max(28px, env(safe-area-inset-right)) calc(44px + env(safe-area-inset-bottom)) max(28px, env(safe-area-inset-left));
+      color: #fff; font: 500 17px/1.5 system-ui, sans-serif; background: linear-gradient(#0b101800 20%, #0b1018e6 72%), url(assets/ui/loading/ganga-path-dusk.webp) center / cover }
+    #pc h1 { margin: 0 0 12px; font-size: 32px; line-height: 1.12; letter-spacing: -.01em } #pc p { margin: 0; max-width: 34em; color: #e4e8ee } #pc small { margin-top: 18px; font-size: 14px; color: #b9c1cc }
+    plaintext { display: none }
+    </style></head><body><main id="pc"><h1>Best on a laptop or PC</h1><p>Patna Simulation needs more memory than a phone or tablet can give it. Open this page on your computer to play.</p><small>Mobile version coming soon.</small></main><plaintext>`);
+})();
+</script>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">

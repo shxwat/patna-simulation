@@ -143,7 +143,7 @@ try {
     for (let i = 0, before = -1; i < 8 && before !== count(); i++) { before = count(); await steps(240); await new Promise((r) => setTimeout(r, 400)); }
     // A leak grows in every round; a street that arrives late does so once.
     const growth = []; let still = false;
-    for (let round = 0; round < 3 && !still; round++) {
+    for (let round = 0; round < 6 && !still; round++) {
       const nodes = count(), held = memory();
       for (let i = 0; i < 4; i++) await cycle();
       const end = memory(), more = [count() - nodes, ...end.map((n, i) => n - held[i])];

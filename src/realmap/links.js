@@ -279,6 +279,9 @@ function hull(points) {
   return half(points).concat(half(points.slice().reverse()));
 }
 
+// [x, z, radius]: the last metres of a ramp's low wall that would stand in the lane of the service road beside it
+const SERVICE_LANES = [[171.2, -3361.1, 3.4]];
+
 // [x, z, road height] along the wall, and the asphalt up to it
 const CORNERS = [
   { line: [[3490.8, -5532.8, 0], [3490.8, -5525.5, 0], [3493.9, -5509, 0]], paved: [[3489, -5526, -.01], [3490.8, -5525.5, -.01], [3493.9, -5509, -.01], [3489, -5509, -.01]] },
@@ -476,8 +479,9 @@ export function buildLinks(links, tiles, terrainAt, network, islands, { streetSu
         const h0 = blend(y0, y1, f0), h1 = blend(y0, y1, f1), rise = Math.max(h0 - ga, h1 - gb);
         if (rise < 0.1) continue;
         const concrete = tiles.get(x, z, 'conc');
-        // a wall as long as a car would fall off the side: the long flat foot of the Atal Path ramp had none for its last metre
-        const raised = rise >= 1, walled = rise >= .5;
+        // A wall as long as a car would fall off the side. The Atal Path ramps come down at 1.3 %: with half a metre as the
+        // limit their last 25 m had none. They keep it down to a kerb's height; elsewhere streets run in over a low edge.
+        const raised = rise >= 1, walled = rise >= (l.embankment ? .2 : .5);
         const crossing = raised && !network.check(x, z, hw, (ga + gb) * 0.5 + 0.1, y - 0.3, l);
         const deck = raised && (elevated || crossing);
         if (raised && !elevated && spanning !== null && spanning !== deck) {
@@ -504,7 +508,7 @@ export function buildLinks(links, tiles, terrainAt, network, islands, { streetSu
           // beside a junction. It was a drop with nothing to see in front of it, and the car stopped as at a wall.
           const brink = joined && raised && !network.inFork?.(x, z) && [.5, 1.1, 2].every((k) => { const u = x + ex * (hw + k), v = z + ez * (hw + k); return !network.trafficAt(u, v, y, 0) && terrainAt(u, v) < y - .8; });
           const open = joined && !brink;
-          const top = open || !walled ? 0 : 0.86;
+          const top = open || !walled || (rise < .3 && SERVICE_LANES.some(([u, v, r]) => Math.hypot(x + ex * hw - u, z + ez * hw - v) < r)) ? 0 : 0.86;
           const outerTop = -.012;
           // The wall is wider than the asphalt. Close the exposed slab at
           // merge openings too, with a small crossfall below adjoining lanes;
