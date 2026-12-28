@@ -53,6 +53,20 @@ export function sprayGarages(scene, world) {
     get inBay() { return inBay; },
     get framing() { return !!job; },
     get phase() { return job?.phase || ''; },
+    // As the chase camera takes over, the garage roof can sit between
+    // the lens and the car. Keep the boom on the street side of the door.
+    clearExitView(focus, eye) {
+      const g = near(focus, 24);
+      if (!g || focus.y < g.y || focus.y > g.y + H) return;
+      const [u, v] = local(g, focus);
+      if (v <= HD + .35) return;
+      const [a, b] = local(g, eye);
+      if (b >= HD + .35) return;
+      const k = (v - HD - .35) / (v - b);
+      if (Math.abs(u + (a - u) * k) > HW + .2) return;
+      eye.lerp(focus, 1 - k);
+      eye.y = Math.max(eye.y, focus.y + .65);
+    },
     // A close wall can fall between the chase camera's obstruction samples.
     // Keep a walking player's view inside the shed, clear of the ceiling.
     keepLensInside(focus, eye, look) {
@@ -108,7 +122,7 @@ export function sprayGarages(scene, world) {
         if (barred === g) { if (!inside) barred = null; return; }
         if (!inside) {
           const [u, v] = local(g, car);
-          if (Math.abs(u) < HW && v < HD + 9 && v > 0) on.hint(g, fits(car) ? 'Gaadi andar le jao' : 'Itni badi gaadi andar nahi aayegi');
+          if (Math.abs(u) < HW && v < HD + 9 && v > 0 && Math.cos(car.yaw - g.yaw) < 0) on.hint(g, fits(car) ? 'Gaadi andar le jao' : 'Itni badi gaadi andar nahi aayegi');
           return;
         }
         if (!on.ready || !fits(car) || car.speed > 3.2) return;
@@ -143,8 +157,7 @@ export function sprayGarages(scene, world) {
         }
       } else if (job.phase === 'leave') {
         // The lens stays outside until the car has come out to it.
-        const [u, v] = local(g, job.car);
-        if (!car || v > HD - 0.4 || Math.abs(u) > HW) {
+        if (car !== job.car || !inBay) {
           barred = g;
           job = null;
           on.left();

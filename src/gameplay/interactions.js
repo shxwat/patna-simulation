@@ -135,6 +135,12 @@ export class VehicleInteractions {
     try { return this.accessWith(v, side, false, pv, .08); } finally { this.row = null; }
   }
 
+  approachHint({ kind, v }) {
+    if (kind !== 'own' || v.type === 'bike' || v.type === 'auto') return '';
+    const p = toLocal(v, this.walker.x, this.walker.z);
+    return p.z < -v.dims.L / 2 && Math.abs(p.x) < v.dims.W / 2 ? 'Walk around to a front door' : '';
+  }
+
   accessWith(v, side, exiting, pv, room) {
     const profile = profileFor(v);
     const door = pv?.getDoor(side);
@@ -400,7 +406,10 @@ export class VehicleInteractions {
       chosen = this.access(v,side,exiting,pv);
       if (chosen) break;
     }
-    if (!chosen) { this.message('No room to use the door or mount'); return false; }
+    if (!chosen) {
+      this.message((!exiting && this.approachHint(target)) || 'No room to use the door or mount');
+      return false;
+    }
     const j = { target, v, pv, occupied, exiting, ...chosen, phase: pv ? (exiting ? 'reach' : 'approach') : 'stop', elapsed: 0, age: 0, progress: exiting ? 1 : 0, support: exiting ? 1 : 0, origin: new THREE.Vector3(v.x, v.y, v.z) };
     if (arrest) {
       j.arrest=true;

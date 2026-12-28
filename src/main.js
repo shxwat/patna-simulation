@@ -831,6 +831,8 @@ const takeLabel = (n) => {
   const name = MODEL_NAMES[n.v.variant] || vehicleName(n.v.variant) || (n.v.type === 'bike' ? 'bike' : n.v.type === 'auto' ? 'auto' : n.v.variant);
   if (overturned(n.v)) return 'Overturned ' + name;
   if (n.v.locked) return name[0].toUpperCase() + name.slice(1) + ' is locked';
+  const hint = interactions.approachHint(n);
+  if (hint) return hint;
   if (n.kind === 'own') return n.v.type === 'bike' ? 'F  Get on the ' + name : 'F  Get in the ' + name;
   return 'F  Take the ' + name;
 };

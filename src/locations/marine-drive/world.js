@@ -1192,7 +1192,10 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     const p = at && findNamed(at);
     if (p) return W.poseAt(p.x, p.z, 1, 3.1);
     // real-roads: default spawn at the Digha end, on the eastbound shoulder, J.P. Setu crossing ahead
-    { const i = Math.max(4, Math.min(eb.n - 5, Math.round(640 / (eb.len / eb.n)))); return W.poseAt(eb.x[i], eb.z[i], 1, 3.1); }
+    // Leave the SUV clear of the kerb. Starting farther out pushes it
+    // nearly a metre on the first physics tick and cancels immediate exits.
+    const i = Math.max(4, Math.min(eb.n - 5, Math.round(640 / (eb.len / eb.n))));
+    return W.poseAt(eb.x[i], eb.z[i], 1, 2.05);
   };
   // Recover on the nearest clear lane, retaining the current deck at crossings.
   W.resetPose = (car, occupied = () => false, wide = false) => {

@@ -118,7 +118,7 @@ try {
     window.__press('KeyF'); tick(60);
     check(g.mode === 'car' && G.inBay && !g.interactions.active, 'exited in the bay');
     leave();
-    for (let n = 0; n < 120 && G.inBay; n++) tick(1, ['KeyW']);
+    check(!G.inBay && !G.phase, 'camera handed back before the bumper cleared the bay');
     tick(120, ['Space']);
     check(!G.inBay, 'exit still blocked outside');
     window.__press('KeyF'); tick(260);
