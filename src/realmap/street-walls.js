@@ -454,7 +454,7 @@ function heaped(parts) {
   }
   g.setAttribute('position', new THREE.BufferAttribute(p, 3)).setAttribute('normal', new THREE.BufferAttribute(n, 3));
   g.setAttribute('uv', new THREE.BufferAttribute(u, 2)).setAttribute('color', new THREE.BufferAttribute(c, 3));
-  g.setIndex(new THREE.BufferAttribute(index.some((i) => i >= 65535) ? index : new Uint16Array(index), 1));
+  g.setIndex(new THREE.BufferAttribute(count > 65535 && index.some((i) => i >= 65535) ? index : new Uint16Array(index), 1));
   return g;
 }
 // builders' material left against a wall: a heap of sand, a stack of bricks, or swept rubbish
