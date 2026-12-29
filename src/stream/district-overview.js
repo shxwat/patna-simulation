@@ -3,6 +3,7 @@ import * as THREE from 'three';
 // Six int32s per box (one per building, a few for one too big to box off the roads). Only this coarse footprint index stays resident for
 // map drawing, distant skylines and conservative contacts while a tile downloads.
 export class DistrictOverview {
+  #close = new Map();   // the boxes of a 100 m cell that come within 3 m of one 25 m quarter of it, gathered when first asked for
   constructor(records) {
     this.records = records;
     this.cells = new Map(); this.asked = [];
@@ -67,8 +68,18 @@ export class DistrictOverview {
     };
   }
   contains(x,z,pad = 0) {
-    const r = this.records;
-    for (const i of this.cells.get(Math.floor(x/100)*100003 + Math.floor(z/100)) || [])
+    const r = this.records, cx = Math.floor(x/100), cz = Math.floor(z/100), cell = this.cells.get(cx*100003 + cz);
+    if (!cell) return false;
+    let list = cell;
+    if (pad <= 3 && cell.length > 8) {
+      const qx = Math.floor((x - cx*100)/25), qz = Math.floor((z - cz*100)/25), key = (cx*8 + qx)*1000003 + cz*8 + qz;
+      list = this.#close.get(key);
+      if (!list) {
+        const x0 = cx*100 + qx*25 - 3.01, z0 = cz*100 + qz*25 - 3.01;
+        this.#close.set(key, list = cell.filter(i => r[i]/10 <= x0+31.02 && r[i+2]/10 >= x0 && r[i+1]/10 <= z0+31.02 && r[i+3]/10 >= z0));
+      }
+    }
+    for (const i of list)
       if (x >= r[i]/10-pad && x <= r[i+2]/10+pad && z >= r[i+1]/10-pad && z <= r[i+3]/10+pad) return true;
     return false;
   }
