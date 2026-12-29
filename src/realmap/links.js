@@ -203,12 +203,25 @@ export class LinkIndex {
     out.y=blend(l.y[i],l.y[i+1],t);out.hw=l.hw;out.ex=Math.abs(excess);
     return true;
   }
+  // Where (x,z) lies from a segment before anything is written down: 0 past an open end, 1 surely further
+  // than `reach`, 2 to be measured. Most of the ramps in a cell are far off and need no more than this.
+  place({l,i,ax,az,dx,dz,inv,L},x,z,reach){
+    const u=((x-ax)*dx+(z-az)*dz)*inv,t=Math.max(0,Math.min(1,u)),excess=(u-t)*L;
+    if((i===0&&excess<-(l.endConnected?.[0]?1.6:.45))||
+       (i===l.p.length-2&&excess>(l.endConnected?.[1]?1.6:.45)))return 0;
+    const ex=x-(ax+dx*t),ez=z-(az+dz*t),far=Math.max(0,reach)+1e-3;
+    return ex*ex+ez*ez>far*far?1:2;
+  }
   query(x,z,y,out={},allow=allLinks) {
     const segs=this.candidates(x,z); if(!segs)return null;
     const t=this.temp||={};
-    let best=Infinity;
+    let best=Infinity,passed=null;   // passed: the segment that the scratch object would hold
     for(const seg of segs){
-      if(!allow(seg.l)||!this.sample(seg,x,z,t)||t.d>t.hw+3)continue;
+      if(!allow(seg.l))continue;
+      const place=this.place(seg,x,z,seg.l.hw+3);
+      if(place<2){if(place)passed=seg;continue;}
+      passed=null;
+      if(!this.sample(seg,x,z,t)||t.d>t.hw+3)continue;
       const dy=y===undefined?0:Math.abs(t.y-y);
       if(dy>2.5)continue;
       // An overlapping ribbon on another level cannot win merely by being wider.
@@ -217,17 +230,34 @@ export class LinkIndex {
       const score=Math.max(0,t.d-t.hw)*5+dy*1.4+t.d/(t.hw||1)*.8+t.ex*.6;
       if(score<best){best=score;Object.assign(out,t);}
     }
+    if(passed)this.sample(passed,x,z,t);
     return best===Infinity?null:out;
   }
   levelAt(x,z,y,margin,skip,tolerance=.7,allow=()=>true){
     const segs=this.candidates(x,z); if(!segs)return false;
-    const t=this.clearanceTemp||={};
-    return segs.some(s=>s.l!==skip&&this.sample(s,x,z,t)&&t.d<t.hw+margin&&Math.abs(t.y-y)<tolerance&&allow(s.l));
+    const t=this.clearanceTemp||={}; let passed=null;
+    for(const s of segs){
+      if(s.l===skip)continue;
+      const place=this.place(s,x,z,s.l.hw+margin);
+      if(place<2){if(place)passed=s;continue;}
+      passed=null;
+      if(this.sample(s,x,z,t)&&t.d<t.hw+margin&&Math.abs(t.y-y)<tolerance&&allow(s.l))return true;
+    }
+    if(passed)this.sample(passed,x,z,t);
+    return false;
   }
   intersects(x,z,r,bottom,top,skip,allow=allLinks){
     const segs=this.candidates(x,z); if(!segs)return false;
-    const t=this.clearanceTemp||={};
-    return segs.some(s=>s.l!==skip&&allow(s.l)&&this.sample(s,x,z,t)&&t.d<t.hw+r&&bottom<t.y+4.6&&top>t.y-.28);
+    const t=this.clearanceTemp||={}; let passed=null;
+    for(const s of segs){
+      if(s.l===skip||!allow(s.l))continue;
+      const place=this.place(s,x,z,s.l.hw+r);
+      if(place<2){if(place)passed=s;continue;}
+      passed=null;
+      if(this.sample(s,x,z,t)&&t.d<t.hw+r&&bottom<t.y+4.6&&top>t.y-.28)return true;
+    }
+    if(passed)this.sample(passed,x,z,t);
+    return false;
   }
 }
 
