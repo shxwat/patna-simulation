@@ -29,7 +29,15 @@ function streetPieces(world) {
 // for every unbroken stretch, points being [x, y, z, gap] every 1.25 m or less.
 export function medianRuns(world,{main,minGap,maxGap,pieces=streetPieces(world)},emit) {
   // the carriageways that can have a partner have an index of their own: most points find none in it and are done
-  const {index,all}=pieces, pairs=new SpatialGrid(40), candidates=[], nearby=new Set(), partners=new Set();
+  const {index,all}=pieces, pairs=new SpatialGrid(40), candidates=[];
+  // the lists round a point one after the other: a segment met twice changes nothing below
+  const lists=(grid,x,z,out)=>{
+    const c=grid.cell; out.length=0;
+    for(let i=Math.floor((x-26)/c);i<=Math.floor((x+26)/c);i++)for(let j=Math.floor((z-26)/c);j<=Math.floor((z+26)/c);j++){
+      const a=grid.map.get(grid.k(i,j)); if(a)out.push(a);
+    }
+    return out;
+  }, partners=[], nearby=[];
   for(const seg of all){
     const {road}=seg;
     if(!(road.ow && main(road) && !road.crossSection && !ELEVATED.test(road.name||'')))continue;
@@ -38,9 +46,8 @@ export function medianRuns(world,{main,minGap,maxGap,pieces=streetPieces(world)}
   }
   function medianAt(s,t){
     const x=s.x+t*s.tx,z=s.z+t*s.tz;
-    partners.clear();pairs.around(x,z,26,partners);
     let best=Infinity, pair;
-    for(const b of partners){
+    for(const list of lists(pairs,x,z,partners))for(const b of list){
       if(b.road===s.road || b.road.cls!==s.road.cls || s.tx*b.tx+s.tz*b.tz>-.975)continue;
       if(s.road.name && b.road.name && s.road.name!==b.road.name)continue;
       const along=(x-b.x)*b.tx+(z-b.z)*b.tz;
@@ -58,8 +65,7 @@ export function medianRuns(world,{main,minGap,maxGap,pieces=streetPieces(world)}
     // Bailey Road: cars turn round behind the end of the divider and need its first metres to straighten up.
     if(Math.hypot(px+1776,pz+3714.5)<6)return;
     // Leave junctions, ramps, marked cross streets and service accesses open.
-    nearby.clear();index.around(x,z,26,nearby);
-    for(const b of nearby){
+    for(const list of lists(index,x,z,nearby))for(const b of list){
       if(b.road===s.road || b.road===pair.road)continue;
       const dx=px-b.x,dz=pz-b.z;
       const a=Math.max(0,Math.min(b.len,dx*b.tx+dz*b.tz));
