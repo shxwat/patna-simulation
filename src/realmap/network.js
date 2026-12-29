@@ -190,8 +190,8 @@ export function roadNetwork(index, links, streets, terrainAt) {
       const z0 = Math.floor((Math.min(az, bz) - pad) / size), z1 = Math.floor((Math.max(az, bz) + pad) / size);
       for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) {
         const key = cell(x, z);
-        if (!grid.has(key)) grid.set(key, []);
-        grid.get(key).push(segment);
+        const list = grid.get(key);
+        if (list) list.push(segment); else grid.set(key, [segment]);
       }
     }
   }
