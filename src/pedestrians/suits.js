@@ -55,11 +55,11 @@ function wrapSaree(root) {
     const body = []; for (let i = 0; i < shirt.count; i++) body.push([shirt.getX(i), shirt.getY(i), shirt.getZ(i)]);
     const { index } = blouse; for (let i = 0; i < index.count; i += 3) { const t = [0, 1, 2].map((k) => body[index.getX(i + k)]); body.push([0, 1, 2].map((k) => (t[0][k] + t[1][k] + t[2][k]) / 3)); }
     let middle = 0, m = 0; for (const [, y, z] of body) if (y > 1.1) { middle += z; m++; } middle /= m;
-    const AXIS = 1.12, out = new Float32Array(sash.count);
+    const AXIS = 1.12, wide = (detail === 2 ? .035 : .028) ** 2, out = new Float32Array(sash.count);
     for (let i = 0; i < sash.count; i++) {
       const x = sash.getX(i), up = Math.max(0, sash.getY(i) - AXIS), z = sash.getZ(i) - middle, own = Math.hypot(up, z) || 1, dy = up / own, dz = z / own; let far = 0;
       const base = Math.min(sash.getY(i), AXIS);
-      for (const p of body) { const px = p[0] - x, py = p[1] - base, pz = p[2] - middle, t = py * dy + pz * dz; if (t > far && px * px + (py - t * dy) ** 2 + (pz - t * dz) ** 2 < (detail === 2 ? .035 : .028) ** 2) far = t; }
+      for (const p of body) { const px = p[0] - x; if (px * px >= wide) continue; const py = p[1] - base, pz = p[2] - middle, t = py * dy + pz * dz; if (t > far && px * px + (py - t * dy) ** 2 + (pz - t * dz) ** 2 < wide) far = t; }
       out[i] = Math.max(0, far + .010 - own);
       if (out[i] && out[i] < .12) sash.setXYZ(i, x, sash.getY(i) + dy * out[i], sash.getZ(i) + dz * out[i]);
     }
@@ -67,6 +67,9 @@ function wrapSaree(root) {
     skirt.computeVertexNormals(); pallu.computeVertexNormals();
   }
 }
+
+// Points as plain numbers x, y, z in a row: every corner of the cloth is measured against all of them.
+const flatten = (points) => { const flat = new Float64Array(points.length * 3); points.forEach((p, i) => { flat[i * 3] = p.x; flat[i * 3 + 1] = p.y; flat[i * 3 + 2] = p.z; }); return flat; };
 
 function suit(tpl) {
   const own = [];
@@ -143,11 +146,13 @@ function suit(tpl) {
   }
 
   const arms = new Set(['LeftArm', 'RightArm', 'LeftForeArm', 'RightForeArm'].map(named)), ribs = named('Spine2');
+  const lying = flatten(points);
   const nearest = (x, y, z) => {
-    const best = [];
-    for (const p of points) {
-      const d = (p.x - x) ** 2 + (p.y - y) ** 2 + (p.z - z) ** 2;
-      if (best.length < 4 || d < best[3][0]) { best.push([d, p]); best.sort((a, b) => a[0] - b[0]); if (best.length > 4) best.pop(); }
+    const best = []; let most = Infinity;   // the fourth nearest so far
+    for (let i = 0, o = 0; o < lying.length; i++, o += 3) {
+      const dx = lying[o] - x, across = dx * dx; if (across >= most) continue;
+      const dy = lying[o + 1] - y, dz = lying[o + 2] - z, d = across + dy * dy + dz * dz;
+      if (d < most || best.length < 4) { best.push([d, points[i]]); best.sort((a, b) => a[0] - b[0]); if (best.length > 4) best.pop(); if (best.length === 4) most = best[3][0]; }
     }
     const sum = new Map();
     // a raised arm lifts the cloth on the shoulder, not what hangs below it
@@ -237,11 +242,12 @@ function suit(tpl) {
     if (at(1) > hips.y - .06) upper.push({ x: at(0), y: at(1), z: at(2) });
   }
   // where a line from the inside of the body leaves it
-  const surface = (x, y, d) => {
+  let outer = flatten(upper); const surface = (x, y, [, up, out]) => {
     let far = -1;
-    for (const p of upper) {
-      const dx = p.x - x, dy = p.y - y, dz = p.z - zc, t = dy * d[1] + dz * d[2];
-      if (t > far && (dx * dx + (dy - t * d[1]) ** 2 + (dz - t * d[2]) ** 2) < .032 ** 2) far = t;
+    for (let o = 0; o < outer.length; o += 3) {
+      const dx = outer[o] - x; if (dx * dx >= .032 ** 2) continue;
+      const dy = outer[o + 1] - y, dz = outer[o + 2] - zc, t = dy * up + dz * out;
+      if (t > far && (dx * dx + (dy - t * up) ** 2 + (dz - t * out) ** 2) < .032 ** 2) far = t;
     }
     return far;
   };
@@ -277,6 +283,7 @@ function suit(tpl) {
   // the outermost of everything on the back, a finger's width off it, and moves with it.
   const axis = yoke - .07, bend = .12, lowest = hips.y - .06;   // over the shoulder an arc about this height, then straight down
   for (let i = 0; i < position.length; i += 3) if (position[i + 1] > lowest) upper.push({ x: position[i], y: position[i + 1], z: position[i + 2] });
+  outer = flatten(upper);   // the cloth counts from here on
   for (const m of own) {
     if (m.material.name !== 'NPC_Hair') continue;
     const { position: from, skinIndex, skinWeight } = m.geometry.attributes, hairBone = m.skeleton.bones.map((b) => skeleton.bones.findIndex((o) => o.name === b.name));
