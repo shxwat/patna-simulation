@@ -23,8 +23,9 @@
 #modes strong { font-weight: inherit }
 #modes small { font: 600 clamp(13px, calc(var(--word) * .25), 17px)/1 var(--body) }
 #modes small:empty { display: none }
-#modes button:focus, #modes:not(:focus-within) button:first-child:not([hidden]) { color: #0a141b; font-weight: 600; text-shadow: none }
-#modes button:focus::before, #modes:not(:focus-within) button:first-child::before { transform: none }
+#modes svg { align-self: center; width: calc(var(--word) * .6); height: calc(var(--word) * .6); margin: 0 -4px .1em 0; padding: calc(var(--word) * .1); border-radius: 50%; background: #fff }
+#modes button:focus, #modes:not(:focus-within) button:nth-child(1 of :not([hidden])) { color: #0a141b; font-weight: 600; text-shadow: none }
+#modes button:focus::before, #modes:not(:focus-within) button:nth-child(1 of :not([hidden]))::before { transform: none }
 @media (prefers-reduced-motion: no-preference) { #modes button:focus::before { transition: transform .14s cubic-bezier(.2, .8, .3, 1) } }
 
 #legal {
@@ -50,7 +51,7 @@
   #loading[data-opened] ~ #start :is(#modes button, #legal) { animation: wordRun .5s cubic-bezier(.2, .8, .3, 1) backwards; animation-delay: calc(.38s + var(--n, 0) * .07s) }
   #loading[data-opened] ~ #start #modes button:nth-child(2) { --n: 1 }
   #loading[data-opened] ~ #start #modes button:nth-child(3) { --n: 2 }
-  #loading[data-opened] ~ #start #modes button:nth-child(4), #loading[data-opened] ~ #start #legal { --n: 3 }
+  #loading[data-opened] ~ #start #modes button:nth-child(n + 4), #loading[data-opened] ~ #start #legal { --n: 3 }
 }
 @keyframes wordRun { from { opacity: 0; transform: translateX(-60px) } }
 @media (prefers-reduced-motion: reduce) { #press span, #press[data-gone]::after { animation: none } }

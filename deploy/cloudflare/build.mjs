@@ -82,7 +82,7 @@ if (target === 'main' && process.env.MAINTENANCE === '1') {
   // The same deployment under Pages' own name. In India the custom domain is often served from Europe, this one from Kolkata:
   // the page asks for its assets there when it answers (index.html).
   const page = join(DIST, 'index.html');
-  writeFileSync(page, readFileSync(page, 'utf8').replace('<script>', `<script>window.__assetHost='${PAGES_ORIGIN[target]}';window.__assetFolder='/${version}/assets/';</script>\n<script>`));
+  writeFileSync(page, readFileSync(page, 'utf8').replace('<script>', `<script>window.__assetHost='${PAGES_ORIGIN[target]}';window.__assetFolder='/${version}/assets/';window.__accounts=true;</script>\n<script>`));
   for (const file of walk(join(DIST,version))) {
     const rel = posix(relative(DIST, file));
     const size = statSync(file).size;

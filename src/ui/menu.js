@@ -9,6 +9,7 @@
 //   actions.status() { place, vehicle, time } for the corner of the first page
 // Mouse, touch, keyboard (arrows, Enter, Esc) and a gamepad (menu.pad, once a frame) all move the same focus.
 import { trapFocus } from './focus.js';
+import { account } from './account.js';
 
 const PRESETS = [['auto', 'Auto'], ['low', 'Low'], ['balanced', 'Balanced'], ['high', 'High'], ['ultra', 'Ultra']];
 const NOTES = {
@@ -36,6 +37,7 @@ const SETTINGS = {
     ['sound', 'Sound', 'Engines, horns, people and the river.'],
     ['volume', 'Volume', 'Everything at once.', 0, 1, .02],
   ]],
+  account: ['Account', []],   // filled by accountRows
 };
 const CONTROLS = {
   driving: ['Driving', [['W S', 'Gas, brake and reverse'], ['A D', 'Steer'], ['Space', 'Hand brake'], ['F', 'Get out'], ['H', 'Horn'], ['Q E', 'Indicators'],
@@ -125,6 +127,30 @@ export function createMenu({ settings, save, apply, quality, automaticQuality = 
     $('.seg').parentElement.dataset.about = NOTES[chosen] + (chosen === 'auto' && !differs ? ` Now using ${presetName(quality)}.` : '');
     describe();
   }
+  // ---------- account ----------
+  let sure = false, trouble = '';
+  function accountRows() {
+    const rows = $('.rows[data-tab="account"]'), at = document.activeElement?.closest?.('.rows') === rows ? document.activeElement.dataset.act : null;
+    const about = trouble || (account.player ? 'Your progress is saved to your account and follows you to any computer.' : 'Keeps your progress and brings it to any computer.');
+    const word = (act, text, more = about) => `<button class="row" data-act="${act}" data-about="${more}"><span>${text}</span></button>`;
+    rows.innerHTML = account.player
+      ? '<div class="row"><span>Signed in with Google</span><b></b></div>' + word('signOut', 'Sign out') +
+        word('forget', sure ? 'Delete it for good' : 'Delete account', trouble || 'Deletes your account and the progress saved with it. This cannot be undone.')
+      : word('signIn', 'Continue with Google');
+    if (account.player) rows.querySelector('b').textContent = account.player.name;
+    $('nav [data-tab="account"]').hidden = !account.available;
+    if (at) (rows.querySelector(`[data-act="${at}"]`) ?? rows.querySelector('button')).focus();
+  }
+  account.onChange(accountRows);
+  async function accountAct(act) {
+    const inGame = !title;
+    trouble = '';
+    if (act === 'signIn') return account.signIn(inGame);
+    if (act === 'forget' && !sure) { sure = true; return accountRows(); }
+    sure = false;
+    if (!await (act === 'forget' ? account.remove(inGame) : account.signOut(inGame))) trouble = 'No connection. Try again in a moment.';
+    accountRows(); describe();
+  }
   let row = null;
   const describe = () => { note.textContent = (row?.isConnected ? row : $('.row[data-about]')).dataset.about; };
 
@@ -171,7 +197,7 @@ export function createMenu({ settings, save, apply, quality, automaticQuality = 
       const now = title ? null : actions.status?.();
       $('.here strong').textContent = now?.place ?? ''; $('.here span').textContent = now?.vehicle ?? '';
       $('.when').textContent = now?.time ?? '';
-      sync();
+      sync(); sure = false; trouble = ''; accountRows();
       if (document.pointerLockElement) document.exitPointerLock?.();
       show(title ? 'settings' : 'home');
     } else if (root.contains(document.activeElement)) document.activeElement.blur();   // a hidden button would still take the next key
@@ -200,6 +226,7 @@ export function createMenu({ settings, save, apply, quality, automaticQuality = 
     else if (act === 'reset') { actions.reset(); toggle(false); }
     else if (act === 'restart') actions.restart();
     else if (act === 'reload') actions.reload(chosePreset);
+    else if (act === 'signIn' || act === 'signOut' || act === 'forget') accountAct(act);
   });
   root.addEventListener('focusin', (event) => {
     row = event.target.closest('[data-about]') || row; if (page === 'settings') describe();

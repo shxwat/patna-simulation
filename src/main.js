@@ -9,6 +9,7 @@ import { updatePoles, poleAt } from './world/streetlight-impact.js';
 import { PhysicsEvents } from './physics/events.js';
 import { repair, syncDents, flushDents, readyDents, handDents } from './vehicles/damage.js';
 import { createCareer } from './ui/career.js';
+import { account } from './ui/account.js';
 import { isUnifiedCity, shortCity } from './locations/geography.js';
 import { storyMode } from './story/enabled.js';
 import * as THREE from 'three';
@@ -2557,6 +2558,8 @@ async function runOpening() {
   resumeButton.hidden = compatible && !entry.canContinue;
   resumeButton.querySelector('small').textContent = compatible && storyMode ? entry.detail : '';
   resumeButton.querySelector('strong').textContent = compatible ? entry.title : 'Play';
+  await account.ready;   // whose save it is
+  account.words();
   document.getElementById('titleSettings').hidden = false;
   modes.hidden = false;
   await new Promise(resolve => {
@@ -2566,7 +2569,7 @@ async function runOpening() {
       if (button.id === 'titleSettings') return menu.toggle(true, true);
       if (button !== storyButton && button !== resumeButton) return;
       if (button === storyButton) {
-        if (entry.hasProgress && !window.confirm('Start a new game? This will replace your saved progress.')) return;
+        if (career.entry.hasProgress && !window.confirm('Start a new game? This will replace your saved progress.')) return;
         career.resetProgress();
       }
       modes.removeEventListener('click', choose);

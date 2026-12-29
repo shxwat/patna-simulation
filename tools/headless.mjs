@@ -31,6 +31,7 @@ export async function openPage(context, target, { blockWeather = true, secure = 
   const net = { bytes: 0, requests: 0, files: [] }, errors = [], info = [];
   const origin = secure ? 'https://game.local/' : 'http://game.local/';
   await page.route(origin + '**', (route) => {
+    if (route.request().url().startsWith(origin + 'api/')) return route.fallback();   // a check that needs the server brings its own
     let file = path.join(ROOT, decodeURIComponent(new URL(route.request().url()).pathname));
     if (file.startsWith(ROOT) && fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');
     if (!file.startsWith(ROOT) || !fs.existsSync(file)) return route.fulfill({ status: 404, body: 'not found' });
