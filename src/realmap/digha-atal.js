@@ -202,24 +202,27 @@ export function bakeVehicle(name) {
   const vd = A.veh?.[name];
   if (!vd?.parts?.length) return null;
   const body = { p: [], n: [], c: [] }, pane = { p: [], n: [], c: [] }, printed = new Map(), panels = new Map(), box = new THREE.Box3(), col = new THREE.Color(), tex = new THREE.Color(), uv = new THREE.Vector2(), v = new THREE.Vector3();
+  const ids = [0, 0, 0], corner = new Float64Array(6), min = [1, 1, 1], max = [0, 0, 0], mean = [0, 0, 0];   // of the triangle at hand
   const take = (geo, mat, flat) => {
     const at = geo.attributes, count = geo.index ? geo.index.count : at.position.count, glass = !!mat?.transparent, to = glass ? pane : body;
     if (!at.normal) geo.computeVertexNormals();
     for (let t = 0; t + 2 < count; t += 3) {
-      const ids = [0, 1, 2].map((k) => (geo.index ? geo.index.getX(t + k) : t + k));
+      for (let k = 0; k < 3; k++) ids[k] = geo.index ? geo.index.getX(t + k) : t + k;
       if (flat) col.set(flat); else col.copy(mat.color);
       if (!flat && at.color) col.multiply(tex.setRGB(at.color.getX(ids[0]), at.color.getY(ids[0]), at.color.getZ(ids[0])));
       if (!flat && mat.map?.image && at.uv) { uv.set(0, 0); for (const i of ids) { uv.x += at.uv.getX(i) / 3; uv.y += at.uv.getY(i) / 3; } col.multiply(texel(mat.map, uv, tex)); }
       // print that changes within one triangle (grille, side band, back board): a plain tone here, the picture itself over it
       let panel = null;
       if (!flat && !glass && mat.map?.image && at.uv) {
-        const min = [1, 1, 1], max = [0, 0, 0], mean = [0, 0, 0], corner = ids.flatMap((i) => [at.uv.getX(i), at.uv.getY(i)]);
+        for (let k = 0; k < 3; k++) { min[k] = 1; max[k] = mean[k] = 0; corner[k * 2] = at.uv.getX(ids[k]); corner[k * 2 + 1] = at.uv.getY(ids[k]); }
         for (const w of PROBES) {
-          uv.set(0, 0); for (let k = 0; k < 3; k++) { uv.x += corner[k * 2] * w[k]; uv.y += corner[k * 2 + 1] * w[k]; }
-          texel(mat.map, uv, tex);
-          for (let k = 0; k < 3; k++) { const q = k ? k > 1 ? tex.b : tex.g : tex.r; min[k] = Math.min(min[k], q); max[k] = Math.max(max[k], q); mean[k] += q / PROBES.length; }
+          uv.x = 0 + corner[0] * w[0] + corner[2] * w[1] + corner[4] * w[2]; uv.y = 0 + corner[1] * w[0] + corner[3] * w[1] + corner[5] * w[2];
+          const { r, g, b } = texel(mat.map, uv, tex);
+          if (r < min[0]) min[0] = r; if (r > max[0]) max[0] = r; mean[0] += r / 10;
+          if (g < min[1]) min[1] = g; if (g > max[1]) max[1] = g; mean[1] += g / 10;
+          if (b < min[2]) min[2] = b; if (b > max[2]) max[2] = b; mean[2] += b / 10;
         }
-        if (max.some((q, k) => q - min[k] > .22)) {
+        if (max[0] - min[0] > .22 || max[1] - min[1] > .22 || max[2] - min[2] > .22) {
           const [a, b, c] = ids.map((i) => new THREE.Vector3().fromBufferAttribute(at.position, i)), n = b.clone().sub(a).cross(c.clone().sub(a)), size = n.length() / 2;
           if (size > .0004) {
             n.normalize(); const key = [n.x, n.y, n.z].map((q) => Math.round(q * 8)).join() + ':' + Math.round(n.dot(a) * 12) + ':' + mat.map.uuid;
