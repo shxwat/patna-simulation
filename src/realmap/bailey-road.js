@@ -215,11 +215,19 @@ export function cityStreetActivity(world) {
 function clearOfRamps(routes, decks) {
   const C = 12, feet = new Map(), key = (x, z) => Math.floor(x / C) * 100003 + Math.floor(z / C);
   for (const d of decks) if (!d.foot && d.y) d.p.forEach(([x, z], i) => { const k = key(x, z); if (!feet.has(k)) feet.set(k, []); feet.get(k).push(x, z, d.y[i], d.hwV + 1.15); });
+  // a lane asks for the same nine cells again and again: they are gathered into one list
+  const round = new Map(); let last = NaN, a = [];
   const barred = (x, z, y) => {
-    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
-      const a = feet.get(key(x + i * C, z + j * C)) || [];
-      for (let k = 0; k < a.length; k += 4) { const up = a[k + 2] - y; if (up > .35 && up < 3.4 && Math.hypot(a[k] - x, a[k + 1] - z) < a[k + 3]) return true; }
+    const here = key(x, z);
+    if (here !== last) {
+      last = here; a = round.get(here);
+      if (!a) {
+        a = [];
+        for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const of = feet.get(key(x + i * C, z + j * C)); if (of) for (const v of of) a.push(v); }
+        round.set(here, a);
+      }
     }
+    for (let k = 0; k < a.length; k += 4) { const up = a[k + 2] - y; if (up > .35 && up < 3.4 && Math.hypot(a[k] - x, a[k + 1] - z) < a[k + 3]) return true; }
     return false;
   };
   return routes.flatMap((lane) => {
