@@ -183,10 +183,18 @@ export class StreetTiles {
     while (!paused && this.running.size + this.ready.length < limit && this.queue.length) {
       const t = this.queue.shift();
       if (t.pending || t.mesh || !t.wanted) continue;
-      const id = ++this.serial; t.pending = true; t.cancelling = false; this.running.set(id, t);
-      const foliageFile = t[this.low ? 'low' : 'high'];
-      this.worker.postMessage({ id, near: globalThis.__nearHost, foliage: foliageFile && new URL(foliageFile, this.base).href, url: t.url, buildings: t.buildings, size: this.size, hideEstimated: !settings.estimatedBuildings });
+      this.request(t);
     }
+  }
+  request(t) {
+    const id = ++this.serial; t.pending = true; t.cancelling = false; this.running.set(id, t);
+    const foliageFile = t[this.low ? 'low' : 'high'];
+    this.worker.postMessage({ id, near: globalThis.__nearHost, foliage: foliageFile && new URL(foliageFile, this.base).href, url: t.url, buildings: t.buildings, size: this.size, hideEstimated: !settings.estimatedBuildings });
+  }
+  // The streets the visit starts in: the worker makes them while the page is still building. update() installs them.
+  prefetch(x, z) {
+    const t = this.byKey.get(Math.floor(x / this.size) + ':' + Math.floor(z / this.size));
+    if (this.worker && t && !t.mesh && !t.pending) { t.wanted = true; this.request(t); }
   }
   install(tile, { parts, contact, buildings, foliage }) {
     // Count both the retained typed arrays and their WebGL buffers.
