@@ -6,7 +6,7 @@
    - `https://stage.patnasimulation.site/api/auth/callback`
    - `https://patnasimulation.site/api/auth/callback`
 
-   The consent screen needs only the scopes `openid` and `profile`. Its privacy policy is `https://patnasimulation.site/legal.html`. Publish it, or only listed test users can sign in.
+   The consent screen needs only the scopes `openid` and `profile`. Its privacy policy is `https://patnasimulation.site/privacy` and its terms `https://patnasimulation.site/terms`. Publish it, or only listed test users can sign in.
 2. **Database**, one for each environment:
 
    ```sh
