@@ -139,9 +139,10 @@ export function kurjiGates(scene, W, terrain, material) {
   for (const [n, gx, gz] of GATES) {
     let lane = null;
     for (const s of W.streets) {
-      if (s.br || s.pts.length < 2 || /^ashok rajpath$/i.test(s.name || '')) continue;
+      if (s.br || s.pts.length < 2) continue;
       for (const back of [false, true]) {
-        const p = back ? s.pts.at(-1) : s.pts[0], q = back ? s.pts.at(-2) : s.pts[1], d = Math.hypot(p[0] - gx, p[1] - gz);
+        const p = back ? s.pts[s.pts.length - 1] : s.pts[0]; if (Math.abs(p[0] - gx) > 14 || Math.abs(p[1] - gz) > 14 || /^ashok rajpath$/i.test(s.name || '')) continue;
+        const q = back ? s.pts.at(-2) : s.pts[1], d = Math.hypot(p[0] - gx, p[1] - gz);
         if (d < 14 && q[0] > p[0] && (!lane || d < lane.d)) lane = { d, p, q, half: streetWidth(s) / 2 };
       }
     }

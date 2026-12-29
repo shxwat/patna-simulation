@@ -32,6 +32,11 @@ const foot = (s, x, z) => {
   const t = Math.max(0, Math.min(s.len, (x - s.x) * s.tx + (z - s.z) * s.tz)), px = s.x + s.tx * t, pz = s.z + s.tz * t;
   return { t, px, pz, d: Math.hypot(px - x, pz - z) };
 };
+// its distance alone, or Infinity when that is surely more than `most`
+const apart = (s, x, z, most) => {
+  const t = Math.max(0, Math.min(s.len, (x - s.x) * s.tx + (z - s.z) * s.tz)), dx = s.x + s.tx * t - x, dz = s.z + s.tz * t - z;
+  return dx * dx + dz * dz > (most + 1e-3) ** 2 ? Infinity : Math.hypot(dx, dz);
+};
 
 // Unbroken stretches of the line midway between the two carriageways, as [x, z] every 1.1 m (two panels).
 export function dividerRuns(W, D = DIVIDER) {
@@ -50,19 +55,19 @@ export function dividerRuns(W, D = DIVIDER) {
     let best = null;
     for (const p of partner) {
       if (s.tx * p.tx + s.tz * p.tz > -.94) continue;
-      const f = foot(p, x, z);
-      if (!best || f.d < best.d) best = f;
+      if (best && apart(p, x, z, best.d) >= best.d) continue;
+      best = foot(p, x, z);
     }
     if (!best || best.d < (z < -4790 ? D.haatGap : D.minGap) || best.d > (z > -3560 ? 11.5 : D.maxGap)) return null;   // they spread towards the Kurji bridge
     return [(x + best.px) / 2, (z + best.pz) / 2];
   };
   const open = (x, z) => {
     // only a way that reaches the divider cuts it; a lane that ends at the near carriageway does not
-    for (const s of others) { const f = foot(s, x, z); if (f.d < 5.5 && Math.abs(s.tx * lead[0].tx + s.tz * lead[0].tz) < .98) { if (f.d < 1.2) return true; if (reaches(s, x, z)) return true; } }
+    for (const s of others) { const d = apart(s, x, z, 5.5); if (d < 5.5 && Math.abs(s.tx * lead[0].tx + s.tz * lead[0].tz) < .98) { if (d < 1.2) return true; if (reaches(s, x, z)) return true; } }
     const y = W.terrainAt(x, z);
     return W.dividerAt?.(x, z) || W.trafficSurfaceAt?.(x, z, y, .5) || W.containsBuilding?.(x, z, .3);
   };
-  const least = (list, x, z) => { let d = Infinity; for (const m of list) d = Math.min(d, foot(m, x, z).d); return d; };
+  const least = (list, x, z) => { let d = Infinity; for (const m of list) d = Math.min(d, apart(m, x, z, d)); return d; };
   const reaches = (s, x, z) => {
     // the way passes through the strip between the two centre lines close to this point: keep 5 m on either side clear for
     // the turn. Where the lines are close, a lane that ends at the near one is within reach too, but outside the strip.
