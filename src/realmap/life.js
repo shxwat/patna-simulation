@@ -54,6 +54,16 @@ export function busyAt(s) {
 }
 // three.js yaw (rotation.y) that maps local +x onto world direction (dx, dz)
 const yawX = (dx, dz) => Math.atan2(-dz, dx);
+// Whether something in a list that only grows, and stands within 4 m of (x, z), passes a test.
+const beside = (list) => {
+  const cells = new Map(), key = (x, z) => Math.floor(x / 4) * 100003 + Math.floor(z / 4); let known = 0;
+  return (x, z, test) => {
+    for (; known < list.length; known++) { const o = list[known], k = key(o.x, o.z), cell = cells.get(k); if (cell) cell.push(o); else cells.set(k, [o]); }
+    const at = key(x, z);
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const cell = cells.get(at + i * 100003 + j); if (cell) for (const o of cell) if (test(o)) return true; }
+    return false;
+  };
+};
 const local = (st, lx, lz) => ({ x: st.x + lx * Math.cos(st.th) + lz * Math.sin(st.th), z: st.z - lx * Math.sin(st.th) + lz * Math.cos(st.th) });
 
 export function realLife(scene, world, quality = {}, paths = []) {
@@ -318,10 +328,11 @@ export function realLife(scene, world, quality = {}, paths = []) {
     const footpathY = (x, z, baseY) => Math.max(baseY, W.walkAt(x, z, baseY));
     // A motorcycle's own outline: handlebars and both mudguards.
     const outline = (x, z, yaw) => ({ x, z, hw: .4, hl: 1.03, c: Math.cos(yaw), s: Math.sin(yaw) });
+    const bikeBy = beside(bikes), parkedBy = beside(parked), stallBy = beside(roadsideStalls);
     const clash = (x, z, yaw) => {
       const own = outline(x, z, yaw);
-      return bikes.some((o) => Math.abs(o.x - x) < 2.2 && Math.abs(o.z - z) < 2.2 && boxesOverlap(own, outline(o.x, o.z, o.yaw)))
-        || parked.some((o) => Math.abs(o.x - x) < 4 && Math.abs(o.z - z) < 4 && boxesOverlap(own, vehicleBox(o))) || solidIn(W, x, z, yaw, .4, 1.03)
+      return bikeBy(x, z, (o) => Math.abs(o.x - x) < 2.2 && Math.abs(o.z - z) < 2.2 && boxesOverlap(own, outline(o.x, o.z, o.yaw)))
+        || parkedBy(x, z, (o) => Math.abs(o.x - x) < 4 && Math.abs(o.z - z) < 4 && boxesOverlap(own, vehicleBox(o))) || solidIn(W, x, z, yaw, .4, 1.03)
         || !!W.bounds?.(x + own.s * .75, z + own.c * .75, .4, true, x, W.terrainAt(x, z)) || !!W.bounds?.(x - own.s * .75, z - own.c * .75, .4, true, x, W.terrainAt(x, z));
     };
     for (const st of roadsideStalls) {
@@ -400,7 +411,7 @@ export function realLife(scene, world, quality = {}, paths = []) {
             const x = ax + dx * (s + b * 1.08) + dz * side * off, z = az + dz * (s + b * 1.08) - dx * side * off, y = W.terrainAt(x, z);
             if (W.dividerAt?.(x, z) || W.streetCls(x, z, 1.15) >= 0 || W.trafficSurfaceAt?.(x, z, y, .55) || spotBlocked(W, x, z, .95) || W.landClassAt(x, z) === 1
               || W.overheadAt(x, z) != null || W.bounds?.(x, z, .8, true, x, y) || city.some((p) => Math.hypot(p.x - x, p.z - z) < 9)
-              || parked.some((p) => Math.abs(p.x - x) < 3 && Math.abs(p.z - z) < 3) || roadsideStalls.some((p) => Math.abs(p.x - x) < 3 && Math.abs(p.z - z) < 3)
+              || parkedBy(x, z, (p) => Math.abs(p.x - x) < 3 && Math.abs(p.z - z) < 3) || stallBy(x, z, (p) => Math.abs(p.x - x) < 3 && Math.abs(p.z - z) < 3)
               || clash(x, z, Math.atan2(dz * side, -dx * side))) continue;
             bikes.push({ variant: bikeNames[(R() * bikeNames.length) | 0], kerb: true, x, y: footpathY(x, z, y), z, yaw: Math.atan2(dz * side, -dx * side) + rr(-.13, .13) * .5, seed: R() });
           }
