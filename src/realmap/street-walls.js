@@ -4,12 +4,12 @@
 // a plot can still be entered. Placed once from the mapped streets and footprints; merged per 220 m block.
 import { underJunctionSpan } from './junction-spans.js';
 import * as THREE from 'three';
-import { box, merge, rng } from '../core/geo.js';
+import { rng } from '../core/geo.js';
 import { pavedStreets, streetFootpath, streetReach, streetWidth } from './network.js';
 import { frontageBlocked } from './market.js';
 import { BORING_PLOTS } from './boring-road-plots.js';
 import { edges } from './maidan-gates.js';
-import { onSprayLot } from '../gameplay/spray-lots.js';
+import { onSprayLot, SPRAY_LOTS } from '../gameplay/spray-lots.js';
 
 const BAY = 3, BLOCK = 220, THICK = .23;
 const DESIGNS = 16, COLS = 4, ROWS = 5, PLAIN = 7;   // the first PLAIN cells carry no lettering
@@ -120,8 +120,9 @@ class Buf {
   constructor() { this.p = []; this.n = []; this.u = []; this.c = []; this.i = []; }
   quad(a, b, c, d, nx, ny, nz, uv, tint) {
     const k = this.p.length / 3;
-    this.p.push(...a, ...b, ...c, ...d);
-    for (let j = 0; j < 4; j++) { this.n.push(nx, ny, nz); this.c.push(tint, tint, tint); }
+    this.p.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], d[0], d[1], d[2]);
+    this.n.push(nx, ny, nz, nx, ny, nz, nx, ny, nz, nx, ny, nz);
+    this.c.push(tint, tint, tint, tint, tint, tint, tint, tint, tint, tint, tint, tint);
     this.u.push(uv[0], uv[1], uv[2], uv[1], uv[2], uv[3], uv[0], uv[3]);
     this.i.push(k, k + 1, k + 2, k, k + 2, k + 3);
   }
@@ -168,11 +169,12 @@ function pillar(buf, x, z, y, tx, tz, nx, nz, h, id, tint) {
 }
 
 // The walls laid so far, as straight lines in 16 m cells.
+const cellKey = (i, j) => i * 100003 + j;
 function lineIndex() {
   const cells = new Map(), C = 16;
   const each = (x0, z0, x1, z1, pad, f) => {
     for (let i = Math.floor((Math.min(x0, x1) - pad) / C); i <= Math.floor((Math.max(x0, x1) + pad) / C); i++)
-      for (let j = Math.floor((Math.min(z0, z1) - pad) / C); j <= Math.floor((Math.max(z0, z1) + pad) / C); j++) f(i + ':' + j);
+      for (let j = Math.floor((Math.min(z0, z1) - pad) / C); j <= Math.floor((Math.max(z0, z1) + pad) / C); j++) f(cellKey(i, j));
   };
   return {
     add(x0, z0, x1, z1, wall) {
@@ -180,10 +182,13 @@ function lineIndex() {
       each(x0, z0, x1, z1, 1, (key) => { if (!cells.has(key)) cells.set(key, []); cells.get(key).push(line); });
     },
     near(x, z, r) {
-      return !!cells.get(Math.floor(x / C) + ':' + Math.floor(z / C))?.some(({ x0, z0, x1, z1 }) => {
+      const lines = cells.get(cellKey(Math.floor(x / C), Math.floor(z / C)));
+      if (lines) for (const { x0, z0, x1, z1 } of lines) {
+        if (x < Math.min(x0, x1) - r || x > Math.max(x0, x1) + r || z < Math.min(z0, z1) - r || z > Math.max(z0, z1) + r) continue;
         const dx = x1 - x0, dz = z1 - z0, t = Math.max(0, Math.min(1, ((x - x0) * dx + (z - z0) * dz) / (dx * dx + dz * dz || 1)));
-        return Math.hypot(x - x0 - dx * t, z - z0 - dz * t) < r;
-      });
+        if (Math.hypot(x - x0 - dx * t, z - z0 - dz * t) < r) return true;
+      }
+      return false;
     },
     around(x, z, r) {
       const found = new Set();
@@ -240,9 +245,14 @@ export function streetWalls(scene, W, quality) {
   const paved = pavedStreets(W);   // a side street's footpath stays open where the wall of the main road comes to it
   const free = (x, z, pad) => !(frontageBlocked(W, x, z, pad) || W.streetCls(x, z, 1.1) >= 0 || W.dividerAt?.(x, z)
     || W.landClassAt(x, z) === 1 || W.overheadAt(x, z) != null || underJunctionSpan(x, z, 1) || W.buildingWaterAt?.(x, z));
-  const plot = (x, z) => BORING_PLOTS.some(P => Math.hypot(x - P.x, z - P.z) < Math.hypot(P.w, P.d) / 2 + 3);
+  const plots = BORING_PLOTS.map((P) => ({ x: P.x, z: P.z, r: Math.hypot(P.w, P.d) / 2 + 3 }));
+  const plot = (x, z) => plots.some((P) => Math.abs(x - P.x) < P.r && Math.abs(z - P.z) < P.r && Math.hypot(x - P.x, z - P.z) < P.r);
   // the drive-in garages are built later: neither the wall nor its return, six metres back, may cross their plots
-  const garage = (x, z, nx, nz) => [0, 2, 4, 6].some((d) => onSprayLot(x - nx * d, z - nz * d, 1.5));
+  const garage = (x, z, nx, nz) => {
+    if (!SPRAY_LOTS.some((g) => Math.abs(x - g.x) < 33 && Math.abs(z - g.z) < 33)) return false;   // a lot reaches 26 m
+    for (let d = 0; d <= 6; d += 2) if (onSprayLot(x - nx * d, z - nz * d, 1.5)) return true;
+    return false;
+  };
   const open = (x, z, nx, nz) => {
     if (garage(x, z, nx, nz) || hidesMaidan(x, z, nx, nz)) return false;
     const y = W.terrainAt(x, z);
@@ -279,7 +289,7 @@ export function streetWalls(scene, W, quality) {
         let clear = null;   // whether the last bay's far end, where this one begins, stood on open ground
         for (let i = 0; i < n; i++) {
           const s = lead + i * BAY, [x, z] = at(s), [ex, ez] = at(s + BAY), [mx, mz] = at(s + BAY / 2);
-          const cell = Math.round(mx / 2.4) + ':' + Math.round(mz / 2.4);
+          const cell = cellKey(Math.round(mx / 2.4), Math.round(mz / 2.4));
           const from = clear; clear = null;
           if (!used.has(cell) && (from ?? open(x, z, nx, nz)) && open(mx, mz, nx, nz) && (clear = open(ex, ez, nx, nz))) { used.add(cell); run.push(s); } else finish();
         }
@@ -290,16 +300,20 @@ export function streetWalls(scene, W, quality) {
   for (const wall of runs) for (const end of [0, 1]) meet(wall, end, laid, (x, z) => free(x, z, .2) && !inPark(x, z) && !paved(x, z, .25) && !plot(x, z) && !W.trafficSurfaceAt?.(x, z, W.terrainAt(x, z), .3));
   const posts = new Map();   // one pillar to a corner, and none crowded against it: the ends go up first
   const crowded = (x, z) => {
-    for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) if (posts.get((Math.floor(x) + i) + ':' + (Math.floor(z) + j))?.some((p) => Math.hypot(p[0] - x, p[1] - z) < .95)) return true;
+    const key = cellKey(Math.floor(x), Math.floor(z));
+    for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) {
+      const near = posts.get(key + cellKey(i, j));
+      if (near) for (const p of near) if (Math.hypot(p[0] - x, p[1] - z) < .95) return true;
+    }
     return false;
   };
   const block = (x, z) => {
-    const key = Math.floor(x / BLOCK) + ':' + Math.floor(z / BLOCK);
+    const key = cellKey(Math.floor(x / BLOCK), Math.floor(z / BLOCK));
     if (!blocks.has(key)) blocks.set(key, { buf: new Buf(), props: [] });
     return blocks.get(key);
   };
   const post = ({ at, tx, tz, nx, nz, h, base, tint }, s, extra) => {
-    const [x, z] = at(s), key = Math.floor(x) + ':' + Math.floor(z);
+    const [x, z] = at(s), key = cellKey(Math.floor(x), Math.floor(z));
     if (crowded(x, z)) return;
     if (!posts.has(key)) posts.set(key, []);
     posts.get(key).push([x, z]); pillar(block(x, z).buf, x, z, W.terrainAt(x, z), tx, tz, nx, nz, h + extra, base, tint);
@@ -363,8 +377,7 @@ export function streetWalls(scene, W, quality) {
     place(wall, 330);
     const parts = props.flatMap((p) => heap(W, ...p));
     if (parts.length) {
-      const m = new THREE.Mesh(merge(parts), propMat);
-      for (const g of parts) g.dispose();
+      const m = new THREE.Mesh(heaped(parts), propMat);
       m.geometry.computeBoundingSphere(); m.receiveShadow = m.castShadow = true; m.name = 'Patna roadside heaps';
       place(m, 130);
     }
@@ -388,11 +401,52 @@ export function streetWalls(scene, W, quality) {
   return stats;
 }
 
-const tintBox = (g, hex) => {
-  const c = new THREE.Color(hex), n = g.attributes.position.count, a = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) c.toArray(a, i * 3);
-  g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g;
+// A heap is put together from parts { p, n, u, index, hex }: two thousand of them are the same few boxes and one ball, so
+// each part takes its uv and index from a pattern and has only points and normals of its own, moved as three.js would.
+const step = new THREE.Matrix4(), lean = new THREE.Matrix3();
+const moved = (part, m) => { part.p.applyMatrix4(m); part.n.applyNormalMatrix(lean.getNormalMatrix(m)); return part; };
+const patterns = new Map();
+const pattern = (key, make) => {
+  if (!patterns.has(key)) { const g = make(); patterns.set(key, { p: g.attributes.position, n: g.attributes.normal, u: g.attributes.uv.array, index: g.index.array }); }
+  return patterns.get(key);
 };
+function brick(w, h, d, x, y, z, turn, hex) {
+  const { p, n, u, index } = pattern(w + ':' + h + ':' + d, () => new THREE.BoxGeometry(w, h, d)), part = { p: p.clone(), n: n.clone(), u, index, hex };
+  if (turn) moved(part, step.makeRotationY(turn));
+  return moved(part, step.makeTranslation(x, y, z));
+}
+// a ball pushed out of shape, the noise in it shifted by its place
+let ball = null;
+function lump(px, py, pz, rx, h, rz, turn, hex) {
+  const { p: round, u, index } = pattern('ball', () => new THREE.SphereGeometry(1, 9, 6)), from = round.array;
+  if (!ball) {
+    ball = { g: new THREE.BufferGeometry().setIndex(new THREE.BufferAttribute(index, 1)), phase: new Float64Array(round.count) };
+    for (let k = 0; k < round.count; k++) ball.phase[k] = Math.round(Math.atan2(from[k * 3 + 2], from[k * 3]) / .7) * 2.4 + Math.round(from[k * 3 + 1] * 3) * 1.9;
+  }
+  const { g, phase } = ball, p = round.clone(), to = p.array;
+  for (let k = 0, o = 0; k < p.count; k++, o += 3) {
+    const v = from[o + 1], n = .84 + .28 * Math.abs(Math.sin(phase[k] + px)), neck = v > .8 ? .55 : 1;
+    to[o] = from[o] * n * neck; to[o + 2] = from[o + 2] * n * neck;
+  }
+  g.setAttribute('position', p).deleteAttribute('normal').computeVertexNormals();
+  const part = moved({ p, n: g.attributes.normal, u, index, hex }, step.makeScale(rx, h, rz));
+  return moved(moved(part, step.makeRotationY(turn)), step.makeTranslation(px, py, pz));
+}
+const colours = new Map(), colour = (hex) => { if (!colours.has(hex)) colours.set(hex, new THREE.Color(hex).toArray()); return colours.get(hex); };
+function heaped(parts) {
+  const count = parts.reduce((n, { p }) => n + p.count, 0), g = new THREE.BufferGeometry(), index = [];
+  const p = new Float32Array(count * 3), n = new Float32Array(count * 3), u = new Float32Array(count * 2), c = new Float32Array(count * 3);
+  let at = 0;
+  for (const part of parts) {
+    p.set(part.p.array, at * 3); n.set(part.n.array, at * 3); u.set(part.u, at * 2);
+    const [r, green, b] = colour(part.hex), end = at + part.p.count;
+    for (let i = 0; i < part.index.length; i++) index.push(part.index[i] + at);
+    for (; at < end; at++) { c[at * 3] = r; c[at * 3 + 1] = green; c[at * 3 + 2] = b; }
+  }
+  g.setAttribute('position', new THREE.BufferAttribute(p, 3)).setAttribute('normal', new THREE.BufferAttribute(n, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(u, 2)).setAttribute('color', new THREE.BufferAttribute(c, 3)).setIndex(index);
+  return g;
+}
 // builders' material left against a wall: a heap of sand, a stack of bricks, or swept rubbish
 function heap(W, x, z, yaw, r) {
   const y = W.terrainAt(x, z), out = [];
@@ -406,27 +460,17 @@ function heap(W, x, z, yaw, r) {
     } });
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(index); g.computeVertexNormals();
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3 * 2), 2));
     g.scale(1, .5 + r * .5, 1).rotateY(yaw).translate(x, y - .03, z);
-    out.push(tintBox(g, r < .2 ? 0x8a7348 : 0x66625b));
+    out.push({ p: g.attributes.position, n: g.attributes.normal, u: new Float32Array(pos.length / 3 * 2), index: g.index.array, hex: r < .2 ? 0x8a7348 : 0x66625b });
   } else if (r < .75) {
-    for (let i = 0; i < 4; i++) for (let j = 0; j < 3 - (i > 2); j++) out.push(tintBox(box(.44, .2, .5, x + Math.sin(yaw) * (j - 1) * .54, y + .1 + i * .205, z + Math.cos(yaw) * (j - 1) * .54, yaw), [0x8c4a34, 0x7d4230, 0x98553c][(i + j) % 3]));
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 3 - (i > 2); j++) out.push(brick(.44, .2, .5, x + Math.sin(yaw) * (j - 1) * .54, y + .1 + i * .205, z + Math.cos(yaw) * (j - 1) * .54, yaw, [0x8c4a34, 0x7d4230, 0x98553c][(i + j) % 3]));
   } else {
     // swept waste: a low mound, bags tied at the neck, scraps of paper and polythene lying flat
-    const soft = (px, py, pz, rx, h, rz, turn, hex) => {
-      const g = new THREE.SphereGeometry(1, 9, 6), p = g.attributes.position;
-      for (let k = 0; k < p.count; k++) {
-        const u = Math.round(Math.atan2(p.getZ(k), p.getX(k)) / .7), v = p.getY(k), n = .84 + .28 * Math.abs(Math.sin(u * 2.4 + Math.round(v * 3) * 1.9 + px));
-        const neck = v > .8 ? .55 : 1;
-        p.setXYZ(k, p.getX(k) * n * neck, v, p.getZ(k) * n * neck);
-      }
-      g.computeVertexNormals(); out.push(tintBox(g.scale(rx, h, rz).rotateY(turn).translate(px, py, pz), hex));
-    };
-    soft(x, y, z, .62, .15, .5, yaw, 0x4f483b);
+    out.push(lump(x, y, z, .62, .15, .5, yaw, 0x4f483b));
     const bags = [0x202124, 0x2a2d31, 0xb4b7b2, 0x2f5a86];
-    for (let k = 0; k < 4; k++) { const a = yaw + k * 1.9, d = .16 + k * .09, w = .16 + (k % 3) * .035; soft(x + Math.cos(a) * d, y + .15, z + Math.sin(a) * d, w, w * 1.05, w * .85, a * 2, bags[k]); }
+    for (let k = 0; k < 4; k++) { const a = yaw + k * 1.9, d = .16 + k * .09, w = .16 + (k % 3) * .035; out.push(lump(x + Math.cos(a) * d, y + .15, z + Math.sin(a) * d, w, w * 1.05, w * .85, a * 2, bags[k])); }
     const cols = [0xd0ccc0, 0x2f5f8c, 0x8a3a34, 0xc9b28a, 0x5d7f4a, 0xe0dccf];
-    for (let k = 0; k < 9; k++) { const a = k * 2.4 + yaw, d = .5 + (k % 4) * .13; out.push(tintBox(box(.07 + (k % 3) * .04, .012, .06 + (k % 2) * .05, x + Math.cos(a) * d, y + .03, z + Math.sin(a) * d, a), cols[k % 6])); }
+    for (let k = 0; k < 9; k++) { const a = k * 2.4 + yaw, d = .5 + (k % 4) * .13; out.push(brick(.07 + (k % 3) * .04, .012, .06 + (k % 2) * .05, x + Math.cos(a) * d, y + .03, z + Math.sin(a) * d, a, cols[k % 6])); }
   }
   return out;
 }
