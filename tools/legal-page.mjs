@@ -1,4 +1,5 @@
 // legal.html: the notice every player can read and the credits the asset licences ask for, from CREDITS.md.
+// privacy.html and terms.html: what Google asks for before it lets everybody sign in. The holding page serves them as well.
 //   node tools/legal-page.mjs          write it        node tools/legal-page.mjs --check   fail when it is out of date
 import fs from 'node:fs';
 import path from 'node:path';
@@ -48,11 +49,55 @@ main,td,li,p{overflow-wrap:anywhere}.wide{overflow-x:auto}table{border-collapse:
 <p><a href="./">Back to the game</a></p>
 <h1>Legal notice</h1>
 ${NOTICE.map(([title, text]) => `<h3>${title}</h3>\n<p>${text}</p>`).join('\n')}
+<p><a href="/privacy">Privacy policy</a> · <a href="/terms">Terms of use</a></p>
 <p>© 2026 Patna Simulation. All rights reserved. Third-party material stays under its own licence, listed below.</p>
 <h2>Credits and licences</h2>
 <p>Map data © <a href="https://www.openstreetmap.org/copyright" rel="noopener">OpenStreetMap contributors</a>, Open Database Licence 1.0. Several models were changed for the game: rescaled, simplified, repainted, and cleared of maker emblems and number plates. The names below are the titles their authors gave the original works.</p>
 ${credits(fs.readFileSync(path.join(ROOT, 'CREDITS.md'), 'utf8'))}
 </main></body></html>
 `;
-if (process.argv.includes('--check')) { if (!fs.existsSync(FILE) || fs.readFileSync(FILE, 'utf8') !== page) { console.error('legal.html is out of date: node tools/legal-page.mjs'); process.exit(1); } }
-else fs.writeFileSync(FILE, page);
+// ---------- /privacy and /terms ----------
+const CONTACT = 'Write to the developer contact shown on the Google sign-in screen of Patna Simulation.';
+const PAGES = {
+  privacy: ['Privacy policy', [
+    ['', 'Patna Simulation is a free driving and walking game in the browser. This policy says what it stores about you, why, and how to remove it. Last updated: 29 December 2026.'],
+    ['Playing as a guest', 'You need no account. Your progress and settings stay in your own browser and are not sent to us. Clearing the browser’s data for this site removes them.'],
+    ['Continue with Google', 'If you choose to sign in, Google tells the game your Google account number and your public profile. The game stores the account number, your first name, the time the account was made, how long you stay signed in, and your game progress (such as money and your last position in the city). It does not ask for or store your email address, contacts, photos or password.'],
+    ['What it is used for', 'Only to recognise you and to open your progress on any computer you sign in on. It is not sold, not shared with advertisers and not used for advertising or for training AI models. The game’s use of information received from Google APIs follows the <a href="https://developers.google.com/terms/api-services-user-data-policy" rel="noopener">Google API Services User Data Policy</a>, including its Limited Use requirements.'],
+    ['Cookies', 'One cookie keeps you signed in for up to 180 days, and another lasts for ten minutes while you sign in. There are no advertising or tracking cookies.'],
+    ['Who handles it', 'The site and its database run on Cloudflare, which like any web host processes technical data such as your IP address to deliver and protect the site. The live weather in the game comes from Open-Meteo, which receives a request from your browser. Google handles the sign-in itself under its own privacy policy.'],
+    ['How long, and how to delete it', 'Your account stays until you delete it. In the game open Settings, Account, Delete account: the account, its progress and every sign-in are removed from the database at once. Cloudflare’s automatic backups of the database expire within 30 days. You can also take away the game’s access in your <a href="https://myaccount.google.com/connections" rel="noopener">Google account</a>.'],
+    ['Children', 'A child should sign in only with the permission of a parent or guardian. Playing as a guest needs no personal information.'],
+    ['Changes and questions', 'If this policy changes, the new version appears here with its date. ' + CONTACT],
+  ]],
+  terms: ['Terms of use', [
+    ['', 'By playing Patna Simulation you agree to these terms. Last updated: 29 December 2026.'],
+    ['The game', 'You may play the game for free for your own entertainment. It is a work of fiction: do not use it for navigation or as a statement of fact about any place, person or business. In real life follow traffic laws.'],
+    ['Fair use', 'Do not attack, overload or misuse the site, get into other players’ accounts, or pass the game off as your own work.'],
+    ['Accounts', 'Signing in is optional. You can delete your account at any time under Settings, Account. An account that is used to harm the site or other players may be closed.'],
+    ['No guarantee', 'The game is offered as it is. It may change, stop for maintenance or end, and saved progress can be lost. As far as the law allows, the publisher is not liable for damage that comes from using the game.'],
+    ['Law and questions', 'These terms follow the laws of India. ' + CONTACT],
+  ]],
+};
+const style = page.match(/<style>[\s\S]*?<\/style>/)[0];
+const files = { [FILE]: page };
+for (const [name, [title, parts]] of Object.entries(PAGES)) files[path.join(ROOT, name + '.html')] = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>${title} · Patna Simulation</title>
+${style}
+</head>
+<body><main>
+<p><a href="/">Patna Simulation</a></p>
+<h1>${title}</h1>
+${parts.map(([head, text]) => (head ? `<h3>${head}</h3>\n` : '') + `<p>${text}</p>`).join('\n')}
+<p><a href="/privacy">Privacy policy</a> · <a href="/terms">Terms of use</a></p>
+</main></body></html>
+`;
+for (const [file, text] of Object.entries(files)) {
+  if (!process.argv.includes('--check')) fs.writeFileSync(file, text);
+  else if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== text) { console.error(path.basename(file) + ' is out of date: node tools/legal-page.mjs'); process.exitCode = 1; }
+}

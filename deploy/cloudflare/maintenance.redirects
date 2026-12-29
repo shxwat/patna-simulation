@@ -1,2 +1,5 @@
-# Every path shows the holding page (the same rewrite vercel.json had).
+# The policy pages stay open.
+/privacy /privacy 200
+/terms /terms 200
+# Every other path shows the holding page (the same rewrite vercel.json had).
 /* /index.html 200

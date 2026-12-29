@@ -73,6 +73,8 @@ mkdirSync(DIST, { recursive: true });
 
 if (target === 'main' && process.env.MAINTENANCE === '1') {
   cpSync(join(ROOT, 'maintenance'), DIST, { recursive: true });
+  // Google shows these two to everybody who signs in, whether the game is open or not
+  for (const name of ['privacy.html', 'terms.html']) cpSync(join(ROOT, name), join(DIST, name));
   cpSync(join(HERE, 'maintenance.headers'), join(DIST, '_headers'));
   cpSync(join(HERE, 'maintenance.redirects'), join(DIST, '_redirects'));
 } else {
