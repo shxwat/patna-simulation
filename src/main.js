@@ -664,7 +664,8 @@ function applySettings(s) {
 let redraw = false;   // the paused picture is drawn once more after a change of its settings
 const menu = createMenu({ settings, save: saveSettings, apply: (s) => { applySettings(s); redraw = true; }, quality: qualityName, automaticQuality, laptop,
   actions: {
-    canProgress: () => !!career && !story?.active && !interactions.active && !wasted && !police?.detained,
+    // free roam has no garage: a vehicle is taken off the street
+    canProgress: () => storyMode && !!career && !story?.active && !interactions.active && !wasted && !police?.detained,
     canReset: () => mode === 'car' && !garages?.busy && !interactions.active && !police?.detained && !wasted,
     map: () => fullmap.toggle(),
     progress: () => career.toggle(),
@@ -1266,7 +1267,7 @@ function workshop(dt, request) {
       message = 'Servicing · ' + Math.ceil(serviceTime) + 's';
       if (serviceTime <= 0) {
         serviceTarget = null;
-        if (need && career && !career.workshop()) hud.toast('Repair needs ₹500 · Pause → ' + (storyMode ? 'Progress & Garage' : 'Garage'));
+        if (need && career && !career.workshop()) hud.toast('Repair needs ₹500 · Pause → Progress & Garage');
         else {
           if (need) repairCurrent();
           hp = 100;

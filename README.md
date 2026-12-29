@@ -29,7 +29,7 @@ You start on foot. Walk up to a vehicle and press **F** or tap **Get in**. Each 
 | Walk | **W A S D**, **Shift** to sprint, **Space** to jump | Left stick and Jump |
 | Enter or leave a vehicle | **F** beside a vehicle or while seated | Get in / Get out |
 | Look around and change view | Mouse, **C** to cycle, **V** for first person | Drag to look, tap Cam |
-| Map and progress | **M** and **Esc** → Garage | Map and Pause → Garage |
+| Map and pause menu | **M** and **Esc** | Map and Pause |
 | Repair (paint stays the same) | Drive into any garage on the map (**M** → Auto repair) | Same |
 | Horn and handbrake | **H** and **Space** | Horn and Handbrake |
 | Pause and graphics settings | **Esc** | Pause |

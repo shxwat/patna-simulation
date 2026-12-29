@@ -9,7 +9,6 @@
 //   actions.status() { place, vehicle, time } for the corner of the first page
 // Mouse, touch, keyboard (arrows, Enter, Esc) and a gamepad (menu.pad, once a frame) all move the same focus.
 import { trapFocus } from './focus.js';
-import { storyMode } from '../story/enabled.js';
 
 const PRESETS = [['auto', 'Auto'], ['low', 'Low'], ['balanced', 'Balanced'], ['high', 'High'], ['ultra', 'Ultra']];
 const NOTES = {
@@ -72,7 +71,7 @@ export function createMenu({ settings, save, apply, quality, automaticQuality = 
       <nav data-for="home">
         <button data-act="resume">Resume</button>
         <button data-act="map">Map</button>
-        <button data-act="progress">${storyMode ? 'Progress &amp; Garage' : 'Garage'}</button>
+        <button data-act="progress">Progress &amp; Garage</button>
         <button data-act="settings">Settings</button>
         <button data-act="controls">Controls</button>
         <button data-act="reset">Reset to road</button>

@@ -33,13 +33,11 @@ for (const name of names) {
     if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/' + name + '-play.png' });
 
     await page.keyboard.press('Escape');
-    assert.equal(await page.locator('[data-act="progress"]').textContent(), 'Garage');
-    await page.locator('[data-act="progress"]').click();
-    const garage = await page.locator('#career').innerText();
-    assert.match(garage, /Roadside service/);
-    assert.doesNotMatch(garage, /act|story|chapter|rental/i);
-    if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/' + name + '-garage.png' });
-    await page.locator('#career [data-do="close"]').click();
+    await page.locator('[data-act="resume"]').waitFor();
+    assert.equal(await page.locator('[data-act="progress"]').isVisible(), false);
+    assert.doesNotMatch(await page.locator('#pause').innerText(), /garage|progress/i);
+    if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/' + name + '-pause.png' });
+    await page.locator('[data-act="resume"]').click();
 
     const from = await page.evaluate(() => [__game.walker.x, __game.walker.z]);
     await page.keyboard.down('s');
