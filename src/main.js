@@ -10,6 +10,7 @@ import { PhysicsEvents } from './physics/events.js';
 import { repair, syncDents, flushDents, readyDents, handDents } from './vehicles/damage.js';
 import { createCareer } from './ui/career.js';
 import { account } from './ui/account.js';
+import { fullscreen } from './ui/fullscreen.js';
 import { isUnifiedCity, shortCity } from './locations/geography.js';
 import { storyMode } from './story/enabled.js';
 import * as THREE from 'three';
@@ -712,6 +713,7 @@ function applySettings(s) {
   if (s.sound !== sound.on && (started || sound.on)) sound.toggle(); else sound.wake();
   theme.level();
 }
+let fpsNow = 0;   // over the last second or so of play, for a feedback message
 let redraw = false;   // the paused picture is drawn once more after a change of its settings
 const menu = createMenu({ settings, save: saveSettings, apply: (s) => { applySettings(s); redraw = true; }, quality: qualityName, automaticQuality, laptop,
   actions: {
@@ -722,6 +724,13 @@ const menu = createMenu({ settings, save: saveSettings, apply: (s) => { applySet
     progress: () => career.toggle(),
     status: () => ({ place: zoneName, vehicle: mode === 'car' ? vehicleName(car.variant) || carName(car.type) : 'On foot',
       time: hud.lastClock }),
+    // what a feedback message says about the visit
+    report: () => {
+      const at = mode === 'car' ? car : walker, gl = renderer.getContext(), card = gl.getExtension('WEBGL_debug_renderer_info');
+      return { place: started ? zoneName : 'Title', x: Math.round(at.x), z: Math.round(at.z), vehicle: mode === 'car' ? car.variant : 'on foot',
+        fps: fpsNow, quality: qualityName, scale: +renderScale.toFixed(2), screen: innerWidth + ' x ' + innerHeight + ' @' + devicePixelRatio,
+        graphics: String(card ? gl.getParameter(card.UNMASKED_RENDERER_WEBGL) : '').slice(0, 120), browser: navigator.userAgent.slice(0, 220), build: window.__build ?? 'local' };
+    },
     reset: () => resetCar(), restart: () => location.reload(),
     // the saved choice applies after the reload; without storage (private mode, blocked cookies) the URL carries it
     reload: (chosePreset) => {
@@ -742,8 +751,10 @@ const menu = createMenu({ settings, save: saveSettings, apply: (s) => { applySet
     touch.show(started && !open && !fullmap.open);
     if (!started) {
       startEl.inert = open;
-      if (!open) document.getElementById('titleSettings')?.focus();
+      if (!open) document.getElementById(document.getElementById('titleFeedback').dataset.open ? 'titleFeedback' : 'titleSettings')?.focus();
+      if (!open) delete document.getElementById('titleFeedback').dataset.open;
     } else if (!open && !touch.state.active) {
+      fullscreen.resume();
       // A pause action can open the garage in the same click. Leave its cursor free.
       queueMicrotask(() => { if (!career?.open && !menu.open && !fullmap.open) lockPointer(); });
       // A on the pad closed the menu: it is not a jump as well
@@ -2068,6 +2079,7 @@ function playFrame(now) {
     const windowMs = quality.low ? 750 : 1000;
     if (now - sampleStart >= windowMs && sampleCount >= 12) {
       const missed = lateFrames / sampleCount;
+      fpsNow = Math.round(sampleCount * 1000 / (now - sampleStart));
       healthyWindows = missed < .035 ? healthyWindows + 1 : 0;
       const cap = pixelLimit();
       const floor = quality.ultra && post ? Math.min(cap, scenePixelRatio(ULTRA_FLOOR))
@@ -2643,6 +2655,10 @@ async function runOpening() {
   await account.ready;   // whose save it is
   account.words();
   document.getElementById('titleSettings').hidden = false;
+  const feedbackButton = document.getElementById('titleFeedback');
+  feedbackButton.hidden = !account.online;
+  account.onChange(() => { feedbackButton.hidden = !account.online; });
+  feedbackButton.addEventListener('click', () => { if (!menu.open) { feedbackButton.dataset.open = 'true'; menu.toggle(true, 'feedback'); } });
   modes.hidden = false;
   await new Promise(resolve => {
     function choose(event) {

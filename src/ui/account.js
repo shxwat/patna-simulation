@@ -3,6 +3,7 @@
 // (functions/api/[[path]].js) while the game runs. Without the server the game saves here and catches up later.
 import { saveKey } from '../gameplay/career-save.js';
 import { storyMode } from '../story/enabled.js';
+import { fullscreen } from './fullscreen.js';
 
 const KNOWN = 'patna.account', EVERY = 90000;   // ms between two copies to the account
 const api = (path, options) => fetch('/api/' + path, { cache: 'no-store', signal: AbortSignal.timeout(8000), ...options });
@@ -85,6 +86,7 @@ if (here) {
 export const account = {
   get player() { return player; },
   get available() { return login || !!player; },
+  get online() { return login; },   // a server answers here (feedback.js needs one as well)
   get slot() { return slot(); },
   // set while the page is on its way out of an account: nothing more is saved
   leaving: false,
@@ -101,6 +103,7 @@ export const account = {
   // inGame: the page loads again, as the city on screen belongs to the other save
   signIn(inGame = false) {
     reload = inGame; note = ''; words();
+    fullscreen.leave();   // Google's window would open behind the game
     if (!open('/api/auth/start?popup=1', 'patna-sign-in', 'popup,width=480,height=680')) location.href = '/api/auth/start';
   },
   async signOut(inGame = false) {

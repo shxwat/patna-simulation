@@ -4,7 +4,7 @@
 
 [Play](https://patnasimulation.site) · [Stage build](https://stage.patnasimulation.site) · [Controls](#playing) · [Local setup](#run-it-locally) · [Developer guide](PROJECT.md) · [Engine reference](REFERENCE.md) · [Map coverage](docs/patna-coverage.md)
 
-<a href="https://github.com/shxwat/patna-simulation/raw/main/assets/intro/riverlight.mp4">
+<a href="https://github.com/shxwat/patna-simulation/raw/main/docs/riverlight.mp4">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="og-image.jpg">
     <img src="docs/riverlight.gif" width="100%" alt="Watch the trailer — dawn on the Ganga, a convoy on Marine Drive, a night chase and a jump from the tower in Patna Simulation">

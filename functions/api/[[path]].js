@@ -6,12 +6,18 @@
 //   PUT    /api/save           the save as JSON, with the time it was made in `at`
 //   POST   /api/logout
 //   DELETE /api/me             the account and everything stored with it
+//   POST   /api/feedback       a message from anybody who plays (src/ui/feedback.js)
+//   GET    /api/feedback       the messages, newest first, ?before=<id> for older ones  } only for the owner's own
+//   PATCH  /api/feedback       { id, done }                                             } account (feedback.html)
+//   DELETE /api/feedback       { id }                                                   }
 //
-// Bindings of the Pages project: DB (D1, deploy/cloudflare/login/schema.sql), GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET.
+// Bindings of the Pages project: DB (D1, deploy/cloudflare/login/schema.sql), GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET,
+// and OWNER_GOOGLE, the Google account number that may read the feedback.
 // Without them /api/me answers login: false and the title offers no sign-in. Playing never needs any of this.
 const HOSTS = ['patnasimulation.site', 'stage.patnasimulation.site', 'localhost'];   // those named to Google as redirect addresses
 const SESSION = '__Host-patna', FLOW = '__Host-patna-flow';
 const DAYS = 180, DAY = 86400000, SAVE_MAX = 16384;
+const A_DAY = 5, ALL_A_DAY = 1000;   // feedback messages from one connection, and from everybody
 
 const encoder = new TextEncoder();
 const base64url = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -85,6 +91,7 @@ async function callback(request, url, env) {
   await env.DB.batch([
     env.DB.prepare('DELETE FROM sessions WHERE expires < ?').bind(now),
     env.DB.prepare('INSERT INTO sessions (token, player, expires) VALUES (?, ?, ?)').bind(await sha256(token), player.id, now + DAYS * DAY),
+    ...tidy(env, now),
   ]);
   return done(true, [cookie(SESSION, token, DAYS * 86400)]);
 }
@@ -102,6 +109,43 @@ async function save(request, env, player) {
   return json({ stored: meta.changes > 0 });
 }
 
+// ---------- feedback ----------
+// what the privacy page promises: the connection is forgotten after its day, the message after a year
+const tidy = (env, now) => [
+  env.DB.prepare("UPDATE feedback SET sender = '' WHERE sender != '' AND created < ?").bind(Math.floor(now / DAY) * DAY),
+  env.DB.prepare('DELETE FROM feedback WHERE created < ?').bind(now - 365 * DAY),
+];
+const text = (value, most) => (typeof value === 'string' ? value.trim().slice(0, most) : '');
+async function receive(request, env) {
+  const body = await request.text();
+  let sent = null;
+  if (body.length <= 12000) try { sent = JSON.parse(body); } catch { /* answered below */ }
+  const message = text(sent?.message, 2000), info = JSON.stringify(sent?.info ?? {});
+  if (message.length < 5 || !['bug', 'idea', 'other'].includes(sent.kind) || info.length > 1500) return json({ error: 'not a message' }, { status: 400 });
+  // The connection is counted for one day under a name that nobody can turn back into its address.
+  const now = Date.now(), day = Math.floor(now / DAY);
+  const sender = await sha256([env.GOOGLE_CLIENT_SECRET, day, request.headers.get('CF-Connecting-IP')].join());
+  const count = await env.DB.prepare('SELECT count(*) AS everybody, coalesce(sum(sender = ?), 0) AS mine FROM feedback WHERE created >= ?').bind(sender, day * DAY).first();
+  if (count.mine >= A_DAY || count.everybody >= ALL_A_DAY) return json({ error: 'enough for today' }, { status: 429 });
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO feedback (created, kind, message, contact, info, sender) VALUES (?, ?, ?, ?, ?, ?)').bind(now, sent.kind, message, text(sent.contact, 120), info, sender),
+    ...tidy(env, now),
+  ]);
+  return json({}, { status: 201 });
+}
+async function read(request, url, env) {
+  if (request.method === 'GET') {
+    const before = Number(url.searchParams.get('before')) || Number.MAX_SAFE_INTEGER;
+    const { results } = await env.DB.prepare('SELECT id, created, kind, message, contact, info, done FROM feedback WHERE id < ? ORDER BY id DESC LIMIT 100').bind(before).all();
+    return json({ messages: results });
+  }
+  const { id, done } = await request.json().catch(() => ({}));
+  if (!Number.isSafeInteger(id)) return json({ error: 'which one' }, { status: 400 });
+  if (request.method === 'DELETE') await env.DB.prepare('DELETE FROM feedback WHERE id = ?').bind(id).run();
+  else await env.DB.prepare('UPDATE feedback SET done = ? WHERE id = ?').bind(done ? 1 : 0, id).run();
+  return json({});
+}
+
 export async function onRequest({ request, env }) {
   const url = new URL(request.url), route = request.method + ' ' + url.pathname;
   const login = !!(env.DB && env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET) && HOSTS.includes(url.hostname);
@@ -116,12 +160,15 @@ export async function onRequest({ request, env }) {
       if (token) await env.DB.prepare('DELETE FROM sessions WHERE token = ?').bind(await sha256(token)).run();
       return json({}, { cookies: [cookie(SESSION, '', 0)] });
     }
-    if (!['GET /api/me', 'DELETE /api/me', 'PUT /api/save'].includes(route)) return json({ error: 'not found' }, { status: 404 });
+    if (route === 'POST /api/feedback') return await receive(request, env);
+    const reading = ['GET /api/feedback', 'PATCH /api/feedback', 'DELETE /api/feedback'].includes(route);
+    if (!reading && !['GET /api/me', 'DELETE /api/me', 'PUT /api/save'].includes(route)) return json({ error: 'not found' }, { status: 404 });
     const player = await signedIn(request, env);
     if (route === 'GET /api/me')
       return json(player ? { login, player: { id: player.id, name: player.name }, save: player.save ? JSON.parse(player.save) : null, saved: player.saved } : { login, player: null });
     if (!player) return json({ error: 'signed out' }, { status: 401 });
     if (route === 'PUT /api/save') return await save(request, env, player);
+    if (reading) return env.OWNER_GOOGLE && player.google === env.OWNER_GOOGLE ? await read(request, url, env) : json({ error: 'private' }, { status: 403 });
     await env.DB.batch([
       env.DB.prepare('DELETE FROM sessions WHERE player = ?').bind(player.id),
       env.DB.prepare('DELETE FROM players WHERE id = ?').bind(player.id),

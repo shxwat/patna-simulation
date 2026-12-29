@@ -17,7 +17,7 @@ for (const file of files) check(statSync(join(dist, file)).size <= 25 * 1024 * 1
 
 // nothing but the game: no tools, docs, source art, secrets or maintenance page
 for (const name of new Set(files.map((f) => f.split('/')[0]))) check([release, '404.html', 'CREDITS.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', '_headers', '_redirects',
-  'apple-touch-icon.png', 'build.json', 'icon-192.png', 'icon-512.png', 'icon.svg', 'index.html', 'legal.html', 'privacy.html', 'terms.html', 'manifest.webmanifest', 'og-image.jpg'].includes(name), 'unexpected ' + name);
+  'apple-touch-icon.png', 'build.json', 'icon-192.png', 'icon-512.png', 'icon.svg', 'feedback.html', 'index.html', 'legal.html', 'privacy.html', 'terms.html', 'manifest.webmanifest', 'og-image.jpg'].includes(name), 'unexpected ' + name);
 for (const file of files) check(!/(^|\/)(node_modules|tools|deploy|maintenance|docs|\.[^/]+)(\/|$)|\.(blend|fbx|psd|py|mjs|ts|map|env|zip)$/i.test(file), 'development file ' + file);
 
 // redirects stand in for the files kept in R2

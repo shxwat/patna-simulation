@@ -5,7 +5,7 @@
   --word: clamp(44px, calc(var(--game-height) * 0.074), 76px);
   z-index: 32; padding: 0; overflow: hidden; background: none; color: #fff; pointer-events: none;
 }
-#start:has(#modes:not([hidden])) :is(#modes button, #legal a) { pointer-events: auto }
+#start:has(#modes:not([hidden])) :is(#modes button, #legal a, #legal button) { pointer-events: auto }
 /* a slow line has something to say and a button (index.html): it gets the place of the legal line */
 #loading:has(.slow) ~ #start #legal { display: none }
 #start:has(#modes:not([hidden])) h1 { display: none }
@@ -24,15 +24,18 @@
 #modes small { font: 600 clamp(13px, calc(var(--word) * .25), 17px)/1 var(--body) }
 #modes small:empty { display: none }
 #modes svg { align-self: center; width: calc(var(--word) * .6); height: calc(var(--word) * .6); margin: 0 -4px .1em 0; padding: calc(var(--word) * .1); border-radius: 50%; background: #fff }
-#modes button:focus, #modes:not(:focus-within) button:nth-child(1 of :not([hidden])) { color: #0a141b; font-weight: 600; text-shadow: none }
-#modes button:focus::before, #modes:not(:focus-within) button:nth-child(1 of :not([hidden]))::before { transform: none }
+/* the first visible one while the keyboard is elsewhere; Chromium gives :nth-child(1 of ...)::before to every button */
+#modes button:focus, #modes:not(:focus-within) button:not([hidden], :not([hidden]) ~ button) { color: #0a141b; font-weight: 600; text-shadow: none }
+#modes button:focus::before, #modes:not(:focus-within) button:not([hidden], :not([hidden]) ~ button)::before { transform: none }
 @media (prefers-reduced-motion: no-preference) { #modes button:focus::before { transition: transform .14s cubic-bezier(.2, .8, .3, 1) } }
 
 #legal {
   position: absolute; left: calc(var(--safe-left) + var(--game-width) * 0.063); bottom: calc(var(--safe-bottom) + var(--game-height) * 0.045); max-width: min(620px, 62%); margin: 0;
   font: 500 clamp(11px, calc(var(--game-height) * 0.016), 14px)/1.45 var(--body); color: rgba(255, 255, 255, .8); text-shadow: 0 1px 6px #000c;
 }
-#legal a { color: #fff; text-underline-offset: 3px }
+#legal :is(a, button) { color: #fff; text-underline-offset: 3px }
+#legal button { margin-left: .8em; padding: 0; border: 0; background: none; font: inherit; text-shadow: inherit; text-decoration: underline; cursor: pointer }
+#legal button:focus-visible { outline: 2px solid #fff; outline-offset: 3px }
 /* ---- before the first key: the name in the middle, one line under it ---- */
 #loading[data-press] ~ #start { visibility: hidden }
 #press {

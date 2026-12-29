@@ -10,6 +10,8 @@
 // Mouse, touch, keyboard (arrows, Enter, Esc) and a gamepad (menu.pad, once a frame) all move the same focus.
 import { trapFocus } from './focus.js';
 import { account } from './account.js';
+import { fullscreen } from './fullscreen.js';
+import { sendFeedback, KINDS } from './feedback.js';
 
 const PRESETS = [['auto', 'Auto'], ['low', 'Low'], ['balanced', 'Balanced'], ['high', 'High'], ['ultra', 'Ultra']];
 const NOTES = {
@@ -23,6 +25,7 @@ const percent = (value) => Math.round(value * 100) + '%';
 // key, name, what it does, and for a slider its range
 const SETTINGS = {
   graphics: ['Graphics', [
+    ...(fullscreen.available ? [['fullscreen', 'Fullscreen', 'The city fills the screen when you play. Alt + Enter changes it at any time.']] : []),
     ['laptop', 'Laptop mode', 'Runs cooler and quieter, with a smaller crowd. For Low and Balanced.'],
     ['ao', 'Ambient occlusion', 'Soft shade where things meet: under cars, along walls, in corners.'],
     ['bloom', 'Bloom', 'How far bright lights glow, most of all at night.', 0, 1.6, .05],
@@ -45,7 +48,8 @@ const CONTROLS = {
   foot: ['On foot', [['W A S D', 'Walk'], ['Shift', 'Sprint'], ['Alt', 'Jog'], ['Ctrl', 'Crouch'], ['Space', 'Jump'], ['F', 'Get in or take a vehicle'],
     ['E', 'Punch'], ['1 – 6', 'Gestures'], ['K', 'First aid']]],
   general: ['General', [['Mouse', 'Look around'], ['C', 'Change camera'], ['V', 'First person'], ['M', 'Map'], ['G', 'Time and weather panel'], ['T', 'Day, sunset, night'],
-    ['Y', 'Weather'], ['N', 'Sound on or off'], ['Tab', 'Show the keys while playing']]],
+    ['Y', 'Weather'], ['N', 'Sound on or off'], ['Tab', 'Show the keys while playing'],
+    ...(fullscreen.available ? [['Alt + Enter', 'Fullscreen or window']] : [])]],
   gamepad: ['Gamepad', [['Left stick', 'Steer or walk'], ['RT', 'Gas'], ['LT', 'Brake and reverse'], ['X', 'Get in or out'], ['A', 'Jump'], ['Start', 'Pause']]],
 };
 const TOUCH_CONTROLS = { touch: ['Touch', [
@@ -77,10 +81,12 @@ export function createMenu({ settings, save, apply, quality, automaticQuality = 
         <button data-act="settings">Settings</button>
         <button data-act="controls">Controls</button>
         <button data-act="reset">Reset to road</button>
+        <button data-act="feedback">Feedback</button>
         <button data-act="leave">Main menu</button>
       </nav>
       <nav data-for="settings">${tabs(SETTINGS)}</nav>
       <nav data-for="controls"></nav>
+      <nav data-for="feedback">${tabs(KINDS)}</nav>
       <nav data-for="leave">
         <button data-act="back">Stay in the city</button>
         <button data-act="restart">Go to main menu</button>
@@ -90,6 +96,14 @@ export function createMenu({ settings, save, apply, quality, automaticQuality = 
         <p class="about" data-note></p>
       </section>
       <section class="pane" data-pane="controls"></section>
+      <section class="pane" data-pane="feedback">
+        <div class="rows">
+          <label class="row" data-about=""><textarea maxlength="2000" aria-label="Your message"></textarea></label>
+          <label class="row" data-about=""><input type="text" maxlength="120" autocomplete="off" placeholder="Email or phone, only if you want an answer" aria-label="Email or phone, optional"></label>
+          <button class="row apply" data-act="send" data-about=""><span>Send</span></button>
+        </div>
+        <p class="about" role="status"></p>
+      </section>
       <div class="here"><strong></strong><span></span></div>
       <footer><p class="hints"></p><a class="legal" href="./legal.html" target="_blank" rel="noopener">Legal notice and credits</a></footer>
     </div>`;
@@ -151,12 +165,29 @@ export function createMenu({ settings, save, apply, quality, automaticQuality = 
     if (!await (act === 'forget' ? account.remove(inGame) : account.signOut(inGame))) trouble = 'No connection. Try again in a moment.';
     accountRows(); describe();
   }
+  // ---------- feedback ----------
+  let kind = 'bug', sending = false;
+  const told = (text = 'Sent along: your place in the city, vehicle, frame rate, graphics, browser and game version. Please leave out passwords and other private things.') => {
+    $('[data-pane="feedback"] .about').textContent = text;
+  };
+  async function send() {
+    const message = $('textarea'), contact = $('.pane input[type="text"]');
+    if (sending) return;
+    if (message.value.trim().length < 5) { told('Write a few words first.'); message.focus(); return; }
+    sending = true; told('Sending');
+    const problem = await sendFeedback({ kind, message: message.value.trim(), contact: contact.value.trim(), info: actions.report?.() ?? {} });
+    sending = false;
+    if (problem) { told(problem); return; }
+    message.value = '';
+    told('Thank you! Your feedback has arrived.');
+  }
   let row = null;
   const describe = () => { note.textContent = (row?.isConnected ? row : $('.row[data-about]')).dataset.about; };
 
   // ---------- pages ----------
   function tab(id) {
     for (const button of nav().children) button.toggleAttribute('aria-current', button.dataset.tab === id);
+    if (page === 'feedback') { kind = id; $('textarea').placeholder = KINDS[id][1]; return; }
     for (const rows of pane().querySelectorAll('.rows')) rows.hidden = rows.dataset.tab !== id;
     pane().scrollTop = 0;
     row = pane().querySelector('.rows:not([hidden]) [data-about]');
@@ -168,7 +199,7 @@ export function createMenu({ settings, save, apply, quality, automaticQuality = 
     $('.hints').innerHTML = [[keys[0], 'Move'], ...(page === 'settings' ? [[device === 'pad' ? 'D-pad' : '← →', 'Change']] : []), ...(page === 'controls' ? [] : [[keys[1], 'Select']]), [keys[2], out]]
       .map(([key, text]) => `<span>${key.split(' ').map((cap) => `<kbd>${cap}</kbd>`).join('')}${text}</span>`).join('');
   }
-  const TITLES = { home: 'Paused', settings: 'Settings', controls: 'Controls', leave: 'Leave the city?' };
+  const TITLES = { home: 'Paused', feedback: 'Feedback', settings: 'Settings', controls: 'Controls', leave: 'Leave the city?' };
   function show(next, focus = null) {
     page = root.dataset.page = next;
     heading.textContent = TITLES[page]; $('.sheet').setAttribute('aria-label', TITLES[page]);
@@ -178,6 +209,7 @@ export function createMenu({ settings, save, apply, quality, automaticQuality = 
       nav().innerHTML = tabs(pages);
       pane().innerHTML = Object.entries(pages).map(([id, [, rows]]) => `<div class="rows" data-tab="${id}">${rows.map(keyRow).join('')}</div>`).join('');
     }
+    if (page === 'feedback') told();
     if (pane()) tab(nav().firstElementChild.dataset.tab);
     hints();
     (focus && shown(focus) ? focus : first()).focus({ preventScroll: true });
@@ -187,19 +219,21 @@ export function createMenu({ settings, save, apply, quality, automaticQuality = 
     const from = page;
     if (title || page === 'home') toggle(false); else show('home', $(`nav[data-for="home"] [data-act="${from}"]`));
   }
+  // fromTitle: the page to open there, with the way back to the title
   function toggle(next = !open, fromTitle = false) {
     if (next === open) return open;
     open = next; root.classList.toggle('hidden', !open);
     if (open) {
-      title = fromTitle; root.classList.toggle('title', title);
+      title = !!fromTitle; root.classList.toggle('title', title);
       $('[data-act="progress"]').hidden = !actions.canProgress?.();
+      $('nav [data-act="feedback"]').hidden = !account.online;
       $('[data-act="reset"]').hidden = actions.canReset?.() === false;
       const now = title ? null : actions.status?.();
       $('.here strong').textContent = now?.place ?? ''; $('.here span').textContent = now?.vehicle ?? '';
       $('.when').textContent = now?.time ?? '';
       sync(); sure = false; trouble = ''; accountRows();
       if (document.pointerLockElement) document.exitPointerLock?.();
-      show(title ? 'settings' : 'home');
+      show(title ? (fromTitle === 'feedback' ? 'feedback' : 'settings') : 'home');
     } else if (root.contains(document.activeElement)) document.activeElement.blur();   // a hidden button would still take the next key
     onToggle?.(open);
     return open;
@@ -209,6 +243,7 @@ export function createMenu({ settings, save, apply, quality, automaticQuality = 
   root.addEventListener('input', (event) => {
     const input = event.target.closest('input[data-key]'); if (!input) return;
     settings[input.dataset.key] = input.type === 'checkbox' ? input.checked : Number(input.value);
+    if (input.dataset.key === 'fullscreen') { fullscreen.choose(input.checked); return; }
     if (input.dataset.key === 'laptop') requestedLaptop = input.checked; else apply(settings);
     save(); sync();
   });
@@ -221,7 +256,8 @@ export function createMenu({ settings, save, apply, quality, automaticQuality = 
     const act = event.target.closest('[data-act]')?.dataset.act;
     if (act === 'resume') toggle(false);
     else if (act === 'back') back();
-    else if (act === 'settings' || act === 'controls' || act === 'leave') show(act);
+    else if (act === 'settings' || act === 'controls' || act === 'leave' || act === 'feedback') show(act);
+    else if (act === 'send') send();
     else if (act === 'map' || act === 'progress') { toggle(false); actions[act](); }
     else if (act === 'reset') { actions.reset(); toggle(false); }
     else if (act === 'restart') actions.restart();
@@ -238,12 +274,13 @@ export function createMenu({ settings, save, apply, quality, automaticQuality = 
   root.addEventListener('pointermove', (event) => {
     if (event.pointerType !== 'mouse' || event.buttons || !(event.movementX || event.movementY)) return;
     use('keys');
+    if (page === 'feedback') return;   // the text keeps the keyboard
     const over = event.target.closest('nav button:not([data-tab]), .row[data-about]');
     if (!over || over.contains(document.activeElement)) return;
     target(over)?.focus({ preventScroll: true });
   });
   const use = (next) => { if (device !== next) { device = next; hints(); } };
-  const target = (el) => el.matches('button') ? el : el.querySelector('.seg .on, input:enabled');
+  const target = (el) => el.matches('button') ? el : el.querySelector('.seg .on, input:enabled, textarea');
   const rows = () => [...pane().querySelectorAll('.rows:not([hidden]) [data-about]')].filter((el) => shown(el) && target(el));
   function enter() { const to = pane() && rows()[0]; if (to) target(to).focus(); }
   function step(list, from, by) { return list[from < 0 ? 0 : (from + by + list.length) % list.length]; }
@@ -264,7 +301,7 @@ export function createMenu({ settings, save, apply, quality, automaticQuality = 
     }
     if (key === 'left' || key === 'right') {
       const by = key === 'left' ? -1 : 1;
-      if (!inPane) { if (by > 0 && page === 'settings') enter(); return true; }
+      if (!inPane) { if (by > 0 && (page === 'settings' || page === 'feedback')) enter(); return true; }
       if (at.type === 'checkbox') { if (at.checked !== by > 0) at.click(); }
       else if (at.type === 'range') {
         at.value = Number(at.value) + by * Math.max(at.step, (at.max - at.min) / 20);
@@ -279,6 +316,8 @@ export function createMenu({ settings, save, apply, quality, automaticQuality = 
   // keys typed in the menu stay in the menu
   root.addEventListener('keydown', (event) => {
     event.stopPropagation(); use('keys');
+    // letters and arrows belong to the text; Esc still goes back
+    if (event.target.matches('textarea, input[type="text"]') && event.code !== 'Escape') return;
     const key = KEYS[event.code];
     if (!key || event.metaKey || event.ctrlKey || event.altKey || event.target.matches('a') && key === 'select') return;
     event.preventDefault();

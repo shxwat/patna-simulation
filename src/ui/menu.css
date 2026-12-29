@@ -6,7 +6,7 @@
   --night: 5, 12, 18; --dark: #0a141b;
   background: linear-gradient(90deg, rgba(var(--night), .92), rgba(var(--night), .7) 26%, rgba(var(--night), .12) 62%, transparent), linear-gradient(0deg, rgba(var(--night), .62), transparent 30%);
 }
-#pause:is([data-page="settings"], [data-page="controls"]) { background: linear-gradient(90deg, rgba(var(--night), .92), rgba(var(--night), .74) 30%, rgba(var(--night), .5) 70%, rgba(var(--night), .22)) }
+#pause:is([data-page="settings"], [data-page="controls"], [data-page="feedback"]) { background: linear-gradient(90deg, rgba(var(--night), .92), rgba(var(--night), .74) 30%, rgba(var(--night), .5) 70%, rgba(var(--night), .22)) }
 /* the picture alone: no instruments behind the words, and no title under the settings */
 body:has(#pause:not(.hidden)) :is(#hud, #help, .envPanel, #storyBadge, #start > *, .loadBrand, .load) { visibility: hidden }
 
@@ -26,7 +26,7 @@ body:has(#pause:not(.hidden)) :is(#hud, #help, .envPanel, #storyBadge, #start > 
 /* the words */
 #pause nav { display: none; grid-area: 2 / 1; flex-direction: column; min-height: 0; overflow-y: auto; scrollbar-width: none; margin-left: calc(-1 * var(--edge)) }
 #pause[data-page="home"] nav[data-for="home"], #pause[data-page="settings"] nav[data-for="settings"],
-#pause[data-page="controls"] nav[data-for="controls"], #pause[data-page="leave"] nav[data-for="leave"] { display: flex }
+#pause[data-page="controls"] nav[data-for="controls"], #pause[data-page="feedback"] nav[data-for="feedback"], #pause[data-page="leave"] nav[data-for="leave"] { display: flex }
 #pause nav button {
   position: relative; flex: none; height: var(--word); padding: .1em 34px 0 var(--edge); isolation: isolate; outline: 0; white-space: nowrap;
   font: 500 calc(var(--word) * .76)/1 var(--disp); text-shadow: 0 1px 10px rgba(0, 0, 0, .35);
@@ -42,7 +42,7 @@ body:has(#pause:not(.hidden)) :is(#hud, #help, .envPanel, #storyBadge, #start > 
 
 /* the lists */
 #pause .pane { display: none; grid-area: 2 / 2; width: 100%; max-width: 860px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; scrollbar-width: thin; scrollbar-color: #ffffff66 transparent }
-#pause[data-page="settings"] [data-pane="settings"], #pause[data-page="controls"] [data-pane="controls"] { display: block }
+#pause[data-page="settings"] [data-pane="settings"], #pause[data-page="controls"] [data-pane="controls"], #pause[data-page="feedback"] [data-pane="feedback"] { display: block }
 #pause .rows { display: grid; gap: 3px }
 #pause .row {
   display: flex; align-items: center; gap: 18px; width: 100%; min-height: max(44px, min(7cqh, 58px)); padding: 5px 12px 5px 22px;
@@ -70,6 +70,12 @@ body:has(#pause:not(.hidden)) :is(#hud, #help, .envPanel, #storyBadge, #start > 
 #pause input[type="range"]::-moz-range-track { height: 6px; background: linear-gradient(currentColor 0 0) 0 / calc(var(--at) * 100%) 100% no-repeat, color-mix(in srgb, currentColor 26%, transparent) }
 #pause input[type="range"]::-webkit-slider-thumb { appearance: none; -webkit-appearance: none; width: 10px; height: 24px; margin-top: -9px; border: 0; border-radius: 0; background: currentColor }
 #pause input[type="range"]::-moz-range-thumb { width: 10px; height: 24px; border: 0; border-radius: 0; background: currentColor }
+
+/* writing to the makers */
+#pause .row:has(textarea) { align-items: flex-start; padding-top: 12px; cursor: text }
+#pause :is(textarea, input[type="text"]) { flex: 1; min-width: 0; margin: 0; padding: 0; border: 0; outline: 0; background: none; color: inherit; font: 500 17px/1.4 var(--body); resize: none; user-select: text; -webkit-user-select: text }
+#pause textarea { height: clamp(96px, 26cqh, 260px) }
+#pause :is(textarea, input[type="text"])::placeholder { color: inherit; opacity: .62 }
 
 #pause .about { margin: 0; padding: 16px 22px 8px; min-height: 3.2em; font: 500 16px/1.45 var(--body); text-shadow: var(--shade) }
 #pause kbd { display: inline-block; min-width: 28px; padding: 6px 7px 2px; border-radius: 4px; background: #fff; color: #0c151c; box-shadow: 0 2px 0 #97a3ad; font: 600 18px/1 var(--disp); text-align: center; white-space: nowrap }
@@ -128,7 +134,7 @@ body.touch #pause :is(.seg button, .switch i) { min-height: 44px; display: grid;
   #pause h2 { font-size: clamp(38px, 17cqw, 96px) }
   #pause .here { grid-area: 3 / 1 }
   #pause .pane { grid-area: 3 / 1; margin-top: 14px }
-  #pause:is([data-page="settings"], [data-page="controls"]) nav { flex-direction: row; overflow-x: auto }
-  #pause:is([data-page="settings"], [data-page="controls"]) nav button { padding-left: 18px }
-  #pause:is([data-page="settings"], [data-page="controls"]) nav button:first-child { padding-left: var(--edge) }
+  #pause:is([data-page="settings"], [data-page="controls"], [data-page="feedback"]) nav { flex-direction: row; overflow-x: auto }
+  #pause:is([data-page="settings"], [data-page="controls"], [data-page="feedback"]) nav button { padding-left: 18px }
+  #pause:is([data-page="settings"], [data-page="controls"], [data-page="feedback"]) nav button:first-child { padding-left: var(--edge) }
 }

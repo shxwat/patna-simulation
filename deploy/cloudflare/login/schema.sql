@@ -15,3 +15,16 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 CREATE INDEX IF NOT EXISTS sessions_player ON sessions(player);
 CREATE INDEX IF NOT EXISTS sessions_expires ON sessions(expires);
+-- Feedback from the game. sender is a one-day hash that only limits how much one connection can write.
+CREATE TABLE IF NOT EXISTS feedback (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  created INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  message TEXT NOT NULL,
+  contact TEXT NOT NULL,
+  info TEXT NOT NULL,
+  sender TEXT NOT NULL,
+  done INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS feedback_created ON feedback(created);
+CREATE INDEX IF NOT EXISTS feedback_sender ON feedback(created) WHERE sender != '';

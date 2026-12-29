@@ -416,15 +416,6 @@ body.touch .envSlider input{height:40px;margin:0}
 body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:spawnReveal .42s ease-out both}
 @keyframes spawnReveal{from{opacity:0}to{opacity:1}}
 @media(prefers-reduced-motion:reduce){#cineTitle>div{filter:none;letter-spacing:-.07em}#cineTitle{transition:none}body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:none}}
-#closeFilm{min-height:44px;display:inline-flex;align-items:center;gap:10px;position:absolute;right:calc(var(--safe-right) + 4%);top:calc(var(--safe-top) + 4%);padding:13px 18px 11px;border:1px solid var(--rim);border-radius:12px;background:var(--glass);box-shadow:var(--lit);backdrop-filter:var(--frost);-webkit-backdrop-filter:var(--frost);color:#fff;cursor:pointer;font:600 15px/1.2 var(--body)}
-#closeFilm:hover{background:rgba(255,255,255,.94);color:#0c151c}
-#closeFilm:focus-visible{outline:2px solid #fff;outline-offset:3px}
-#filmPlayer{position:fixed;inset:0;margin:0;width:100%;height:100%;max-width:none;max-height:none;border:0;padding:0;background:#000;color:white}
-#filmPlayer::backdrop{background:#000}
-#filmPlayer video{display:block;width:100%;height:100%;object-fit:contain}
-#filmPlayer p{position:absolute;top:45%;left:5%;width:90%;text-align:center}
-#filmPlayer a{color:var(--acc)}
-@media(max-height:430px){#watchFilm,#closeFilm{top:calc(var(--safe-top) + 8px);padding:9px 12px}}
 </style>
 <link rel="preload" href="./assets/fonts/teko.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="./assets/fonts/hind-semibold.woff2" as="font" type="font/woff2" crossorigin>
@@ -491,11 +482,6 @@ body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:spawnRevea
     <div class="bar" role="progressbar" aria-label="Loading Patna Simulation" aria-valuenow="0"><i id="loadFill"></i></div>
   </div>
 </div>
-<dialog id="filmPlayer" aria-label="Patna Simulation trailer">
-  <video controls playsinline preload="none" aria-label="Patna Simulation trailer"></video>
-  <p role="status" hidden>Playback unavailable. <a href="./assets/intro/riverlight.mp4" target="_blank" rel="noopener">Open video</a></p>
-  <button type="button" id="closeFilm" autofocus>Close <span aria-hidden="true">×</span></button>
-</dialog>
 <div id="start">
   <h1>Patna <span>Simulation</span></h1>
   <div class="menu">
@@ -503,13 +489,12 @@ body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:spawnRevea
       <button id="signIn" type="button" hidden><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg><strong>Continue with Google</strong><small></small></button>
       <button id="playCity" type="button"><strong>Play</strong><small></small></button>
       <button id="playStory" type="button" hidden><strong>New Game</strong><small>Act 1 · Naya Shehar</small></button>
-      <button id="watchFilm" type="button" aria-haspopup="dialog" aria-controls="filmPlayer"><strong>Watch the film</strong><small>1:47</small></button>
       <button id="titleSettings" type="button" hidden><strong>Settings</strong></button>
     </div>
     <h2 id="locationLabel" hidden>Choose your starting point</h2>
     <div id="places" role="group" aria-labelledby="locationLabel" hidden></div>
   </div>
-  <p id="legal">A work of fiction. Not affiliated with or endorsed by any vehicle maker, police force, government body or business. <a href="./legal.html" target="_blank" rel="noopener">Legal notice and credits</a></p>
+  <p id="legal">A work of fiction. Not affiliated with or endorsed by any vehicle maker, police force, government body or business. <a href="./legal.html" target="_blank" rel="noopener">Legal notice and credits</a> <button id="titleFeedback" type="button" hidden>Send feedback</button></p>
 </div>
 <button id="press" type="button" hidden><span>Press any key</span></button>
 <div id="arrive" aria-hidden="true"><b></b><span></span></div>
@@ -612,7 +597,6 @@ body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:spawnRevea
 <noscript><div style="position:fixed;inset:0;z-index:70;display:grid;place-items:center;background:#05070b;color:#cfd6df;font:15px system-ui;padding:24px;text-align:center">Patna Simulation needs JavaScript and WebGL 2 to run.</div></noscript>
 <script type="module" src="./src/ui/opening.js"></script>
 <script type="module" src="./src/ui/account.js"></script>
-<script type="module" src="./src/ui/riverlight.js"></script>
 <script type="module" src="./src/main.js?v=pause-3"></script>
 <script type="module">
 // The same module as above, not a second one: this only learns whether it reached its end.

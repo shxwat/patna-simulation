@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="robots" content="noindex">
+<title>Feedback · Patna Simulation</title>
+<style>
+body{margin:0;background:#0b1018;color:#d5dbe2;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:860px;margin:0 auto;padding:40px 20px 80px}
+h1{font-size:30px;line-height:1.2;color:#fff;margin:0 0 20px}a{color:#8cc4ff}
+button{font:600 14px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#fff;background:#ffffff1a;border:0;border-radius:8px;padding:10px 14px;cursor:pointer}
+button:hover{background:#ffffff2e}button:focus-visible{outline:2px solid #fff;outline-offset:2px}button[aria-pressed=true],#more,#in{background:#fff;color:#0b1018}
+nav{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:20px}[hidden]{display:none!important}
+article{background:#141b26;border-radius:12px;padding:16px 18px;margin:0 0 12px;overflow-wrap:anywhere}article.done{opacity:.55}
+article p{margin:8px 0;white-space:pre-wrap;color:#fff}.top{display:flex;gap:10px;align-items:center;font-size:14px;color:#a9b3be}
+.kind{padding:3px 9px;border-radius:99px;font-weight:600;color:#fff;background:#3a4658}.kind.bug{background:#a63232}.kind.idea{background:#2562b8}
+.contact{color:#8cc4ff}details{font-size:14px;color:#a9b3be;margin:8px 0}dl{display:grid;grid-template-columns:max-content 1fr;gap:2px 14px;margin:8px 0}dd{margin:0}.do{display:flex;gap:8px;margin-top:10px}
+</style>
+</head>
+<body><main>
+<h1>Feedback</h1>
+<p id="say" role="status">Loading</p>
+<button id="in" hidden>Continue with Google</button>
+<nav hidden><button data-show="new" aria-pressed="true">New</button><button data-show="done" aria-pressed="false">Done</button><button data-show="all" aria-pressed="false">All</button></nav>
+<div id="list"></div>
+<button id="more" hidden>Older messages</button>
+</main>
+<script type="module">
+// Reads what players send (functions/api). The page itself holds nothing: only the owner's account gets an answer.
+const $ = (selector) => document.querySelector(selector), KIND = { bug: 'Bug', idea: 'Suggestion', other: 'Other' };
+let messages = [], show = 'new';
+const say = (text) => { $('#say').textContent = text; $('#say').hidden = !text; };
+const make = (tag, text = '', name = '') => { const el = document.createElement(tag); el.textContent = text; if (name) el.className = name; return el; };   // never as HTML: strangers write this
+const change = (method, body) => fetch('/api/feedback', { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((answer) => { if (!answer.ok) throw Error(answer.status); });
+function draw() {
+  const seen = messages.filter((m) => show === 'all' || (show === 'done') === !!m.done);
+  $('#list').replaceChildren(...seen.map((m) => {
+    const card = make('article', '', m.done ? 'done' : ''), top = make('div', '', 'top'), more = make('details'), facts = make('dl'), doing = make('div', '', 'do');
+    top.append(make('span', KIND[m.kind] ?? m.kind, 'kind ' + m.kind), make('time', new Date(m.created).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })));
+    let info = {}; try { info = JSON.parse(m.info); } catch { /* shown without */ }
+    for (const [key, value] of Object.entries(info)) facts.append(make('dt', key), make('dd', String(value)));
+    more.append(make('summary', [info.place, info.vehicle, info.fps ? info.fps + ' FPS' : '', info.quality].filter(Boolean).join(' · ') || 'Details'), facts);
+    const done = make('button', m.done ? 'Not done' : 'Done'), remove = make('button', 'Delete');
+    done.onclick = async () => { try { await change('PATCH', { id: m.id, done: !m.done }); m.done = !m.done; draw(); } catch { say('That did not work. Try again.'); } };
+    remove.onclick = async () => { if (!confirm('Delete this message for good?')) return; try { await change('DELETE', { id: m.id }); messages = messages.filter((one) => one !== m); draw(); } catch { say('That did not work. Try again.'); } };
+    doing.append(done, remove); card.append(top, make('p', m.message)); if (m.contact) card.append(make('div', 'Answer to: ' + m.contact, 'contact')); card.append(more, doing);
+    return card;
+  }));
+  say(seen.length ? '' : 'Nothing here yet.');
+}
+async function load(before = '') {
+  $('#in').hidden = true;
+  try {
+    const answer = await fetch('/api/feedback' + (before && '?before=' + before), { cache: 'no-store' });
+    if (answer.status === 401) { say('Sign in with the owner’s account to read the feedback.'); $('#in').hidden = false; return; }
+    if (answer.status === 403) { say('This page is private.'); return; }
+    if (!answer.ok) throw Error(answer.status);
+    const next = (await answer.json()).messages;
+    messages.push(...next); $('nav').hidden = false; $('#more').hidden = next.length < 100; draw();
+  } catch { say('The feedback could not be loaded. Try again in a moment.'); }
+}
+$('#more').onclick = () => load(messages.at(-1).id);
+$('nav').onclick = ({ target }) => { if (!target.dataset.show) return; show = target.dataset.show; for (const button of $('nav').children) button.setAttribute('aria-pressed', button === target); draw(); };
+$('#in').onclick = () => { if (!open('/api/auth/start?popup=1', 'patna-sign-in', 'popup,width=480,height=680')) location.href = '/api/auth/start'; };
+new BroadcastChannel('patna.account').onmessage = ({ data }) => { if (data === 'in') { messages = []; load(); } };
+load();
+</script>
+</body></html>

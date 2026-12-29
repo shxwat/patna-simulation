@@ -22,6 +22,8 @@
    npx wrangler pages secret put GOOGLE_CLIENT_SECRET --project-name patna-simulation --env preview
    ```
 
+   `OWNER_GOOGLE` is the Google account number (`players.google`) that may read the feedback at `/feedback`. Without it nobody can.
+
 4. Deploy again. Bindings and secrets reach only new deployments.
 
 `node tools/login-check.mjs` runs everything without Google or Cloudflare.

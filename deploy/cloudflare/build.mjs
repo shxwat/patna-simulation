@@ -4,7 +4,7 @@
 //   node deploy/cloudflare/build.mjs <main|stage>        → dist/ = the playable game (index.html, src/, lib/, assets/ …)
 //   MAINTENANCE=1 node deploy/cloudflare/build.mjs main  → dist/ = maintenance/ (the holding page)
 //
-// Pages refuses any file over 25 MiB. Such files (today only assets/intro/riverlight.mp4) are left out of
+// Pages refuses any file over 25 MiB. Such files (today there are none) are left out of
 // dist/, uploaded to the R2 bucket under a content-hashed key, and the original path is redirected there
 // with _redirects. Game code keeps using its relative URL. An object that is already in R2 is not
 // uploaded again: the key changes only when the bytes change, so re-deploys cost no R2 writes.
@@ -68,6 +68,11 @@ function upload(file, key) {
   execFileSync('npx', args, { stdio: 'inherit', env: { ...process.env, WRANGLER_HIDE_BANNER: 'true' } });
 }
 
+// Build stamp: lets the smoke test confirm which commit a URL is serving.
+const commit = process.env.GITHUB_SHA || (() => {
+  try { return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT }).toString().trim(); } catch { return 'unknown'; }
+})();
+
 rmSync(DIST, { recursive: true, force: true });
 mkdirSync(DIST, { recursive: true });
 
@@ -84,7 +89,7 @@ if (target === 'main' && process.env.MAINTENANCE === '1') {
   // The same deployment under Pages' own name. In India the custom domain is often served from Europe, this one from Kolkata:
   // the page asks for its assets there when it answers (index.html).
   const page = join(DIST, 'index.html');
-  writeFileSync(page, readFileSync(page, 'utf8').replace('<script>', `<script>window.__assetHost='${PAGES_ORIGIN[target]}';window.__assetFolder='/${version}/assets/';window.__accounts=true;</script>\n<script>`));
+  writeFileSync(page, readFileSync(page, 'utf8').replace('<script>', `<script>window.__assetHost='${PAGES_ORIGIN[target]}';window.__assetFolder='/${version}/assets/';window.__accounts=true;window.__build='${commit.slice(0, 7)}';</script>\n<script>`));
   for (const file of walk(join(DIST,version))) {
     const rel = posix(relative(DIST, file));
     const size = statSync(file).size;
@@ -111,9 +116,5 @@ if (target === 'main' && process.env.MAINTENANCE === '1') {
   console.log(`dist: ${files} files, ${(bytes / 1048576).toFixed(1)} MiB, ${redirects.length} redirects`);
 }
 
-// Build stamp: lets the smoke test confirm which commit a URL is serving.
-const commit = process.env.GITHUB_SHA || (() => {
-  try { return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT }).toString().trim(); } catch { return 'unknown'; }
-})();
 writeFileSync(join(DIST, 'build.json'), JSON.stringify({ target, commit, builtAt: new Date().toISOString() }) + '\n');
 console.log(readFileSync(join(DIST, 'build.json'), 'utf8').trim());
