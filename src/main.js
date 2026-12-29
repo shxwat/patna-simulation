@@ -2192,6 +2192,19 @@ async function uploadTextures(progress) {
     if (performance.now() - since > (progress ? 50 : 12)) { progress?.(done / maps.size); if (await pause()) return; }
   }
 }
+// three.js asks the card for four reports on every program at its first use, and each question stops the page. Behind the
+// loading screen one is enough, whether the program linked; the reports of one that did not are read as before.
+async function briefly(work) {
+  const { debug } = renderer, asks = debug.checkShaderErrors, gl = renderer.getContext();
+  debug.checkShaderErrors = false;
+  try { return await work(); } finally {
+    debug.checkShaderErrors = asks;
+    if (asks && !gl.isContextLost()) for (const { name, program } of renderer.info.programs) {
+      if (gl.getProgramParameter(program, gl.LINK_STATUS) !== false) continue;
+      console.error('THREE.WebGLProgram: shader did not link', name, gl.getProgramInfoLog(program), ...gl.getAttachedShaders(program).map((part) => gl.getShaderInfoLog(part)));
+    }
+  }
+}
 async function uploadSlowly() {
   const things = [], masks = new Map();
   await uploadTextures((part) => loadProgress(.97 + .005 * part, 'Preparing the city'));
@@ -2285,7 +2298,7 @@ async function prewarm() {
     }
     renderer.setRenderTarget(sceneTarget);
     for (const mesh of depthSamples.values()) mesh.castShadow=true;
-    await chunks.quietly(uploadSlowly);
+    await chunks.quietly(() => briefly(uploadSlowly));
     renderer.setRenderTarget(sceneTarget);
     renderer.shadowMap.needsUpdate = true;
     await chunks.quietly(() => renderer.render(scene, camera));
@@ -2398,7 +2411,7 @@ async function settle(limit, play = false) {
   if (Q.has('capture') || !world.houses) return;
   const { houses } = world, until = performance.now() + limit, nextFrame = () => new Promise(requestAnimationFrame);
   const tickOnce = () => { step(1 / 60, false); drawFrame(1 / 60); };   // one picture for a tick, as in play
-  houses.rush = true;
+  houses.rush = play ? 70 : 24;   // while loading, only this draws: fewer pictures of the half-built street
   try {
     let quiet = 0;
     do {
@@ -2417,7 +2430,7 @@ async function settle(limit, play = false) {
       try { renderer.render(scene, eye); } finally { renderer.setRenderTarget(target); }
     }
     for (let i = 0; play && i < 4; i++) { await nextFrame(); tickOnce(); }
-  } finally { houses.rush = false; }
+  } finally { houses.rush = 0; }
 }
 let storySelected = false;
 // From the title into the drive: down from the sky to the player (src/render/arrival.js). ?debug does without, ?debug&arrive does not.

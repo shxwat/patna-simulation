@@ -1135,7 +1135,7 @@ export function realHouses(scene, { buildings, groundAt, streets, pois, streetCl
   const api = {
     stats, tiles: list, plaster: detailMat, poleNear: poleBeside,
     stepAt,
-    rush: false,   // behind the loading screen: build with the whole frame
+    rush: 0,   // behind the loading screen or the travel shade: ms of building per frame
     // metres to the nearest block whose houses are still to come (from the last update)
     get missing() {
       const at = (tile) => (tile ? Math.hypot(tile.x - last.x, tile.z - last.z) - TILE * .5 : Infinity);
@@ -1213,7 +1213,7 @@ export function realHouses(scene, { buildings, groundAt, streets, pois, streetCl
       const next = K.job?.t || pending[cursor]?.[1], beside = next && Math.hypot(next.x - cam.x, next.z - cam.z) < TILE * 1.6;
       // A district or a street tile has just taken its share of this very frame: only a little on top of it.
       const share = stats.live < 5 || beside ? 6.0 : BUDGET;
-      const until = force ? Infinity : start + (this.rush ? 24 : frameBudget.busy ? Math.min(1.5, share) : share);
+      const until = force ? Infinity : start + (this.rush || (frameBudget.busy ? Math.min(1.5, share) : share));
       while (K.job || cursor < pending.length) {
         if (!K.job) begin(pending[cursor++][1]);
         if (!work(until)) break;

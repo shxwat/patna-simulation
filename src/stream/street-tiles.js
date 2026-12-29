@@ -193,8 +193,10 @@ export class StreetTiles {
   }
   // The streets the visit starts in: the worker makes them while the page is still building. update() installs them.
   prefetch(x, z) {
-    const t = this.byKey.get(Math.floor(x / this.size) + ':' + Math.floor(z / this.size));
-    if (this.worker && t && !t.mesh && !t.pending) { t.wanted = true; this.request(t); }
+    if (!this.worker) return;
+    const { size } = this, away = (t) => Math.hypot(Math.max(t.x * size - x, x - (t.x + 1) * size, 0), Math.max(t.z * size - z, z - (t.z + 1) * size, 0));
+    const near = this.tiles.filter((t) => !t.mesh && !t.pending && away(t) < 420).sort((a, b) => away(a) - away(b));
+    for (const t of near.slice(0, 4)) { t.wanted = true; this.request(t); }
   }
   install(tile, { parts, contact, buildings, foliage }) {
     // Count both the retained typed arrays and their WebGL buffers.
