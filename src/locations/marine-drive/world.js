@@ -579,6 +579,8 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     const link = linkIndex.query(x, z, y, lq, vehicleLink);
     return link && link.d < link.hw && Math.abs(h - link.y) < .02 || onAsphalt(x, z) && Math.abs(h - W.groundAt(x, z)) < .02 ? h : bank;
   };
+  // Nothing but the ground here, for any height: no deck, ramp, bank or lane below the road. heightAt then is groundAt.
+  W.bareAt = (x, z) => !linkIndex.candidates(x, z) && W.deckAt(x, z) === null && RB.apronAt(x, z) === null && banks.at(x, z) === null && !W.underpass.roofed(x, z);
   W.driveSurfaceAt = (x, z, y) => {
     const h = W.heightAt(x, z, y);
     const main = index.query(x, z, 30, -1, fq);

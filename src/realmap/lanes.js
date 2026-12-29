@@ -104,14 +104,15 @@ export class OpenLane {
 // sunk into it. Fit those stretches to the surface the player drives on, using the lane's own level so a road under
 // a flyover stays under it. Returns the runs [from, to] (samples) that lie inside an embankment, where no fit exists.
 const FIT = .1, BURIED = 1.2, HEADROOM = 3;
-// groundAt: spares heightAt from working out the ground twice below the samples it is asked about twice.
-export function fitLane(lane, heightAt, surfaceAt, stride = 8, groundAt = null) {
-  const { n, x, z, y, pitch } = lane, spans = [], buried = [], ground = [];
-  const off = (i, g) => heightAt(x[i], z[i], y[i], g) + .045 - y[i];
+// Every sample looked at is looked at twice. groundAt and bareAt (nothing but the ground at a place) spare heightAt
+// from working out the ground again, or altogether.
+export function fitLane(lane, heightAt, surfaceAt, stride = 8, groundAt = null, bareAt = null) {
+  const { n, x, z, y, pitch } = lane, spans = [], buried = [], ground = [], bare = [];
   for (let i = 0; i < n + stride - 1; i += stride) {
     const k = Math.min(i, n - 1);
-    ground.push(groundAt?.(x[k], z[k]));
-    if (Math.abs(off(k, ground.at(-1))) <= FIT) continue;
+    const g = groundAt?.(x[k], z[k]), only = !!(groundAt && bareAt?.(x[k], z[k]));
+    ground.push(g); bare.push(only);
+    if (Math.abs((only ? g : heightAt(x[k], z[k], y[k], g)) + .045 - y[k]) <= FIT) continue;
     const a = Math.max(0, k - stride), b = Math.min(n - 1, k + stride), last = spans.at(-1);
     if (last && a <= last[1] + 6) last[1] = b; else spans.push([a, b]);
   }
@@ -137,7 +138,7 @@ export function fitLane(lane, heightAt, surfaceAt, stride = 8, groundAt = null) 
   // while the car on it is inside the slope. Look for a road just overhead as well.
   let from = -1;
   for (let i = 0; i < n + stride; i += stride) {
-    const over = i < n ? heightAt(x[i], z[i], y[i] + HEADROOM / 2, ground[i / stride]) - y[i] : 0;
+    const s = i / stride, over = i < n ? (bare[s] ? ground[s] : heightAt(x[i], z[i], y[i] + HEADROOM / 2, ground[s])) - y[i] : 0;
     if (over > .25 && over < HEADROOM) { if (from < 0) from = i; continue; }
     if (from >= 0 && i - from > stride) buried.push([Math.max(0, from - stride), Math.min(n - 1, i)]);
     from = -1;

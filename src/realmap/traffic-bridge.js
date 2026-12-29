@@ -8,7 +8,7 @@ export function adoptTraffic(traffic, world) {
   const R = rng(4242);
   // Street and through-route lanes are drawn from map vertices. Put them on the road surface first, and leave out
   // what runs inside an embankment: nobody can see that traffic, and it drove out through the slope.
-  const fit = (lane, stride) => fitLane(lane, world.heightAt, world.driveSurfaceAt, stride, world.groundAt);
+  const fit = (lane, stride) => fitLane(lane, world.heightAt, world.driveSurfaceAt, stride, world.groundAt, world.bareAt);
   const onSurface = lanes => world.driveSurfaceAt ? lanes.flatMap(lane => {
     const buried = lane.y ? fit(lane) : [];
     return lane.open ? openStretches(lane, buried) : [lane];
