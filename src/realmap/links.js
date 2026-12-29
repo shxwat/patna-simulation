@@ -139,27 +139,34 @@ export function decodeLinks(records, terrainAt, bridgeHeight, mainHeight, overMa
 // Ramps that merge or cross at one level overlap. Give every pair that shares ground its own height, 7 mm apart, the
 // longer way on top: with less the two asphalts trade places from pixel to pixel in the distance.
 function layerLinks(links) {
-  const layer = new Map(), cells = new Map(), CELL = 12, key = (x, z) => Math.floor(x / CELL) * 100003 + Math.floor(z / CELL);
+  const layer = new Map(), cells = new Map(), CELL = 6, TOUCH = 1.6, order = [];   // cells: x, z, y, number of the way
   const length = (l) => l.p.reduce((s, q, i) => i ? s + Math.hypot(q[0] - l.p[i - 1][0], q[1] - l.p[i - 1][1]) : 0, 0);
   for (const l of links.filter((l) => !l.foot).map((l) => [l, length(l)]).sort((a, b) => b[1] - a[1]).map(([l]) => l)) {
-    const own = [], shared = new Map();
+    const me = order.push(l), own = [], shared = new Map(), seen = new Int32Array(me); let turn = 0;
     for (let i = 0; i + 1 < l.p.length; i++) {
       const [ax, az] = l.p[i], [bx, bz] = l.p[i + 1], L = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(L / 2));
       for (let k = 0; k < n; k++) for (const u of [-.9, -.45, 0, .45, .9]) {
         const t = (k + .5) / n, x = ax + (bx - ax) * t - (bz - az) / (L || 1) * u * l.hw, z = az + (bz - az) * t + (bx - ax) / (L || 1) * u * l.hw;
-        const y = blend(l.y[i], l.y[i + 1], t), spot = [x, z, y, l], near = new Set();
-        for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const q of cells.get(key(x + a * CELL, z + b * CELL)) || []) {
-          if (!near.has(q[3]) && Math.abs(q[2] - y) < .2 && Math.hypot(q[0] - x, q[1] - z) < 1.6) near.add(q[3]);
+        const y = blend(l.y[i], l.y[i + 1], t), a1 = Math.floor((x + TOUCH) / CELL), b1 = Math.floor((z + TOUCH) / CELL); turn++;
+        for (let a = Math.floor((x - TOUCH) / CELL); a <= a1; a++) for (let b = Math.floor((z - TOUCH) / CELL); b <= b1; b++) {
+          const q = cells.get(a * 100003 + b);
+          if (q) for (let o = 0; o < q.length; o += 4) {
+            const dx = q[o] - x, dz = q[o + 1] - z;
+            if (dx >= TOUCH || dx <= -TOUCH || dz >= TOUCH || dz <= -TOUCH || seen[q[o + 3]] === turn || Math.abs(q[o + 2] - y) >= .2 || Math.hypot(dx, dz) >= TOUCH) continue;
+            seen[q[o + 3]] = turn; shared.set(q[o + 3], (shared.get(q[o + 3]) || 0) + 1);   // each way once per spot
+          }
         }
-        for (const m of near) shared.set(m, (shared.get(m) || 0) + 1);
-        own.push(spot);
+        own.push(x, z, y);
       }
     }
     // a plain joint end to end touches in a few points only and stays level
-    const taken = new Set([...shared].filter(([, n]) => n >= 6).map(([m]) => layer.get(m)));
+    const taken = new Set([...shared].filter(([, n]) => n >= 6).map(([m]) => layer.get(order[m])));
     let k = 0; while (taken.has(k)) k++;
     layer.set(l, k); l.lift = .008 - Math.min(k, 3) * .007;   // all under the carriageway's 2 cm
-    for (const q of own) { const c = key(q[0], q[1]); if (!cells.has(c)) cells.set(c, []); cells.get(c).push(q); }
+    for (let o = 0; o < own.length; o += 3) {
+      const c = Math.floor(own[o] / CELL) * 100003 + Math.floor(own[o + 1] / CELL); let q = cells.get(c);
+      if (!q) cells.set(c, q = []); q.push(own[o], own[o + 1], own[o + 2], me - 1);
+    }
   }
 }
 
