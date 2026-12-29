@@ -29,11 +29,17 @@ export class Terrain {
     this.x0 = land.x0; this.z0 = land.z0;
     this.nx = Math.floor((land.x1 - land.x0) / GRID) + 1; this.nz = Math.floor((land.z1 - land.z0) / GRID) + 1;
     const h = this.h = new Float32Array(this.nx * this.nz);
-    for (let i = 0; i < this.nx; i++) for (let j = 0; j < this.nz; j++) {
-      const x = this.x0 + i * GRID, z = this.z0 + j * GRID;
-      const w = land.waterFrac(x, z, 2);
-      const sand = land.classAt(x, z) === 2 ? 1 : 0;
-      h[i * this.nz + j] = GROUND - 3.2 * w * w * (3 - 2 * w) - 0.25 * sand;
+    // the share of water in the five by five raster cells round each node, their columns and rows worked out once (Land.classAt)
+    const { data, cell, w: lw, h: lh } = land, column = new Int32Array(this.nz * 5), row = new Int32Array(5), level = [0, 1].map((sand) => Array.from({ length: 26 }, (_, n) => { const w = n / 25; return GROUND - 3.2 * w * w * (3 - 2 * w) - 0.25 * sand; }));
+    const place = (v, size) => v < 0 || v >= size ? -1 : v;
+    for (let j = 0; j < this.nz; j++) for (let b = 0; b < 5; b++) column[j * 5 + b] = place(Math.floor((this.z0 + j * GRID + (b - 2) * cell - land.z0) / cell), lw);
+    for (let i = 0; i < this.nx; i++) {
+      for (let a = 0; a < 5; a++) row[a] = place(lh - 1 - Math.floor((this.x0 + i * GRID + (a - 2) * cell - land.x0) / cell), lh);
+      for (let j = 0; j < this.nz; j++) {
+        let n = 0;
+        for (let a = 0; a < 5; a++) if (row[a] >= 0) for (let b = j * 5, e = b + 5, o = row[a] * lw; b < e; b++) if (column[b] >= 0 && data[o + column[b]] === 1) n++;
+        const here = column[j * 5 + 2]; h[i * this.nz + j] = level[row[2] >= 0 && here >= 0 && data[row[2] * lw + here] === 2 ? 1 : 0][n];
+      }
     }
   }
   at(x, z) {
@@ -58,9 +64,9 @@ export class Terrain {
           if (inRiver(x, z)) continue;
           // Under water, or a dip where the edge of a pond ran in under the asphalt. The road there is level in Patna, and
           // whatever is laid out flat across it (the foot of a flyover) hid the wheels of those who drove down into it.
-          const low = Math.min(this.at(x, z), this.at(x - dz / length * half, z + dx / length * half), this.at(x + dz / length * half, z - dx / length * half));
-          if (low >= GROUND - .2 || (this.at(x, z) >= WATER_Y + .05 && street.cls > 3)) continue;
-          if (low < WATER_Y + .05 && this.at(x, z) < WATER_Y + .05 && !land.waterFrac(x, z, 1) && street.cls > 3) continue;
+          const own = this.at(x, z), low = Math.min(own, this.at(x - dz / length * half, z + dx / length * half), this.at(x + dz / length * half, z - dx / length * half));
+          if (low >= GROUND - .2 || (own >= WATER_Y + .05 && street.cls > 3)) continue;
+          if (low < WATER_Y + .05 && own < WATER_Y + .05 && !land.waterFrac(x, z, 1) && street.cls > 3) continue;
           for (const offset of [0, -half, half]) {
             const gx = Math.floor((x - x0 - dz / length * offset) / G);
             const gz = Math.floor((z - z0 + dx / length * offset) / G);
@@ -204,14 +210,15 @@ export function riverSeam(terrain, skipCell) {
 
 export function terrainMaterial(land, seam = null) {
   const { w, h, data } = land;
-  const a = new Uint8Array(w * h * 4), b = new Uint8Array(w * h * 4);
+  const a = new Uint8Array(w * h * 4), b = new Uint8Array(w * h * 4), a4 = new Uint32Array(a.buffer), b4 = new Uint32Array(b.buffer);
+  const packed = (from) => new Uint32Array(new Uint8Array(Array.from({ length: 256 }, (_, cls) => (CLASS_W[cls] || CLASS_W[0]).slice(from, from + 4).map((v) => v * 255)).flat()).buffer), first = packed(0), last = packed(4);
   for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
     // Only fill unclassified ground. Leave mapped land, road surfacing
     // and physics classes unchanged.
     const k = r*w+c, cover = land.cover?.[k];
     const cls = data[k] || (cover===40 ? 6 : cover===10 || cover===30 ? 3 : 0);
-    const W = CLASS_W[cls] || CLASS_W[0], o = ((h - 1 - r) * w + c) * 4;
-    for (let k = 0; k < 4; k++) { a[o + k] = W[k] * 255; b[o + k] = W[4 + k] * 255; }
+    const o = (h - 1 - r) * w + c;
+    a4[o] = first[cls]; b4[o] = last[cls];
   }
   const tex = (d) => { const t = new THREE.DataTexture(d, w, h, THREE.RGBAFormat); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t; };
   const ex = land.cell * h, ez = land.cell * w;
@@ -282,7 +289,7 @@ function cellRuns(model, keep) {
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, k) => (k % 3 === 1 ? 1 : 0)), 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(Float32Array.from(pos, (_, k) => (k % 3 === 1 ? 1 : 0)), 3));
   g.setIndex(idx); g.computeBoundingSphere();
   return g;
 }
@@ -301,7 +308,7 @@ export function buildWater(land, waterNormal, sky, model = null, classAt = null)
   if (model && classAt) {
     // city-side ponds: cells off the river side where the land raster has water (one cell of margin)
     const { NX, NZ, x0, z0, R } = model;
-    const wetCell = (i, j) => classAt(x0 + i * 10, z0 + j * 10) === 1;
+    const seen = new Uint8Array(NX * NZ), wetCell = (i, j) => (seen[i * NZ + j] ||= classAt(x0 + i * 10, z0 + j * 10) === 1 ? 2 : 1) === 2;   // each cell is asked for by its neighbours too
     const g = cellRuns(model, (i, j) => R[i * NZ + j] !== 1 && (wetCell(i, j) || (i > 0 && wetCell(i - 1, j)) || (i < NX - 1 && wetCell(i + 1, j)) || (j > 0 && wetCell(i, j - 1)) || (j < NZ - 1 && wetCell(i, j + 1))));
     if (g.index.count) {
       ponds = new THREE.Mesh(g, riverSurface(waterNormal,sky,0,depth,{ part: 2, flow }).material);
