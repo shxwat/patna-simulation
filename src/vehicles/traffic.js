@@ -42,6 +42,41 @@ const BLINK_HZ = 1.5;
 const patience = (v) => Math.min(12, v.wait * 2.5) + Math.min(45, Math.max(0, v.wait - 12) * .6);
 const keyAt = (x, z) => Math.floor(x / CELL) * CELL_STRIDE + Math.floor(z / CELL);
 
+const ZONE_CELL = 4, cellKey = (x, z) => Math.floor(x / ZONE_CELL) * 100003 + Math.floor(z / ZONE_CELL);
+// Which stretches of which lanes lie in which 4 m cell, for buildZones. The mapped lanes have two million samples, but
+// they pass through a cell eight or so at a time: a stretch is `lane`, its samples `a` to `b` and the box round them.
+// Cells are numbered as they come. inCell lists the stretches of one from from[cell] up to end[cell], by lane, then sample.
+function laneCells(P) {
+  const first = new Int32Array(P.length + 1), lane = [], a = [], b = [], keys = [], box = [];
+  P.forEach(({ x, z, n }, i) => {
+    first[i] = a.length;
+    let key = NaN, x0 = 0, x1 = 0, z0 = 0, z1 = 0;
+    for (let k = 0; k < n; k++) {
+      const u = x[k], v = z[k], at = cellKey(u, v);
+      if (at !== key) {
+        if (k) { b.push(k - 1); box.push(x0, x1, z0, z1); }
+        key = at; keys.push(at); lane.push(i); a.push(k); x0 = x1 = u; z0 = z1 = v;
+      } else { if (u < x0) x0 = u; else if (u > x1) x1 = u; if (v < z0) z0 = v; else if (v > z1) z1 = v; }
+    }
+    if (n) { b.push(n - 1); box.push(x0, x1, z0, z1); }
+  });
+  const count = first[P.length] = a.length, cellOf = new Int32Array(count), names = [];
+  // key -> cell in a flat hash table: a Map answers for the neighbours of every cell several times slower
+  const size = 1 << Math.ceil(Math.log2(count + 1)) + 1, slots = new Int32Array(size).fill(-1);
+  const slotOf = (key) => { let s = key & size - 1; while (slots[s] >= 0 && names[slots[s]] !== key) s = s + 1 & size - 1; return s; };
+  for (let s = 0; s < count; s++) { const slot = slotOf(keys[s]); if (slots[slot] < 0) { slots[slot] = names.length; names.push(keys[s]); } cellOf[s] = slots[slot]; }
+  const cells = names.length, from = new Int32Array(cells), end = new Int32Array(cells), inCell = new Int32Array(count), around = new Int32Array(cells * 9);
+  for (let s = 0; s < count; s++) end[cellOf[s]]++;
+  for (let c = 0, sum = 0; c < cells; c++) { from[c] = sum; sum += end[c]; end[c] = from[c]; }
+  for (let s = 0; s < count; s++) inCell[end[cellOf[s]]++] = s;
+  for (let c = 0, q = 0; c < cells; c++) for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) around[q++] = dx || dz ? slots[slotOf(names[c] + dx * 100003 + dz)] : c;
+  // the same as maps, for the few questions of lanePortals
+  const stretches = (key) => { const c = slots[slotOf(key)]; return c < 0 ? [] : [...inCell.subarray(from[c], end[c])]; };
+  const owners = { get: (key) => [...new Set(stretches(key).map((s) => lane[s]))] };
+  const hashes = P.map((_, i) => ({ get: (key) => stretches(key).flatMap((s) => lane[s] === i ? Array.from({ length: b[s] - a[s] + 1 }, (_, k) => a[s] + k) : []) }));
+  return { first, lane, a, b, box, cellOf, from, end, inCell, around, owners, hashes };
+}
+
 // Weights per lane in percent (0 = fast lane, 2 = the bridges); no buses or heavy trucks (user's call), 'truck' is the
 // Tata Ace loader. The city's streets borrow from this pool and are half autos and e-rickshaws, so it holds more of
 // them than the river road shows: see densFor. Counted shares per road: traffic-mix.js.
@@ -627,8 +662,7 @@ export class Traffic {
   // Precompute where lane paths meet (ring merges, diverges and crossings at the Digha chowk).
   // One zone object per unordered pair of paths, shared by both sides so both drivers agree on who goes first.
   buildZones() {
-    const P = this.paths, CS = 4, H = (x, z) => Math.floor(x / CS) * 100003 + Math.floor(z / CS);
-    const yAt = (p, i) => (p.y ? p.y[i] : 0);
+    const P = this.paths, yAt = (p, i) => (p.y ? p.y[i] : 0);
     const idx = (p, k) => (p.open ? Math.max(0, Math.min(p.n - 1, k)) : ((k % p.n) + p.n) % p.n);
     const ringTan = (p, k) => {
       k = idx(p, k);
@@ -638,104 +672,85 @@ export class Traffic {
       }
       return false;
     };
-    const hashes = P.map((p) => {
-      const m = new Map();
-      for (let i = 0; i < p.n; i++) { const k = H(p.x[i], p.z[i]); let a = m.get(k); if (!a) m.set(k, a = []); a.push(i); }
-      return m;
-    });
-    // Index occupied 4 m cells once. A path pair can only meet if two
-    // samples share a cell or neighbouring cells (ZONE_D < CS). Preserve
-    // path order so tied yield decisions are identical to the pair sweep.
-    const owners = new Map();
-    for (let i = 0; i < P.length; i++) {
-      for (const key of hashes[i].keys()) {
-        let list = owners.get(key);
-        if (!list) owners.set(key, list = []);
-        list.push(i);
-      }
-    }
-    const neighbours = (i) => {
-      const ids = new Set();
-      for (const key of hashes[i].keys()) {
-        for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
-          const list = owners.get(key + dx * 100003 + dz);
-          if (list) for (const j of list) if (j > i) ids.add(j);
-        }
-      }
-      return [...ids].sort((a,b) => a-b);
-    };
-    this.portals = P[0]?.mainline ? lanePortals(P,hashes,owners,H) : null;
+    const cells = laneCells(P), { first, lane, a, b, box, cellOf, from, end, inCell, around } = cells;
+    this.portals = P[0]?.mainline ? lanePortals(P, cells.hashes, cells.owners, cellKey) : null;
     this.zones = P.map(() => []);
-    const near = new Int32Array(Math.max(0, ...P.map((p) => p.n)));   // one for all pairs, cleared as far as each pair looks
-    for (let i = 0; i < P.length; i++) for (const j of neighbours(i)) {
-      const pi = P[i], pj = P[j];
-      // Parallel marked lanes already use normal following and geometry checks.
-      if ((pi.mainline && pj.mainline) || (pi.parallel && pi.parallel === pj.parallel)) continue;
-      const hi = hashes[i], hj = hashes[j];
-      // Only samples of i with a sample of j in a neighbouring cell can be near it. Walk whichever path covers
-      // fewer cells to find them (the 20 km river lanes against a 100 m street would otherwise cost every sample).
-      let candidates = null;
-      if (hj.size < hi.size) {
-        const found = [];
-        for (const key of hj.keys()) {
-          const cx = Math.floor(key / 100003 + .5), cz = key - cx * 100003;
-          for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
-            const arr = hi.get((cx + dx) * 100003 + cz + dz); if (arr) for (const k of arr) found.push(k);
+    // Every lane is walked once, past the stretches of all later lanes in its cells and their neighbours (ZONE_D < ZONE_CELL).
+    // For each sample the nearest one of every lane there is noted: near[j] = [sample of i, sample of j, ...].
+    const near = P.map(() => null), closest = new Float64Array(P.length).fill(Infinity), which = new Int32Array(P.length);
+    const reach = ZONE_D + .01, beside = [], here = [];
+    for (let i = 0; i < P.length; i++) {
+      const pi = P[i], { x: px, z: pz, n } = pi, met = [];
+      // a cell lists its stretches by lane: what is left of it behind this lane's own belongs to later lanes
+      for (let s = first[i]; s < first[i + 1]; s++) from[cellOf[s]]++;
+      for (let s = first[i]; s < first[i + 1]; s++) {
+        const x0 = box[s * 4] - reach, x1 = box[s * 4 + 1] + reach, z0 = box[s * 4 + 2] - reach, z1 = box[s * 4 + 3] + reach;
+        beside.length = 0;
+        for (let q = cellOf[s] * 9, last = q + 9; q < last; q++) {
+          const c = around[q];
+          if (c >= 0) for (let e = from[c]; e < end[c]; e++) {
+            const t = inCell[e];
+            if (box[t * 4] > x1 || box[t * 4 + 1] < x0 || box[t * 4 + 2] > z1 || box[t * 4 + 3] < z0) continue;
+            const pj = P[lane[t]];
+            // Parallel marked lanes already use normal following and geometry checks.
+            if (!(pi.mainline && pj.mainline) && !(pi.parallel && pi.parallel === pj.parallel)) beside.push(t);
           }
         }
-        if (!found.length) continue;
-        candidates = found;
-      }
-      // an open path is only looked at between its first and its last sample near the other
-      let first = 0, last = pi.n - 1;
-      if (candidates && pi.open) { first = last; last = 0; for (const k of candidates) { if (k < first) first = k; if (k > last) last = k; } }
-      near.fill(-1, first, last + 1);
-      let any = false;
-      for (let c = 0, count = candidates ? candidates.length : pi.n; c < count; c++) {
-        const k = candidates ? candidates[c] : c;
-        const x = pi.x[k], z = pi.z[k], y = yAt(pi, k), cx = Math.floor(x / CS), cz = Math.floor(z / CS);
-        let best = -1, bd = ZONE_D * ZONE_D;
-        for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
-          const arr = hj.get((cx + dx) * 100003 + cz + dz); if (!arr) continue;
-          for (const q of arr) {
-            const d2 = (pj.x[q] - x) ** 2 + (pj.z[q] - z) ** 2;
-            if (d2 < bd && Math.abs(yAt(pj, q) - y) < 2) { bd = d2; best = q; }
+        if (beside.length) for (let k = a[s]; k <= b[s]; k++) {
+          const x = px[k], z = pz[k], y = yAt(pi, k);
+          for (let t = 0; t < beside.length; t++) {
+            const r = beside[t], j = lane[r], pj = P[j], qx = pj.x, qz = pj.z, last = b[r];
+            let best = -1, bd = closest[j] === Infinity ? ZONE_D * ZONE_D : closest[j];
+            for (let q = a[r]; q <= last; q++) {
+              const dx = qx[q] - x, dz = qz[q] - z, d2 = dx * dx + dz * dz;
+              if (d2 < bd && Math.abs(yAt(pj, q) - y) < 2) { bd = d2; best = q; }
+            }
+            if (best < 0) continue;
+            if (closest[j] === Infinity) here.push(j);
+            closest[j] = bd; which[j] = best;
           }
+          for (const j of here) {
+            if (!near[j]) { near[j] = []; met.push(j); }
+            near[j].push(k, which[j]); closest[j] = Infinity;
+          }
+          here.length = 0;
         }
-        near[k] = best; if (best >= 0) any = true;
       }
-      if (!any) continue;
-      // group marked samples into runs (loops may wrap through index 0)
-      let start = 0;
-      if (!pi.open) { while (start < pi.n && near[start] >= 0) start++; if (start === pi.n) continue; }
-      const runs = []; let run = null, hole = 0;
-      for (let c = first; c <= last; c++) {
-        const k = (start + c) % pi.n;
-        if (near[k] >= 0) { if (!run) run = { a: k, b: k, c0: c, c1: c }; run.b = k; run.c1 = c; hole = 0; }
-        else if (run && ++hole > 3) { runs.push(run); run = null; }
-      }
-      if (run) runs.push(run);
-      for (const r of runs) {
-        const qa = near[r.a], qb = near[r.b];
-        const dyaw = angleDelta(pi.yaw[r.a], pj.yaw[qa]);
-        if (Math.abs(dyaw) > 2.65 && (r.c1 - r.c0) > 5) continue;   // opposite parallel carriageways: keep short crossing conflicts
-        // A side street that swings into a road and then runs along it merges, whatever angle it came in at.
-        let along = dyaw;
-        if ((r.c1 - r.c0) * pi.spacing > 20) for (let c = (r.c0 + r.c1) >> 1; c <= r.c1; c++) {
-          const k = (start + c) % pi.n;
-          if (near[k] >= 0) { along = angleDelta(pi.yaw[k], pj.yaw[near[k]]); break; }
+      // in path order, so that tied yield decisions are always the same
+      met.sort((a, b) => a - b);
+      for (const j of met) {
+        const pj = P[j]; let hits = near[j], start = 0;
+        near[j] = null;
+        // group marked samples into runs (loops may wrap through index 0)
+        if (!pi.open) {
+          while (start * 2 < hits.length && hits[start * 2] === start) start++;
+          if (start === n) continue;
+          if (start) hits = hits.slice(start * 2).concat(hits.slice(0, start * 2));
         }
-        let lenJ = (qb - qa) * pj.spacing; if (!pj.open && lenJ < 0) lenJ += pj.len;
-        const ringI = ringTan(pi, r.a - 16), ringJ = ringTan(pj, qa - 16);
-        const z = {
-          i, j, merge: Math.abs(along) < 0.7,
-          sI: r.a * pi.spacing, lenI: (r.c1 - r.c0 + 1) * pi.spacing,
-          sJ: qa * pj.spacing, lenJ: Math.max(1, lenJ),
-          penI: !ringI && ringJ ? ENTRY_YIELD : 0, penJ: !ringJ && ringI ? ENTRY_YIELD : 0,
-          x: pi.x[r.a], z: pi.z[r.a],
-        };
-        this.zones[i].push(z); this.zones[j].push(z);
-        this.stats.zones++;
+        const order = (h) => (hits[h] - start + n) % n;
+        for (let h = 0, next; h < hits.length; h = next) {
+          for (next = h + 2; next < hits.length && order(next) - order(next - 2) <= 4;) next += 2;
+          const ra = hits[h], qa = hits[h + 1], qb = hits[next - 1], c0 = order(h), c1 = order(next - 2);
+          const dyaw = angleDelta(pi.yaw[ra], pj.yaw[qa]);
+          if (Math.abs(dyaw) > 2.65 && (c1 - c0) > 5) continue;   // opposite parallel carriageways: keep short crossing conflicts
+          // A side street that swings into a road and then runs along it merges, whatever angle it came in at.
+          let along = dyaw;
+          if ((c1 - c0) * pi.spacing > 20) {
+            let m = h; while (order(m) < (c0 + c1) >> 1) m += 2;
+            along = angleDelta(pi.yaw[hits[m]], pj.yaw[hits[m + 1]]);
+          }
+          let lenJ = (qb - qa) * pj.spacing; if (!pj.open && lenJ < 0) lenJ += pj.len;
+          const ringI = ringTan(pi, ra - 16), ringJ = ringTan(pj, qa - 16);
+          const z = {
+            i, j, merge: Math.abs(along) < 0.7,
+            sI: ra * pi.spacing, lenI: (c1 - c0 + 1) * pi.spacing,
+            sJ: qa * pj.spacing, lenJ: Math.max(1, lenJ),
+            penI: !ringI && ringJ ? ENTRY_YIELD : 0, penJ: !ringJ && ringI ? ENTRY_YIELD : 0,
+            x: pi.x[ra], z: pi.z[ra],
+          };
+          this.zones[i].push(z); this.zones[j].push(z);
+          this.stats.zones++;
+        }
       }
     }
   }
