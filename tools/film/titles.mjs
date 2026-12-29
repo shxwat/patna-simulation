@@ -5,7 +5,7 @@ const out = path.resolve(process.argv[2]), only = process.argv[3]?.split(',').ma
 fs.mkdirSync(out, { recursive: true });
 // Teko (OFL) with its Devanagari glyphs: the game ships only a Latin subset of it
 const face = (name, file) => `@font-face{font-family:${name};font-weight:300 900;src:url(data:font/ttf;base64,${fs.readFileSync(path.join(ROOT, file)).toString('base64')})}`;
-export const END = 103.5;   // as in cut.py and score.py
+export const END = 98.4;   // as in cut.py and score.py
 // One title only, the name. पटना behind the boat stands in the shot itself (shots.js).
 export const CARDS = [
   { a: 90, b: 98.4, kind: 'title', t: 'PATNA|SIMULATION' }];

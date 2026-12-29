@@ -6,7 +6,7 @@ from scipy import signal
 from scipy.io import wavfile
 # Bars were added to the first cut of 80.4 s. Every time below is written as if they were not there; now_() moves it:
 #   five bars of city, two bars of dusk before the garage, one of rain before the chase, one breath before the roof
-#   and the black after the name is CUTB shorter
+#   and the tail after the name is CUTB shorter (the film ends with the name, at 102.0 here)
 CUTB=1.5
 INS=[(19.15,12.0),(38.35,4.8),(45.55,2.4),(58.65,2.4)]
 def now_(t): return t+sum(d for a,d in INS if t>=a)
@@ -208,7 +208,7 @@ q=t_(1.7); put('fx',sum(np.sin(2*np.pi*f*q) for f in(311,370,466))*np.clip(q/.05
 rum=t_(2.5); put('fx',lp(noise(2.5),240)*np.interp(rum,[0,1.9,2.4,2.5],[.25,1,.9,0]),12.0,.75,pan=-.25,room=.3)
 for k in np.arange(12.5,14.3,.36): [put('fx',bp(noise(.05),300,1600)*np.exp(-t_(.05)*80),k+o,.30+.12*(k-12.5),pan=-.4,room=.4) for o in(0,.09)]
 for a,n,g,p in((16.9,'horn_auto.wav',.16,-.4),(19.0,'horn_bike.wav',.2,-.4),(22.0,'horn_auto_2.wav',.2,.5),(23.2,'horn_auto.wav',.2,-.5),(25.5,'horn_bike.wav',.16,.3)): put('fx',rec(n),a,g,pan=p,room=.3)
-engine('single.wav',18.9,1.4,1.1,1.4,.22,.5,-.2); engine('fortuner-diesel.wav',20.4,1.2,1.0,1.3,.24,0,0); pas(24.75,'mechanical-diesel.wav',.55,-1,1.5,1.05); engine('petrol.wav',25.2,1.25,1.1,1.35,.24,-.2,.2); engine('fortuner-diesel.wav',26.5,1.1,.9,1.7,.36,0,0,lambda u:.3+.7*u)
+engine('single.wav',18.9,1.4,1.1,1.4,.22,.5,-.2); engine('fortuner-diesel.wav',20.4,1.2,1.0,1.3,.24,0,0); pas(24.75,'mechanical-diesel.wav',.55,-1,1.5,1.05); engine('petrol.wav',25.2,1.25,1.1,1.35,.24,-.2,.2);
 for a in(14.4,21.6,24.0,26.4): whoosh(a,.45,.35,-.6,.6)
 for k,a in enumerate(np.arange(24.3,26.2,.3)): whoosh(a,.2,.24,*((-.9,-.5) if k%2 else (.5,.9)))   # the bridge's steel going by, member after member
 # the ghat: water, one flute, a low string; then the empty road
@@ -216,6 +216,7 @@ q=t_(4.4); put('amb',np.stack([bp(noise(4.4),300,1400)*(.35+.65*np.sin(2*np.pi*.
 flute([(27.8,.7,77),(28.5,.35,75),(28.85,1.3,74)],.19); pad(27.6,2.6,[D-12,D-5,D+2,D+5],.20,800,.3,.8)
 for i,a in enumerate((27.6,28.2,28.8,29.4)): put('lead',pluck([D,D-5,D,D-12][i],2.8,.35,.9),a,.17,pan=(-.3,.3,.1,0)[i],hall=.5)
 low(30.0,2.6,D-24,.55,2); put('drum',taiko(1,40,1.6),30.0,.6,hall=.5); put('drum',taiko(1,40,1.6),31.2,.7,hall=.5); wind(30.0,2.4,.14); siren(30.3,2.1,.028,([0,1],[.1,1]),.1); pad(30.0,2.3,[D-12,D-11],.16,420,1.4,.2,1)
+engine('fortuner-diesel.wav',32.35,1.3,1.05,1.35,.34)   # the boss's grille, between the two drum hits
 # dusk: the lens comes down into Boring Road; the city hums, a wreck rattles towards the garage
 impact(50.4,.45); pad(50.4,4.6,[D-14,D-7,D-2,D+2,D+5],.27,1000,.9,.7,.6); choir(51.6,3.0,[D-2,D+5],.07)
 for i,a in enumerate(np.arange(50.7,55.0,.6)): put('lead',pluck([D-2,D+5,D-2,D-14][i%4],2.8,.35,.8),a,.15,pan=(-.4,.3,.1,0)[i%4],hall=.55)
@@ -316,11 +317,6 @@ put('drum',taiko(1.2,42,2.2),74.4,.95,hall=.5); impact(74.4,.5)
 for i,a in enumerate((74.7,75.3,75.9,76.5,77.1)): put('lead',pluck([D+12,D+7,D,D-12,D][i],3.2,.4,.9),a,.17,pan=(-.3,.3,0,0,0)[i],hall=.6)
 flute([(75.0,.7,74),(75.7,.35,75),(76.05,2.2,74)],.16)
 # --- after the name: two beats of a heart on black, a starter motor, the lamps, a siren behind, cut (film time)
-EXTRA=True
-for a in(103.75,): put('drum',taiko(1.1,40,1.6),a,.8,hall=.5); put('fx',lp(noise(.3),500)*np.exp(-t_(.3)*18),a,.5)
-put('fx',rec('fortuner-diesel-start.wav'),104.0,.75,room=.3); low(104.9,2.9,D-26,.6,2,slide=12)
-impact(105.45,.95); siren(106.0,1.85,.13,([0,.3,1],[.3,.8,1]),.1,True); engine('fortuner-diesel.wav',105.5,2.3,.9,2.9,.6,0,.3,lambda u:.45+.55*u); riser(105.9,1.9,.9)
-EXTRA=False
 # ===================================================================== mix
 def verb(x,d,tone,pre=.02,seed=0):
     r=np.random.default_rng(seed); n=int(d*SR); t=np.arange(n)/SR; out=[]
@@ -354,7 +350,7 @@ mix=sat(mix*.72,1.2)
 p=signal.fftconvolve((mix**2).mean(0),np.ones(int(.4*SR))/(.4*SR),'same'); r=np.sqrt(np.maximum(p,1e-9)); mix*=np.clip((.24/np.maximum(r,1e-4)),.5,1.35)**.18
 from scipy.ndimage import maximum_filter1d, uniform_filter1d
 pk=maximum_filter1d(np.abs(mix*1.02).max(0),int(.006*SR)); lim=np.minimum(1,.93/np.maximum(pk,1e-6)); lim=uniform_filter1d(maximum_filter1d(-lim,int(.004*SR))*-1,int(.004*SR)); mix=np.clip(mix*1.02*lim,-.95,.95)
-LAST=film(107.98); mix[:,int(LAST*SR):]*=np.exp(-np.arange(N-int(LAST*SR))/SR*26)   # the last cut is a cut
+a,b=int(100.6*SR),int(102.0*SR); mix[:,a:b]*=np.cos(np.linspace(0,1,b-a)*np.pi/2)**2; mix[:,b:]=0   # the name goes, and the last chord with it
 # The film lost the 3.6 s of the dome after the sunrise: its bars go too, from one downbeat to the next
 CUTA,CUTD=4.8,3.6; a,b,n=int(CUTA*SR),int((CUTA+CUTD)*SR),int(.03*SR); w=np.linspace(0,1,n)
 mix=np.concatenate([mix[:,:a-n],mix[:,a-n:a]*np.cos(w*np.pi/2)+mix[:,b-n:b]*np.sin(w*np.pi/2),mix[:,b:]],1)

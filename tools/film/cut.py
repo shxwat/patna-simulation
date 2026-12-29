@@ -3,13 +3,12 @@ import subprocess, sys, os, glob
 F=os.environ.get('FILM_OUT') or os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','..','.captures','film'); FPS=30
 # shot, seconds on screen, seconds into the take
 CUT=[('boat',4.8,.1),('sunrise',3.6,.3),                                                                                      # 0      the name behind the boat, dawn
- ('train',2.4,.3),('station',1.8,.9),('haat',2.4,.2),('chowk',1.8,.3),('arcade',1.2,.3),('boring',2.4,.2),('setu',2.4,.3),('tyre',1.2,.3),   # 8.4    the city, morning to afternoon
- ('ghat',2.4,.3),('k_far',2.4,.1),(None,1.2,0),                                                                              # 24     last light on the steps, an empty road, lamps in the dust
+ ('train',2.4,.3),('station',1.8,.9),('haat',2.4,.2),('chowk',1.8,.3),('arcade',1.2,.3),('boring',2.4,.2),('setu',2.4,.3),('dwar',1.2,.4),   # 8.4    the city, morning to afternoon
+ ('ghat',2.4,.3),('k_far',2.4,.1),('k_eyes',1.2,.1),                                                                            # 24     last light on the steps, an empty road, lamps in the dust
  ('k_far',2.4,2.7),('k_beacon',1.2,.1),('k_over',1.8,.15),('k_front',2.4,0),('k_through',3.0,.3),('k_orbit',3.0,.4),('k_drone',3.0,.7),   # 30     the kafila
  ('dusk',4.8,.1),('g_in',1.8,0),('g_shut',1.2,0),('g_gas',1.8,.3),('g_out',2.4,.1),                                          # 46.8  night falls, the garage
  ('chauraha',2.4,.2),('c_wait',2.4,.1),('c_low',2.4,0),('c_air',1.8,.4),('c_side',1.2,.3),('c_flip',2.4,.2),('c_boom',3.0,0),   # 58.8  rain, the patrol, the chase
- ('t_far',2.4,.3),('t_edge',3.6,.1),('t_jump',1.5,.1),('t_fall',3.0,.1),('t_open',2.7,0),('glide',2.4,.7),('title',8.4,0),
- (None,1.5,0),('sting',3.0,.1),(None,.6,0)]   # 74.4  match cut, the fire to the sun: the breath, the jump, the name, and after it the fourth mistake
+ ('t_far',2.4,.3),('t_edge',3.6,.1),('t_jump',1.5,.1),('t_fall',3.0,.1),('t_open',2.7,0),('glide',2.4,.7),('title',8.4,0)]   # 74.4  match cut, the fire to the sun: the breath, the jump, the name
 draft='--draft' in sys.argv; W,H=(1280,544) if draft else (2560,1088); FULL=720 if draft else 1440
 total=sum(c[1] for c in CUT); inp=[]; fl=[]; lab=[]; i=0
 if __name__=='__main__':
