@@ -15,16 +15,24 @@ function projection(a, b, x, z) {
   return clamp(((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1), 0, 1);
 }
 
-function index(map, x, z, item) {
-  const key = cellKey(x, z);
-  if (!map.has(key)) map.set(key, []);
-  map.get(key).push(item);
-}
-
-function indexSegment(map, a, b, padding, item) {
-  const [x0, z0] = quantize(Math.min(a.x, b.x) - padding, Math.min(a.z, b.z) - padding);
-  const [x1, z1] = quantize(Math.max(a.x, b.x) + padding, Math.max(a.z, b.z) + padding);
-  for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) index(map, x, z, item);
+// Fills a map of cells. The name of a cell is written once, not for each of the hundreds of thousands of points and
+// streets put into it: meanwhile its list is found by number, or is the one the last point went to.
+function filler(map) {
+  const lists = new Map(); let x = NaN, z = NaN, list;
+  const add = (cx, cz, item) => {
+    if (cx !== x || cz !== z) {
+      x = cx; z = cz; list = lists.get(cx * 100003 + cz);
+      if (!list) { lists.set(cx * 100003 + cz, list = []); map.set(cellKey(cx, cz), list); }
+    }
+    list.push(item);
+  };
+  return {
+    point: (node) => add(Math.floor(node.x / CELL), Math.floor(node.z / CELL), node),
+    segment(a, b, padding, item) {
+      const x1 = Math.floor((Math.max(a.x, b.x) + padding) / CELL), z0 = Math.floor((Math.min(a.z, b.z) - padding) / CELL), z1 = Math.floor((Math.max(a.z, b.z) + padding) / CELL);
+      for (let cx = Math.floor((Math.min(a.x, b.x) - padding) / CELL); cx <= x1; cx++) for (let cz = z0; cz <= z1; cz++) add(cx, cz, item);
+    },
+  };
 }
 
 // Check a corridor covering the whole crossing and the vehicle's travel over the clearance window.
@@ -64,6 +72,7 @@ export class SidewalkCrowd {
     this.vehicles = [];
     const osm = world.osm;
     if (!world.streets || !world.walkAt || !(world.streetTiles || osm?.streetMesh)) return;
+    const points = filler(this.points), roads = filler(this.roads);
     const frontages = new Set([...(world.baileyRoad?.footways || []), ...(world.cityStreetActivity?.footways || [])]);
     for (const street of world.streets) {
       const { cls, br, pts: polyline } = street;
@@ -73,7 +82,7 @@ export class SidewalkCrowd {
         const a = { x: polyline[j - 1][0], z: polyline[j - 1][1] };
         const b = { x: polyline[j][0], z: polyline[j][1] };
         if (distance(a, b) < .25) continue;
-        indexSegment(this.roads, a, b, width + .1, { a, b, width, cls });
+        roads.segment(a, b, width + .1, { a, b, width, cls });
       }
       // The street mesh only raises main-road pavements. A narrower local
       // lane can leave a walkable strip of earth between asphalt and houses.
@@ -90,7 +99,7 @@ export class SidewalkCrowd {
           for (let i = j === 1 ? 0 : 1; i <= steps; i++) {
             const u = i / steps, node = { x: a.x + (b.x - a.x) * u, z: a.z + (b.z - a.z) * u, side, verge };
             if (prev) { node.prev = prev; prev.next = node; }
-            index(this.points, ...quantize(node.x, node.z), node);
+            points.point(node);
             prev = node;
           }
         }
@@ -98,25 +107,26 @@ export class SidewalkCrowd {
     }
     // Map the actual paths as walking routes, leaving motor traffic on
     // the ring roads. The existing crowd pool handles streaming and limits.
-    for (const points of world.maidanPaths || []) {
+    for (const path of world.maidanPaths || []) {
       let prev;
-      for (let i=1;i<points.length;i++) {
-        const [x,z]=points[i-1], [u,v]=points[i];
+      for (let i=1;i<path.length;i++) {
+        const [x,z]=path[i-1], [u,v]=path[i];
         const n=Math.ceil(Math.hypot(u-x,v-z)/2.6);
         for (let j=i===1?0:1;j<=n;j++) {
           const node={x:x+(u-x)*j/n,z:z+(v-z)*j/n,side:1,maidan:true};
           if (prev) { prev.next=node; node.prev=prev; }
-          index(this.points,...quantize(node.x,node.z),node);
+          points.point(node);
           prev=node;
         }
       }
     }
     this.destinations = new Map();
+    const destinations = filler(this.destinations);
     for (const poi of osm.poi?.pois || []) {
       const role = poi.v === 'police' ? 'police'
         : poi.k === 'office' || /bank|college|university|school/.test(poi.v) ? 'office'
         : poi.k === 'shop' || /cafe|restaurant|marketplace|fast_food/.test(poi.v) ? 'shop' : null;
-      if (role) indexSegment(this.destinations, poi, poi, 40, { ...poi, role });
+      if (role) destinations.segment(poi, poi, 40, { ...poi, role });
     }
   }
 
