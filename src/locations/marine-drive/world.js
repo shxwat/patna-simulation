@@ -23,6 +23,7 @@ import { buildingWater, clearWaterBoxes, floodplainMask } from '../../realmap/bu
 // plus real-map extras: bounds, offRoad, zoneAt, spawn, resetPose, drawMinimap, lanePaths, osm.
 import * as THREE from 'three';
 import { A, pbrTop, releaseCast } from '../../core/assets.js';
+import { peopleNext } from '../../core/start-order.js';
 import { Avatar } from '../../people/people.js';
 import * as TX from '../../core/tex.js';
 import { rng } from '../../core/geo.js';
@@ -70,8 +71,10 @@ const landmarkModels = () => landmarks ||= Promise.all([
   loadCityLandmark('karuna-stupa', 'Karuna Stupa'),
 ]);
 
+export function landmarksAhead() { if (!new URLSearchParams(location.search).has('bakeCity')) landmarkModels(); }
+
 export function loadRealMap(base, survey) {
-  if (!new URLSearchParams(location.search).has('bakeCity')) landmarkModels();
+  landmarksAhead();
   preloadTrees();
   stoneTextures();
   rippleTexture();
@@ -94,7 +97,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   let R = rng(20251204);
   const baking = new URLSearchParams(location.search).has('bakeCity');
   const landmarkRequest = baking ? [] : landmarkModels();
-  groundSet().fetched.then(releaseCast);   // the ground downloads while the city goes up, the people behind it
+  groundSet(); peopleNext().then(releaseCast);   // the ground and the other pictures download while the city goes up, the people behind or beside them
   const W = { real: true, osm, obbs: [], grid: new Map(), circles: [], parked: [], nightSet: [], tick: [], lampPos: [], stallSpots: [], vendorSteam: [] };
   W.setWetness = amount => { wet.value = W.wetness = amount; };
   const onNight = (f) => W.nightSet.push(f);
@@ -362,7 +365,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   Object.assign(stats, { signs: signs.length, tanks: tanks.length, streets: streets.length, ghats: ghatZones.length });
 
   await stage('Building flyovers and ramps');
-  await opts.assets;   // barriers, vehicles and people stand in everything from here on
+  await (opts.barriers ?? opts.assets);
   // ---------- junction ramps ----------
   // Compile bridges and road links together before placing supports.
   const RB = buildRealBridges({ osm, reserved: inYard, index, cws, terrain, land, quality, concMat, onNight, streets, wet });
@@ -495,6 +498,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   // ---------- named bridges: built above with the junction ramps (bridges-real.js, real-roads) ----------
 
   await stage('Opening the road');
+  await opts.assets;   // vehicles and people stand in everything from here on
   // ---------- queries ----------
   // Choose the surface nearest the vehicle’s current height at grade-separated crossings.
   const q = {}, lq = {};
@@ -1363,7 +1367,6 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   W.treeFocus = (x, z) => trees?.focus(x, z);   // [rx-ground] nearest trees as real trunk + leaf-cluster canopy
   W.updateScenery = (camera, dt = 1 / 60, actor) => { lastCam = camera; W.medianRail.press(index, actor); stream.update(camera.position); W.cityUpdate?.(camera); updateBarrierDetail(camera.position); gd.update(camera, gdT += dt); };   // [rx-ground] gd
   stream.update(new THREE.Vector3(eb.x[0], 0, eb.z[0]), true);
-  await groundSet().ready;   // [rx-ground] ground PBR arrays decoded before the first frame
   stats.buildMs = Math.round(performance.now() - t0);
   stats.phases = phases;
   stats.roadKm = +(eb.len / 1000).toFixed(2);

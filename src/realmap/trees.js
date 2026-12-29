@@ -4,6 +4,7 @@
 //    same shader, so a tree keeps its colour and shape when the near mesh takes over (tree-impostor.js)
 // Shrubs use leaf-cluster cards as small domes.
 import { delivery } from '../core/delivery.js';
+import { PictureLoader } from '../core/picture-loader.js';
 import * as THREE from 'three';
 import { WU } from '../env/wet.js';
 import { GROUND } from './data.js';
@@ -17,7 +18,7 @@ const CHUNK = 2600;   // most far cards in one culled draw
 let texCache = null;
 export function treeTextures() {
   if (texCache) return texCache;
-  const tl = new THREE.TextureLoader();
+  const tl = new PictureLoader();
   const T = f => {
     const original = ROOT + 'assets/tex/trees/' + f;
     const packed = delivery.cards?.['trees/' + f];
@@ -397,7 +398,7 @@ export const CARD = { OLEANDER: 0, OLEANDER_FLOWER: 1, BOUGAINVILLEA: 2, PEEPAL:
 let plantTex = null;
 export function plantCards() {
   if (!plantTex) {
-    plantTex = new THREE.TextureLoader().load(ROOT + 'assets/tex/trees/plant_cards.webp');
+    plantTex = new PictureLoader().load(ROOT + 'assets/tex/trees/plant_cards.webp');
     plantTex.colorSpace = THREE.SRGBColorSpace; plantTex.anisotropy = 8;
   }
   return plantTex;
@@ -406,7 +407,7 @@ export function plantCards() {
 let neemTex = null;
 export function neemSpray() {
   if (!neemTex) {
-    neemTex = new THREE.TextureLoader().load(ROOT + 'assets/tex/trees/neem_spray.webp');
+    neemTex = new PictureLoader().load(ROOT + 'assets/tex/trees/neem_spray.webp');
     neemTex.colorSpace = THREE.SRGBColorSpace; neemTex.anisotropy = 8;
   }
   return neemTex;

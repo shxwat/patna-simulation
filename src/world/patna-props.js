@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PictureLoader } from '../core/picture-loader.js';
 import { rebuildGolghar, PLINTH_R } from '../realmap/golghar-build.js';
 import * as C from '../core/config.js';
 import { A, pbrTop } from '../core/assets.js';
@@ -254,7 +255,7 @@ export function countryBoat() {
 let naavMat = null;
 export function naavMaterial() {
   if (naavMat) return naavMat;
-  const root = new URL('../../assets/tex/boat/', import.meta.url).href, tl = new THREE.TextureLoader();
+  const root = new URL('../../assets/tex/boat/', import.meta.url).href, tl = new PictureLoader();
   const T = (f, srgb) => { const t = tl.load(root + 'weathered_brown_planks_' + f + '.jpg'); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
   naavMat = new THREE.MeshStandardMaterial({ vertexColors: true, map: T('diff', true), normalMap: T('nor_gl'), roughnessMap: T('rough'), roughness: 1, normalScale: new THREE.Vector2(.8, .8), side: THREE.DoubleSide });
   naavMat.onBeforeCompile = (sh) => {

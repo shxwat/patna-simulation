@@ -1,5 +1,6 @@
 import { loadImage } from '../core/net.js';
 import { delivery } from '../core/delivery.js';
+import { startOrder } from '../core/start-order.js';
 import { unpackBoxes } from './box-packing.js';
 import { joinRajpath } from './ashok-rajpath.js';
 import { isUnifiedCity, shortCity } from '../locations/geography.js';
@@ -27,7 +28,7 @@ async function mapFetch(url) {
   await new Promise(resolve => setTimeout(resolve, 350));
   return fetch(url, { cache: 'reload' });
 }
-async function json(name, base = BASE) { const r = await mapFetch(base + name); if (!r.ok) throw new Error('missing ' + name); return r.json(); }
+async function json(name, base = BASE) { const r = await mapFetch(base + name); if (!r.ok) throw new Error('missing ' + name); const data = await r.json(); startOrder.mapPart(); return data; }
 async function image(name, base = BASE) {
   const img = await loadImage(base + name);
   const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
@@ -41,7 +42,9 @@ async function image(name, base = BASE) {
 async function packed(name, base = BASE) {
   const r = await mapFetch(base + name);
   if (!r.ok) return null;
-  return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  const data = await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  startOrder.mapPart();
+  return data;
 }
 
 // `base` is a location's baked data folder (src/locations/<id>/index.js osm.dir); Marine Drive's by default
@@ -110,6 +113,7 @@ export async function loadOSM(base = BASE, streamStreets = false) {
     unified ? packed('city/cover.bin.gz',base).catch(()=>null) : null,
     unified ? packed('city/frontage.bin.gz',base).catch(()=>null) : null,
   ]);
+  startOrder.mapIn();
   if (localities) {
     poi.places.push(...localities.places);
     poi.pois.push(...localities.pois);

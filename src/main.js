@@ -59,7 +59,7 @@ import { Sound } from './audio/index.js';
 import { createFullMap } from './ui/fullmap.js';
 import { createFastTravel } from './ui/fast-travel.js';
 import { createSourceOverlay } from './ui/source-overlay.js';
-import { loadAll, loadHi, loadRoadFonts, glassMarksAlpha, A, VARIANTS, bikeRider, streamPedestrians, releaseCast } from './core/assets.js';
+import { loadAll, loadHi, loadRoadBarriers, loadRoadFonts, glassMarksAlpha, A, VARIANTS, bikeRider, streamPedestrians, releaseCast } from './core/assets.js';
 import { createCityLife, LIGHT } from './env/city-life.js';
 import { clothOf, dressedMaterial } from './pedestrians/clothes.js';
 import { remember, blendIn, blendOut } from './core/interp.js';
@@ -74,6 +74,7 @@ import { massOf, shove } from './vehicles/vehicle-contact.js';
 import { createLoadingBar, startupFailed } from './ui/loading.js';
 import { theme } from './ui/opening.js';
 import { createArrival } from './render/arrival.js';
+import { mapFirst, picturesIn, thenModels } from './core/start-order.js';
 import { importOnline, offline, retryLoad, watchDownloads } from './core/net.js';
 import { sunTransmittance } from './env/sunlight.js';
 import { ChunkManager } from './stream/chunks.js';
@@ -211,18 +212,23 @@ const camera = new THREE.PerspectiveCamera(56, viewWidth / viewHeight, 0.38, 620
 
 // ---------- sky, env, lights ----------
 async function loadMapSource(entry) {
-  const [location, survey] = await Promise.all([loadLocation(entry), entry.preloadData && retryLoad(entry.preloadData)]);
+  const [location, survey] = await Promise.all([loadLocation(entry).then((it) => { it.ahead?.(); return it; }), entry.preloadData && retryLoad(entry.preloadData)]);
   return { location, data: await location.loadData(survey) };
 }
-await Promise.all([window.__filmAhead, window.__nearAsked]);   // a few seconds of the title's film, and which server is nearer (index.html)
-const mapSource = REAL ? loadMapSource(LOC) : null;
+await window.__nearAsked;   // which server is nearer (index.html)
+const mapSource = REAL ? loadMapSource(LOC) : null, skyLighting = retryLoad(loadSkyLighting), mapHere = mapFirst(mapSource);
+// small, and the builder comes to them before the vehicles are here
+const barriers = REAL ? loadRoadBarriers() : null, fonts = loadRoadFonts();
+for (const early of [skyLighting, barriers]) early?.catch(() => {});   // reported by whoever waits for them
+await window.__filmAhead;   // a few seconds of the title's film
 // The city goes up while the vehicles and people are still on the line; its builder waits for them where it needs them.
 let filesIn = false;
-const assets = loadAll(renderer, quality, requestedCar, REAL).then(() => { filesIn = true; });
+const assets = mapHere.then(() => loadAll(renderer, quality, requestedCar, REAL)).then(() => { filesIn = true; });
+thenModels(assets);
 // Until this mark index.html watches every download for a standstill: only with the last one in is the start past it.
 Promise.all([assets, mapSource]).then(() => bootMark('downloaded'), () => {});   // whoever waits for a failed one reports it
 const [{ sky, uniforms: skyU }, lighting, realmap] = await Promise.all([
-  makeSky(), retryLoad(loadSkyLighting), mapSource,
+  makeSky(), skyLighting, mapSource,
 ]).catch(startupFailed);
 if (!realmap?.location.buildsAhead) await assets.catch(startupFailed);
 bootMark('mapped');
@@ -257,7 +263,7 @@ if (REAL) {
 scene.fog = new THREE.FogExp2(0x0b1018, 0.002);
 
 loadProgress(filesIn ? FILES : arrived, 'Building the road');
-const world = REAL ? await realmap.location.build(scene, { quality, data: realmap.data, sky: skyU, query: Q, assets, fonts: loadRoadFonts(),
+const world = REAL ? await realmap.location.build(scene, { quality, data: realmap.data, sky: skyU, query: Q, assets, barriers, fonts,
   progress: (label, phase) => loadProgress(filesIn ? FILES + (1 - FILES) * .92 * phase / 6 : arrived, label) }).catch(startupFailed) : buildWorld(scene, quality, skyU);
 bootMark('built');
 releaseCast();   // where the world has not done it
@@ -2355,6 +2361,7 @@ await prepareSpawnTiles();
   living?.dispatch.prepare();
   await Promise.race([castReady, new Promise(resolve => setTimeout(() => { late = true; resolve(); }, wait))]);
 }
+await picturesIn();
 if (warming) {
   loadProgress(.97, 'Preparing the city');
   const interrupted = lost.then(() => true);

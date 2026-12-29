@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PictureLoader } from '../core/picture-loader.js';
 import { leafLight } from './leaf-light.js';
 import { treeViews } from './tree-views.js';
 
@@ -76,7 +77,7 @@ const GAIN = [.88, .88, .91, 1.58, .8];
 let shared = null, atlas = null;
 function textures() {
   if (atlas) return atlas;
-  const tl = new THREE.TextureLoader();
+  const tl = new PictureLoader();
   atlas = { map: tl.load(TEX + 'oct-trees.webp'), normals: tl.load(TEX + 'oct-trees-n.webp') };
   atlas.map.colorSpace = THREE.SRGBColorSpace;
   return atlas;

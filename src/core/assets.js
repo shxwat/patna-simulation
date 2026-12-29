@@ -21,6 +21,7 @@ import { roadPaint, crackedGlass, streetCoat, streetGloss, machineWheel } from '
 import { tyreSurface, mendTyres } from '../vehicles/tyre-surface.js';
 import * as THREE from 'three';
 import { gltfLoader, initAssetCache, texture as sharedTexture } from './asset-cache.js';
+import { startOrder } from './start-order.js';
 import { weldVehicle } from './weld-vehicle.js';
 import { mergeGeometries } from '../../lib/addons/BufferGeometryUtils.js';
 import { fallbackMotion } from '../people/rig.js';
@@ -688,6 +689,7 @@ async function loadVehicles(quality, requested) {
     Promise.all((delivery.cars || [{ ids: CARS }]).map(({ ids, pack }) =>
       loadModels(new URL('assets/models/cars/', ROOT), ids, loader, pack, true))),
   ]);
+  startOrder.modelsIn();   // where they did not come packed
   for (const ch of g.scene.children) {
     const name = ch.name.replace(/^veh_/, '');
     // The bundled Defender is excluded from the playable fleet.
@@ -750,7 +752,7 @@ async function loadVehicles(quality, requested) {
 }
 
 // ---------- people ----------
-let castDownload = null, castPromise = null, bootFiles = null;
+let castDownload = null, castPromise = null;
 // The detailed people may take the link: called when nothing the start waits for is left to fetch.
 export let releaseCast;
 const linkFree = new Promise((go) => { releaseCast = go; });
@@ -806,6 +808,9 @@ async function loadPeople() {
   // adds it once it arrives. The review modes keep it in the boot load, ahead of their own casts.
   const later = !npcMode;
   const cast = npcMode === 'legacy' || later ? [] : fetchCast();
+  // Give the starter vehicle, base actors, houses and map first use of the link: these twenty megabytes took it from files
+  // the start stands waiting for. Detailed pedestrians download while the road and scenery are built.
+  castDownload = later ? linkFree.then(() => startOrder.models).then(fetchCast) : null;
   const [motion, list, pedestrians, scanReview, adultReview, atlas] = await Promise.all([
     (delivery.crowd ? loadMotion(ROOT + 'assets/anims/' + delivery.crowd) : loadMotion())
       .catch(() => loadMotion()).catch(() => ({})),
@@ -818,9 +823,6 @@ async function loadPeople() {
     scans,
     adults, portraits,
   ]);
-  // Give the starter vehicle, base actors, houses and map first use of the link: these twenty megabytes took it from files
-  // the start stands waiting for. Detailed pedestrians download while the road and scenery are built.
-  castDownload = later ? linkFree.then(() => bootFiles).then(fetchCast) : null;
   if (group === 'street') {
     let pending, retryAt = 0;
     A.loadPatrol = () => {
@@ -959,6 +961,15 @@ export function loadPatnaModule(name) {
   return generated.loadAsync(ROOT + `assets/generated/${name}.glb`).then((asset) => asset.scene);
 }
 
+// The city's builder needs these long before the vehicles are unpacked.
+let roadBarriers;
+export const loadRoadBarriers = () => roadBarriers ||= loader.loadAsync(ROOT + 'assets/models/road/JerseyBarrier.glb').then(({ scene }) => {
+  A.roadBarriers = {
+    yellowBlack: scene.getObjectByName('JerseyBarrier_YellowBlack'),
+    whiteBlack: scene.getObjectByName('JerseyBarrier_WhiteBlack'),
+  };
+  if (!A.roadBarriers.yellowBlack || !A.roadBarriers.whiteBlack) throw new Error('JerseyBarrier.glb is missing a paint variant');
+});
 const NOBODY = new THREE.MeshBasicMaterial({ name: 'rider room', visible: false });
 async function loadStreetKit(people) {
   const sources = new Map();
@@ -968,9 +979,9 @@ async function loadStreetKit(people) {
       .then(g => g.scene).catch(error => { console.warn('Bike fallback', model, error); return null; }));
   }
   const codes = [];   // the procedural Nexon/Activa/Bullet looked like toys: traffic uses the real models
-  const [meshes, barrierScene] = await Promise.all([
+  const [meshes] = await Promise.all([
     Promise.all(['thela', ...codes].map(name => loadPatnaModule('runtime/' + name))),
-    loader.loadAsync(ROOT + 'assets/models/road/JerseyBarrier.glb').then((g) => g.scene),
+    loadRoadBarriers(),
     people,
   ]);
   const maps = new Map();
@@ -988,11 +999,6 @@ async function loadStreetKit(people) {
   });
   for (const tex of unused) tex.dispose();
   A.thela = meshes[0];
-  A.roadBarriers = {
-    yellowBlack: barrierScene.getObjectByName('JerseyBarrier_YellowBlack'),
-    whiteBlack: barrierScene.getObjectByName('JerseyBarrier_WhiteBlack'),
-  };
-  if (!A.roadBarriers.yellowBlack || !A.roadBarriers.whiteBlack) throw new Error('JerseyBarrier.glb is missing a paint variant');
   const { bakePose } = await import('../people/people.js');
   for (const [id, fit] of Object.entries(bikes)) {
     // An unseen block as tall as somebody in the saddle: a bike takes up the room it takes with its rider.
@@ -1059,7 +1065,7 @@ export async function loadAll(renderer, quality = { high: true }, hero, real = f
     if (!A.shadows.has('Roxx') && A.shadows.has('Thar')) A.shadows.set('Roxx', A.shadows.get('Thar'));
     if (!A.shadows.has(SCORPIO_S11) && A.shadows.has('Scorpio')) A.shadows.set(SCORPIO_S11, A.shadows.get('Scorpio'));
   });
-  await (bootFiles = Promise.all([roadside, loadVehicles(quality, hero), loadTrees(), loadStreetKit(people), shadows, loadRoadFonts() /* rx-road */, retryLoad(() => loadFacadePBR(quality)) /* rx-houses */]));
+  await Promise.all([roadside, loadVehicles(quality, hero), loadTrees(), loadStreetKit(people), shadows, loadRoadFonts() /* rx-road */, retryLoad(() => loadFacadePBR(quality)) /* rx-houses */]);
   progress('Unpacking models');
   return A;
 }

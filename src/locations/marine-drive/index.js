@@ -1,6 +1,6 @@
 // Marine Drive: the real-scale J.P. Ganga Path corridor (Digha to Didarganj) from OpenStreetMap.
 // The builder is world.js; the shared pieces it is made of live in src/realmap/.
-import { buildRealWorld, loadRealMap } from './world.js';
+import { buildRealWorld, landmarksAhead, loadRealMap } from './world.js';
 import { buildAbutments } from '../../realmap/abutments.js';
 import { adoptTraffic } from '../../realmap/traffic-bridge.js';
 import { realLife } from '../../realmap/life.js';
@@ -18,10 +18,11 @@ export default {
   corridor: true,   // the J.P. Ganga Path overlays on the full map (fullmap.js)
   osm: { centre: [25.62, 85.14], bbox: [25.555, 85.06, 25.668, 85.28], dir: DIR },
   traffic: { perLane: 76, perLaneLow: 44 },
-  buildsAhead: true,   // the builder waits for ctx.fonts and ctx.assets itself
+  buildsAhead: true,   // the builder waits for ctx.fonts, ctx.barriers and ctx.assets itself
+  ahead: landmarksAhead,   // asked for beside the survey
   loadData: survey => loadRealMap(DIR, survey),
   build: (scene, ctx) => buildRealWorld(scene, ctx.quality, {
-    progress: ctx.progress, assets: ctx.assets, fonts: ctx.fonts, osm: ctx.data, sky: ctx.sky, band: ctx.query.get('band') === 'trim' ? BAND : {},   // full 21 km Marine Drive with its whole city by default; ?band=trim for the lighter test build
+    progress: ctx.progress, assets: ctx.assets, barriers: ctx.barriers, fonts: ctx.fonts, osm: ctx.data, sky: ctx.sky, band: ctx.query.get('band') === 'trim' ? BAND : {},   // full 21 km Marine Drive with its whole city by default; ?band=trim for the lighter test build
     infill: ctx.query.get('fill') !== '0', forceInfill: ctx.query.get('fill') === '1',
   }),
   async attach({ scene, world, traffic, quality }) {

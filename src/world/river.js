@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PictureLoader } from '../core/picture-loader.js';
 import { WU, WET_DECL, WET_GLSL, LEVEL_REF } from '../env/wet.js';   // [wet] rain rings, wind chop, seasonal level
 
 // [rx-water] The Ganga's surface: one physically lit material, no reflection render target.
@@ -22,7 +23,7 @@ export function rippleTexture(fallback) {
   if (!ripples) {
     // WebGL2 texture storage is immutable. The placeholder may already be
     // on the GPU at a different size when the river normal finishes loading.
-    ripples = new THREE.TextureLoader().load(ROOT + 'assets/tex/water/ganga_ripples_nor.jpg', texture => {
+    ripples = new PictureLoader().load(ROOT + 'assets/tex/water/ganga_ripples_nor.jpg', texture => {
       texture.dispose();
       texture.needsUpdate = true;
     });

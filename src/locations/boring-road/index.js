@@ -1,6 +1,6 @@
 // Boring Road is a selectable start in the connected Patna city. It reuses the same
 // surveyed city world and places the player on the mapped Boring Road traffic lanes.
-import { buildRealWorld, loadRealMap } from '../marine-drive/world.js';
+import { buildRealWorld, landmarksAhead, loadRealMap } from '../marine-drive/world.js';
 import { buildAbutments } from '../../realmap/abutments.js';
 import { adoptTraffic } from '../../realmap/traffic-bridge.js';
 import { realLife } from '../../realmap/life.js';
@@ -19,12 +19,13 @@ export default {
   corridor: true,
   osm: { centre: [25.62, 85.14], bbox: [25.555, 85.06, 25.668, 85.28], dir: DIR },
   traffic: { perLane: 76, perLaneLow: 44 },
-  buildsAhead: true,   // the builder waits for ctx.fonts and ctx.assets itself
+  buildsAhead: true,   // the builder waits for ctx.fonts, ctx.barriers and ctx.assets itself
+  ahead: landmarksAhead,   // asked for beside the survey
   loadData: survey => loadRealMap(DIR, survey),
   async build(scene, ctx) {
     const world = await buildRealWorld(scene, ctx.quality, {
       progress: ctx.progress,
-      assets: ctx.assets,
+      assets: ctx.assets, barriers: ctx.barriers,
       fonts: ctx.fonts,
       osm: ctx.data,
       sky: ctx.sky,

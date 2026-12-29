@@ -1,4 +1,5 @@
 import { retryLoad } from './net.js';
+import { startOrder } from './start-order.js';
 
 // One copy of identical GLB buffer views per roster. Reassemble the original
 // GLB before handing it to the regular loader (including Draco and materials).
@@ -22,11 +23,11 @@ export function unpackModels(buffer, ids, dictionary) {
   });
 }
 
-const fetchPack = (url) => retryLoad(async () => {
+const fetchPack = (url) => startOrder.pack(retryLoad(async () => {
   const response = await fetch(url);
   if (!response.ok) throw Object.assign(Error('HTTP ' + response.status), { response });
   return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
-});
+}));
 
 // Keys are release manifest objects. Hold only the reusable views and share
 // in-flight fetches when a district is already close at startup.

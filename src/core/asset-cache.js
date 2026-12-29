@@ -18,6 +18,8 @@ import { GLTFLoader } from '../../lib/addons/GLTFLoader.js';
 import { KTX2Loader } from '../../lib/addons/KTX2Loader.js';
 import { MeshoptDecoder } from '../../lib/addons/libs/meshopt_decoder.module.js';
 import { isIOS } from './settings.js';
+import { PictureLoader } from './picture-loader.js';
+import { startOrder } from './start-order.js';
 import { retryLoad, retryLoaders } from './net.js';
 
 retryLoaders(THREE);   // before anything loads: covers the loaders other modules make for themselves too
@@ -50,6 +52,7 @@ let supported = false;
 export function initAssetCache(renderer) {
   if (supported) return;
   ktx2Loader.detectSupport(renderer);
+  startOrder.models.then(() => ktx2Loader.init()).catch(() => {});   // the decoder comes with the pictures, not after the first of them
   const c = ktx2Loader.workerConfig || {};
   supported = !!(c.astcSupported || c.bptcSupported || c.etc2Supported || c.dxtSupported || c.etc1Supported || c.pvrtcSupported);
   setRenderer(renderer);
@@ -119,18 +122,18 @@ function makeTexture(url) {
   const twin = ktx2Twin(url);
   if (twin) {
     const t = new THREE.CompressedTexture(null, 0, 0); t.flipY = false; t.userData.src = url; t.userData.ktx2 = twin;
-    t.userData.ready = loadKTX2(twin).then((k) => {
+    t.userData.ready = startOrder.picture(startOrder.models.then(() => loadKTX2(twin)).then((k) => {
       if (!supported) throw new Error('no compressed formats');
       return adopt(t, k);
     }).catch((e) => {
       // no compressed format on this GPU or a bad file: the original image, same object for the caller
       console.warn('[assets] ktx2 fallback', twin, e?.message);
       return fillFromImage(t, url);
-    }).catch((e) => { console.warn('[assets]', e.message); return t; });   // stays blank, like the plain image below
+    }).catch((e) => { console.warn('[assets]', e.message); return t; }));   // stays blank, like the plain image below
     return t;
   }
   let done; const ready = new Promise((resolve) => { done = resolve; });
-  const t = imageLoader.load(url, () => done(t), undefined, () => done(t)); t.userData.src = url; t.userData.ready = ready;
+  const t = new PictureLoader().load(url, () => done(t), undefined, () => done(t)); t.userData.src = url; t.userData.ready = ready;
   return t;
 }
 // Fallback for a CompressedTexture placeholder (GPU without any compressed format, or a broken file):

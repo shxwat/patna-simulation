@@ -4,6 +4,8 @@
 // embankment slopes, floodplain, sand, fields, the compact world's city ground) uses this one shader
 // with its own weight source, so the look stays consistent and the cost is one set of samplers.
 import * as THREE from 'three';
+import { PictureLoader } from '../core/picture-loader.js';
+import { startOrder } from '../core/start-order.js';
 
 const ROOT = new URL('../../', import.meta.url).href;
 // layer: [file, tile size in metres (real-world size of the scan), target mean colour (sRGB)]
@@ -39,7 +41,7 @@ export function groundSet() {
   };
   const alb = mk(true), nrm = mk(false);
   const files = [], decode = async (url) => {
-    const file = fetch(url).then((r) => r.blob()); files.push(file);
+    const file = startOrder.models.then(() => fetch(url)).then((r) => r.blob()); files.push(file);
     const blob = await file;
     const bmp = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
     const cv = new OffscreenCanvas(RES, RES), cx = cv.getContext('2d', { willReadFrequently: true });
@@ -63,9 +65,10 @@ export function groundSet() {
     for (let i = 0; i < RES * RES * 4; i += 28) { r += LUT[c[i]]; g += LUT[c[i + 1]]; b += LUT[c[i + 2]]; n++; }
     tint[k].set(mean[k].x / (r / n), mean[k].y / (g / n), mean[k].z / (b / n));
   })).then(() => { alb.needsUpdate = true; nrm.needsUpdate = true; }).catch((e) => console.warn('[ground] textures', e));
+  startOrder.picture(ready, Promise.allSettled(files));
   const tile = new Float32Array(8);
   LAYERS.forEach(([, s], k) => { tile[k] = 1 / s; });
-  shared = { alb, nrm, ready, fetched: Promise.allSettled(files), tile, tint, mean, near: { tex: null, size: { value: 128 }, on: { value: 0 } }, town: townMap() };
+  shared = { alb, nrm, ready, tile, tint, mean, near: { tex: null, size: { value: 128 }, on: { value: 0 } }, town: townMap() };
   return shared;
 }
 
@@ -363,7 +366,7 @@ export function soilMaterial({ grass = 1, damp = 1, crack = 1, paths = 0, color 
 let stoneTex = null;
 export function stoneTextures() {
   if (stoneTex) return stoneTex;
-  const tl = new THREE.TextureLoader();
+  const tl = new PictureLoader();
   const T = (f, srgb) => { const t = tl.load(ROOT + 'assets/tex/ground/' + f); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
   stoneTex = { c: T('coral_stone_wall_c.jpg', true), n: T('coral_stone_wall_n.jpg', false) };
   return stoneTex;
