@@ -5,11 +5,10 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { loadavg } from 'node:os';
-import { QUERY, serve, visit } from './startup-host.mjs';
+import { LINES, QUERY, serve, visit } from './startup-host.mjs';
 
 const args = process.argv.slice(2), option = (name, or) => { const hit = args.find((a) => a === '--' + name || a.startsWith('--' + name + '=')); return hit ? hit.slice(name.length + 3) || true : or; };
 const builds = args[0].split(','), rounds = +option('rounds', 2), seconds = +option('seconds', 8), cpu = +option('cpu', 1), net = option('net');
-const NET = { fast: { latency: 25, downloadThroughput: 100e6 / 8, uploadThroughput: 20e6 / 8 }, slow: { latency: 90, downloadThroughput: 16e6 / 8, uploadThroughput: 4e6 / 8 } };
 const out = [];
 
 const glTimes = () => {
@@ -29,7 +28,7 @@ export function frames(ms) {   // average, 1 % low, p95, p99 and worst of the fr
 }
 
 for (let round = 0; round < rounds; round++) for (const build of round % 2 ? [...builds].reverse() : builds) {
-  const server = await serve(build), context = await visit();
+  const server = await serve(build, { net: LINES[net] }), context = await visit();
   if (option('gl')) await context.addInitScript(glTimes);
   await context.addInitScript(() => {
     performance.setResourceTimingBufferSize(8000);
@@ -40,7 +39,6 @@ for (let round = 0; round < rounds; round++) for (const build of round % 2 ? [..
       const page = await context.newPage(), cdp = await context.newCDPSession(page), errors = [];
       page.on('pageerror', (e) => errors.push(String(e))); page.on('console', (m) => { if (m.type() === 'error' && !/ERR_FAILED|404/.test(m.text())) errors.push(m.text().slice(0, 200)); });
       await cdp.send('Performance.enable');
-      if (net) { await cdp.send('Network.enable'); await cdp.send('Network.emulateNetworkConditions', { offline: false, ...NET[net] }); }
       if (cpu > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpu });
       if (option('profile')) { await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 500 }); await cdp.send('Profiler.start'); }
       await page.goto(server.origin + '?' + option('query', QUERY), { waitUntil: 'commit' });

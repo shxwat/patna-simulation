@@ -10,7 +10,25 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'applic
   '.glb': 'model/gltf-binary', '.webmanifest': 'application/manifest+json' };
 
 // transform(path, text): changes a script on its way out. stall(path, n): true leaves the n-th request for a file hanging.
-export async function serve(folder, { transform = null, stall = null } = {}) {
+// late(path): ms to hold a file back, to have the start wait for exactly that one.
+// net { latency, rate }: ms before an answer starts, bytes per second shared by all of them. The line is slow here because the
+// browser's own throttling makes a page with hundreds of files several times slower than such a line is.
+export const LINES = { fast: { latency: 30, rate: 100e6 / 8 }, slow: { latency: 90, rate: 16e6 / 8 } };
+export async function serve(folder, { transform = null, stall = null, late = null, net = null } = {}) {
+  let free = 0;   // when the line has sent all it was given
+  const send = async (response, body, wait = 0) => {
+    if (wait) await new Promise((go) => setTimeout(go, wait));
+    if (!net) return response.end(body);
+    await new Promise((go) => setTimeout(go, net.latency));
+    for (let at = 0; at < body.length; at += 32768) {
+      const part = body.subarray(at, at + 32768), now = performance.now();
+      free = Math.max(free, now) + part.length / net.rate * 1000;
+      if (free - now > 4) await new Promise((go) => setTimeout(go, free - now));
+      if (response.destroyed) return;
+      response.write(part);
+    }
+    response.end();
+  };
   const root = resolve(folder), asked = new Map(), files = new Map();
   const server = createServer((request, response) => {
     const path = decodeURIComponent(new URL(request.url, 'http://localhost').pathname), file = join(root, path === '/' ? 'index.html' : path);
@@ -29,10 +47,10 @@ export async function serve(folder, { transform = null, stall = null } = {}) {
     if (range) {
       const from = +range[1], to = range[2] ? +range[2] : body.length - 1;
       response.writeHead(206, { ...head, 'Content-Length': to - from + 1, 'Content-Range': `bytes ${from}-${to}/${body.length}` });
-      return response.end(body.subarray(from, to + 1));
+      return send(response, body.subarray(from, to + 1), late?.(path));
     }
     response.writeHead(200, { ...head, 'Content-Length': body.length });
-    response.end(body);
+    send(response, body, late?.(path));
   });
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
   return { origin: `http://127.0.0.1:${server.address().port}/`, asked, close: () => { server.closeAllConnections(); server.close(); } };

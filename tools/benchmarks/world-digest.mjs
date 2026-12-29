@@ -1,5 +1,6 @@
 // Is it still the same city? Writes a fingerprint of everything the start builds, or compares two of them.
-//   node tools/benchmarks/world-digest.mjs <build> <file.json> [--at=attached] [--query=...]
+//   node tools/benchmarks/world-digest.mjs <build> <file.json> [--at=attached] [--query=...] [--late=<pattern>]
+// --late: files whose name fits come four seconds late, to see that nothing is made without them.
 //   node tools/benchmarks/world-digest.mjs --compare <a.json> <b.json> [<a again.json>]
 // A second print of the first build shows what differs from start to start by itself (textures still on their way).
 // Taken at one point of the start (a boot mark in src/main.js), before anything depends on the clock: every object of the scene
@@ -140,7 +141,8 @@ function install() {
   };
 }
 
-const server = await serve(args[0], { transform(path, source) {
+const late = option('late') && new RegExp(option('late'));
+const server = await serve(args[0], { late: (path) => late?.test(path) ? 4000 : 0, transform(path, source) {
   if (/three\.module\.min\.js$/.test(path)) return source.replace(/function (\w+)\(\)\{const t=4294967295\*Math\.random\(\)\|0,e=4294967295\*Math\.random\(\)\|0,n=4294967295\*Math\.random\(\)\|0,i=4294967295\*Math\.random\(\)/, (all) => all.replaceAll('Math.random', '(globalThis.__uuidDice||Math.random)'));
   if (!/\/main\.js$/.test(path)) return source;
   const mark = `bootMark('${at}');`;
