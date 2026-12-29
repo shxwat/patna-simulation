@@ -218,8 +218,9 @@ await Promise.all([window.__filmAhead, window.__nearAsked]);   // a few seconds 
 const mapSource = REAL ? loadMapSource(LOC) : null;
 // The city goes up while the vehicles and people are still on the line; its builder waits for them where it needs them.
 let filesIn = false;
-const assets = loadAll(renderer, quality, requestedCar, REAL).then(() => { filesIn = true; bootMark('downloaded'); });
-assets.catch(() => {});   // whoever waits for them reports it
+const assets = loadAll(renderer, quality, requestedCar, REAL).then(() => { filesIn = true; });
+// Until this mark index.html watches every download for a standstill: only with the last one in is the start past it.
+Promise.all([assets, mapSource]).then(() => bootMark('downloaded'), () => {});   // whoever waits for a failed one reports it
 const [{ sky, uniforms: skyU }, lighting, realmap] = await Promise.all([
   makeSky(), retryLoad(loadSkyLighting), mapSource,
 ]).catch(startupFailed);
