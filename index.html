@@ -506,7 +506,7 @@ body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:spawnRevea
   const loading = get('loading'), start = get('start'), modes = get('modes'), play = get('playCity');
   if (window.__gpBlocked || has('capture')) return;
   // Slides: pictures of the game itself (tools/film/slides.js). Small devices get the smaller ones.
-  const small = matchMedia('(pointer: coarse)').matches || navigator.deviceMemory < 4, names = ['kafila', 'chase', 'leap', 'ganga', 'taxi'];
+  const small = matchMedia('(pointer: coarse)').matches || navigator.deviceMemory < 4, names = ['golghar', 'ganga', 'dwar', 'marine', 'kafila', 'setu'];
   names.push(...names.splice(0, Math.floor(Math.random() * names.length)));
   const show = document.createElement('div'); show.className = 'slides'; show.setAttribute('aria-hidden', 'true');
   names.forEach((name, i) => {
@@ -524,7 +524,9 @@ body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:spawnRevea
   const poster = loading.querySelector('.loadHero > img');
   window.__watchImage?.(poster, poster.src);
   const enter = window.__showSlides = () => {
-    fetchSlides(show.querySelectorAll('img'));
+    // the first two at once, each of the others a slide ahead: the city itself has the line
+    const pictures = [...show.querySelectorAll('img')]; fetchSlides(pictures.slice(0, 2));
+    pictures.slice(2).forEach((img, i) => setTimeout(() => { if (img.isConnected) fetchSlides([img]); }, 5000 + i * 7000));
     delete loading.dataset.landing; loading.dataset.entering = 'true';
   };
   const title = !has('autostart', 'story', 'legacyLocations', 'bakeCity') && Q.get('map') !== 'compact' && Q.get('loc') !== 'compact';

@@ -6,19 +6,19 @@
     // name: [set up, seconds into it, the look of the picture]
     kafila: [async () => { await S.k_boss.set(); const K = F.K = F.cars; const b = K.find((c) => c.role === 'boss');
       F.lens = () => { const y = b.yaw, c = Math.cos(y), n = Math.sin(y); return { p: [b.x + n * 6.3 - c * 1.75, b.y + .55, b.z + c * 6.3 + n * 1.75], look: [b.x - n * 1.4 + c * .35, b.y + 1.2, b.z - c * 1.4 - n * .35], mm: 25, focus: 5.6 }; }; }, .7, {}],
-    chase: [async () => { const C = F.chase(500, 25, 3, { lane: 0, gap: 7.4, hour: 19.3, rain: .6, expo: 1.18, key: 9, weave: () => -1.7 });
-      F.lens = (t) => ({ p: C.pt(t, 6.5, -3.7, .5), look: C.pt(t, -6, -1.05, 1.5), mm: 24, focus: 6 }); }, .5, {}],
-    leap: [async () => { await S.glide.set(); const w = window.__game.walker;
-      const r = 14, a = 2.4, up = .9, look = 4.1, mm = 20;
-      F.lens = () => { const h = w.yaw + a; return { p: [w.x + Math.sin(h) * r, w.y + up, w.z + Math.cos(h) * r], look: [w.x, w.y + look, w.z], mm }; }; }, .4, {}],
+    golghar: [async () => { F.at('gold', 7.6, { cloud: .25 }, 1.42); F.focus(6, -60);
+      F.lens = () => ({ p: [-15, -8.2, -73.4], look: [33, 7, -53.6], mm: 20 }); }, .5, { sat: 1.12 }],
+    dwar: [async () => { F.at('gold', 16.5, { cloud: .3 }, 1.55); F.focus(214.3, 389.1);
+      const f = [.2645, -.9644], r = [.9644, .2645], y = G.world.heightAt(220.9, 365), w = (a, c, h) => [214.3 + f[0] * a + r[0] * c, y + h, 389.1 + f[1] * a + r[1] * c];
+      F.lens = () => ({ p: w(8, -30, 1.7), look: w(-1, 0, 12.6), mm: 16 }); }, .5, { sat: 1.12 }],
+    marine: [async () => { await S.sunrise.set(); }, 1.6, { sat: 1.12 }],
+    setu: [async () => { F.at('gold', 16.95, { cloud: .3, fog: .03 }, 1.3); const l = F.lanes(/^jp/i, 2000)[0], s = l.len * .5, a = l.sample(s, {}); F.focus(a.x, a.z, a.y);
+      F.lens = () => ({ p: off(l, s - 90, -60, 30), look: off(l, s + 120, 0, 4), mm: 24 }); }, .5, { sat: 1.15 }],
     ganga: [async () => { await S.boat.set(false); window.__expo = 1.2; }, 3.3, { sat: 1.3 }],
-    taxi: [async () => { await S.taxi.set(); const s = 700, l = G.traffic.paths.filter((p) => p.name === 'Boring Road')[1], v = 12; F.wipe(); F.sky({ hour: 16.35, cloud: .3 }); window.__expo = 1.35; F.focus(off(l, s, 0, 0)[0], off(l, s, 0, 0)[2]);
-      F.street(l, [['AmbyTaxi', 'car', 0xf2b20c, s, 0, v], ['Auto', 'auto', 0x2d8a3a, s - 13, .3, v]]);
-      F.lens = (t) => ({ p: off(l, s + v * t + 4.1, -2.85, .5), look: off(l, s + v * t + .1, .1, 1), mm: 26, focus: 5.4 }); }, .7, {}],
   };
   // many small steps of a short shutter: every edge is averaged, the ground still runs under the wheels
   F.slide = async (name, { sub = 32, shutter = 1 / 110, file = name } = {}) => {
-    const [set, t, look] = SLIDES[name], s = { kafila: 5, chase: 6, leap: 0, ganga: 4, taxi: 6 }[name];
+    const [set, t, look] = SLIDES[name], s = { kafila: 5, golghar: 6, dwar: 7, marine: 5, setu: 6, ganga: 4 }[name];
     await F.cast(); await set(); Object.assign(F.look, { grain: 0, vig: .22, ...look }); F.t = 0; if (s) { await F.settle(s); await F.built(); }
     for (let i = 0, n = Math.ceil(t * 60); i < n; i++) F.tick(t / n, false);
     F.clear();

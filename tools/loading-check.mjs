@@ -93,12 +93,13 @@ for (const [width, height, mobile] of [
     await page.waitForFunction(() => +getComputedStyle(document.querySelector('.slides div')).opacity > .9, null, { timeout: 3000 });
     const slides = await page.evaluate(async () => {
       const pictures = [...document.querySelectorAll('.slides img')];
+      for (const img of pictures) if (!img.hasAttribute('src')) img.src = img.dataset.src;   // the later ones come a slide ahead
       await Promise.all(pictures.map((img) => img.decode()));
       const tip = document.querySelector('#loadTip').getBoundingClientRect(), now = document.querySelector('.loadNow').getBoundingClientRect();
       return { asked: window.__playAsked, start: document.querySelector('#start').checkVisibility(), pictures: pictures.length, small: pictures.every((img) => img.naturalWidth === 1280),
         seen: [...document.querySelectorAll('.slides div')].filter((div) => +getComputedStyle(div).opacity > .5).length, tip: tip.width > 0 && tip.bottom <= innerHeight && (innerHeight > innerWidth || tip.right <= now.left) };
     });
-    assert.deepEqual(slides, { asked: true, start: false, pictures: 5, small: mobile, seen: 1, tip: true });
+    assert.deepEqual(slides, { asked: true, start: false, pictures: 6, small: mobile, seen: 1, tip: true });
     await shot('slides');
     // the opening cinematic's gate (?intro=1) stands over the still
     await page.evaluate(() => {

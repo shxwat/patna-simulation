@@ -148,7 +148,7 @@
   #loading[data-press] :is(.loadBrand i, .loadHero img, .loadHero video) { animation: none !important }
 }
 
-/* The slides: five pictures of seven seconds under a slowly moving lens. All of it runs on the
+/* The slides: six pictures of seven seconds under a slowly moving lens. All of it runs on the
    compositor, because the page itself is busy building the city. */
 .slides {
   display: none;
@@ -166,22 +166,22 @@
 }
 .slides div {
   overflow: hidden;
-  animation: slide 35s linear calc(var(--i) * 7s) infinite both;
+  animation: slide 42s linear calc(var(--i) * 7s) infinite both;
 }
 .slides img {
   transform-origin: 60% 82%;
-  animation: drift 35s linear calc(var(--i) * 7s) infinite both;
+  animation: drift 42s linear calc(var(--i) * 7s) infinite both;
 }
 .slides div:nth-child(even) img {
   --way: -1;
 }
 @keyframes slide {
-  0%, 22.6%, 100% { opacity: 0 }
-  2.6%, 20% { opacity: 1 }
+  0%, 18.8%, 100% { opacity: 0 }
+  2.2%, 16.6% { opacity: 1 }
 }
 @keyframes drift {
   0% { transform: translate3d(calc(var(--way, 1) * 1.2%), 0, 0) scale(1.04) }
-  22.6%, 100% { transform: translate3d(calc(var(--way, 1) * -1.2%), 0, 0) scale(1.1) }
+  18.8%, 100% { transform: translate3d(calc(var(--way, 1) * -1.2%), 0, 0) scale(1.1) }
 }
 #loading[data-entering] .loadHero:after {
   background: linear-gradient(0deg, #050c12e6, #050c1266 16%, transparent 36%), linear-gradient(160deg, #050c1299, transparent 30%);
