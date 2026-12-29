@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { Ambience } from './ambience.js';
 import { ENV } from '../env/env.js';
 import { LIGHT } from '../env/city-life.js';
-import { cabinIR } from './synth.js';
+import { cabinIR, synthesize } from './synth.js';
 import { EngineVoice, obstruction, place, positional, smooth } from './spatial.js';
 import { clamp, engineRecordings, ignitionRecording, powertrain } from './powertrains.js';
 import { foley } from './foley.js';
@@ -69,13 +69,13 @@ export class Sound {
     document.addEventListener('visibilitychange', this.onVis);
     window.addEventListener('pagehide', this.onPageHide);
     this.startEngines();
-    setTimeout(() => {
+    synthesize(c).then((samples) => {
       if (this.disposed) return;
       try {
-        this.amb = new Ambience(c, this.master);
+        this.amb = new Ambience(c, this.master, samples);
         this.makeVendor();
       } catch (error) { console.warn('Environmental audio unavailable', error); }
-    }, 0);
+    }, (error) => console.warn('Environmental audio unavailable', error));
     for (const file of FILES) this.load(file);
     for (const file of Object.values(HORN_FILES)) {
       this.load(file);

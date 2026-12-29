@@ -198,3 +198,29 @@ export function cabinIR(ctx) {
   for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] = (R() * 2 - 1) * Math.exp(-i / (rate * 0.018)) * (i < 30 ? 2 : 1); }
   return b;
 }
+
+// ---------------------------------------------------------------- all of it, as ambience.js takes it
+export function ambienceSamples(ctx) {
+  return { noise: noiseBeds(ctx), room: cabinIR(ctx),
+    roadS: rainDrops(ctx, 'road', 12, 1), roadD: rainDrops(ctx, 'road', 70, 2), water: rainDrops(ctx, 'water', 40, 3), leaf: rainDrops(ctx, 'leaf', 35, 4),
+    roofS: rainDrops(ctx, 'roof', 14, 5), roofD: rainDrops(ctx, 'roof', 90, 6),
+    calls: birdCalls(ctx), insects: insectLoops(ctx), waves: waterLoops(ctx) };
+}
+// A quarter of a second of sums: a worker does them while the page goes on. Without one the page does them itself.
+export function synthesize(ctx) {
+  return new Promise((resolve, reject) => {
+    const here = () => { try { resolve(ambienceSamples(ctx)); } catch (error) { reject(error); } };
+    let worker;
+    try { worker = new Worker(new URL('./synth-worker.js', import.meta.url), { type: 'module' }); } catch { here(); return; }
+    const filled = (it) => {
+      if (Array.isArray(it)) return it.map(filled);
+      if (!it.data) return Object.fromEntries(Object.entries(it).map(([k, v]) => [k, filled(v)]));
+      const buffer = ctx.createBuffer(it.data.length, it.data[0].length, it.sampleRate);
+      it.data.forEach((d, i) => buffer.getChannelData(i).set(d));
+      return buffer;
+    };
+    worker.onmessage = ({ data }) => { worker.terminate(); resolve(filled(data)); };
+    worker.onerror = () => { worker.terminate(); here(); };
+    worker.postMessage(ctx.sampleRate);
+  });
+}
