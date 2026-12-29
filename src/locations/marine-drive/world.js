@@ -1,3 +1,4 @@
+import '../../realmap/plain-loops.js';
 import { installZones } from './zones.js';
 import { updateBarrierDetail } from '../../world/jersey-barrier.js';
 import { registerPoles } from '../../world/streetlight-impact.js';
