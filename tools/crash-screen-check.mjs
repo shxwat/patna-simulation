@@ -64,8 +64,13 @@ checks.push(['a crash after Play: one more try, then the reason', async () => {
   let asked = 0;
   await page.route(/\/src\/main\.js/, (route) => asked++ ? route.fulfill({ contentType: 'text/javascript', body: '' }) : route.fulfill({ status: 404, body: '' }));
   await page.reload({ waitUntil: 'commit' });
-  await page.waitForTimeout(7000);
+  // A rolling release can return 404 before the player reaches Play.
+  await page.waitForFunction(() => sessionStorage.getItem('patna.retry'), null, { timeout: 2500 });
+  await page.keyboard.press('Enter');
+  await page.click('#playCity', { timeout: 2000 });
+  await page.waitForTimeout(5000);
   assert.equal(opened(), 3); assert.equal(await page.evaluate(card), '');
+  assert.equal(await page.evaluate(() => window.__playAsked), true, 'lost Play during the retry delay');
 }]);
 let failed = 0;
 await Promise.all(checks.map(async ([name, run]) => {

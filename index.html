@@ -78,6 +78,13 @@
     load: ['Couldn’t load Patna Simulation', 'Part of the game didn’t download. Check your connection and try again.'],
     crash: ['Something went wrong', 'The drive stopped because of an unexpected error. Reloading the page usually fixes it.'],
   };
+  // Play can be pressed after a module failed, during the retry countdown.
+  function reloadStart() {
+    try {
+      if (window.__playAsked || document.getElementById('loading')?.dataset.entering) sessionStorage.setItem('patna.play', '1');
+    } catch { /* storage disabled */ }
+    location.reload();
+  }
   // A start that failed is tried again by itself, and goes on from Play when Play had been pressed. A crash gets one
   // more try. A missing file gets three, each after a longer wait: for some seconds after a release not every server has
   // all of it.
@@ -89,9 +96,8 @@
       if (n >= waits.length) return false;
       wait = waits[n];
       sessionStorage.setItem('patna.retry', Date.now() + ' ' + (n + 1));
-      if (window.__playAsked || document.getElementById('loading').dataset.entering) sessionStorage.setItem('patna.play', '1');
     } catch { return false; }   // no storage: it could reload for ever
-    setTimeout(() => location.reload(), wait);
+    setTimeout(reloadStart, wait);
     return true;
   }
   // what went wrong and where, in one line a player can send on
@@ -138,10 +144,7 @@
       if (value !== seen) { seen = value; since = now; slow?.remove(); slow = null; return; }
       if (!slow && now - since > 45000) {
         slow = el('div', 'This is taking longer than usual. On a slow connection the first visit can take a few minutes.'); slow.className = 'slow';
-        const b = el('button', 'Reload'); b.type = 'button'; b.addEventListener('click', () => {
-          try { if (window.__playAsked) sessionStorage.setItem('patna.play', '1'); } catch { /* storage disabled */ }
-          location.reload();
-        }); slow.append(b);
+        const b = el('button', 'Reload'); b.type = 'button'; b.addEventListener('click', reloadStart); slow.append(b);
         loading.querySelector('.load')?.append(slow);
       }
     }, 1000);
