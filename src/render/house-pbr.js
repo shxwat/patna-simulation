@@ -8,7 +8,7 @@
 // near walls ('wall', class weights from the facade atlas), the plain detail mesh ('detail') and the far
 // LOD blocks ('far'). No extra meshes or draw calls: it is all in the fragment shader.
 import * as THREE from 'three';
-import { loadImage } from '../core/net.js';
+import { scanLayers } from './scan-pixels.js';
 
 const ROOT = new URL('../../', import.meta.url).href;
 export const LAYERS = ['painted_plaster_wall', 'grey_plaster_02', 'red_bricks_04', 'concrete_wall_008', 'painted_metal_shutter'];
@@ -21,25 +21,13 @@ const fill = (U) => { U.uFA.value = FACADE.albedo; U.uFN.value = FACADE.normal; 
 // Called from assets.js loadAll (awaited with the other textures).
 export async function loadFacadePBR(quality = {}) {
   const S = quality.low ? 512 : 1024, L = LAYERS.length;
-  const files = await Promise.all(LAYERS.flatMap((n) => ['diff', 'nor_gl', 'arm'].map((k) => loadImage(`${ROOT}assets/tex/houses/${n}_${k}_1k.jpg`))));
-  const cv = document.createElement('canvas'); cv.width = cv.height = S;
-  const g = cv.getContext('2d', { willReadFrequently: true });
-  const read = (im) => { g.clearRect(0, 0, S, S); g.drawImage(im, 0, 0, S, S); return g.getImageData(0, 0, S, S).data; };
-  const A = new Uint8Array(S * S * 4 * L), N = new Uint8Array(S * S * 4 * L);
-  const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
-  const LUT = new Float32Array(256).map((_, i) => lin(i));
-  FACADE.means = [];
-  for (let l = 0; l < L; l++) {
-    const d = read(files[l * 3]), n = read(files[l * 3 + 1]), a = read(files[l * 3 + 2]);
-    const o = l * S * S * 4;
-    let r = 0, gg = 0, b = 0;
-    for (let i = 0; i < S * S * 4; i += 4) {
-      A[o + i] = d[i]; A[o + i + 1] = d[i + 1]; A[o + i + 2] = d[i + 2]; A[o + i + 3] = a[i + 1];   // arm.g = roughness
-      N[o + i] = n[i]; N[o + i + 1] = n[i + 1]; N[o + i + 2] = n[i + 2]; N[o + i + 3] = a[i];       // arm.r = AO
-      r += LUT[d[i]]; gg += LUT[d[i + 1]]; b += LUT[d[i + 2]];
-    }
-    const k = S * S; FACADE.means.push(new THREE.Vector3(r / k, gg / k, b / k));
-  }
+  const files = await Promise.all(LAYERS.flatMap((n) => ['diff', 'nor_gl', 'arm'].map(async (k) => {
+    const response = await fetch(`${ROOT}assets/tex/houses/${n}_${k}_1k.jpg`);
+    if (!response.ok) throw Object.assign(new Error('Could not load image ' + response.url), { response });
+    return response.blob();
+  })));
+  const { colour: A, normal: N, means } = await scanLayers({ kind: 'houses', size: S, files });
+  FACADE.means = means.map((m) => new THREE.Vector3(...m));
   const mk = (data, srgb) => {
     const t = new THREE.DataArrayTexture(data, S, S, L);
     t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType;

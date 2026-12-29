@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { PictureLoader } from '../core/picture-loader.js';
 import { startOrder } from '../core/start-order.js';
+import { scanLayers } from './scan-pixels.js';
 
 const ROOT = new URL('../../', import.meta.url).href;
 // layer: [file, tile size in metres (real-world size of the scan), target mean colour (sRGB)]
@@ -30,41 +31,27 @@ export function groundSet() {
   if (shared) return shared;
   const n = LAYERS.length;
   const mk = (srgb) => {
-    const t = new THREE.DataArrayTexture(new Uint8Array(RES * RES * 4 * n).fill(128), RES, RES, n);
+    const t = new THREE.DataArrayTexture(null, RES, RES, n);   // nothing to hand to the card before the scans are in
     t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType;
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
     t.generateMipmaps = true; t.anisotropy = 8;
     if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-    t.needsUpdate = true;
     return t;
   };
   const alb = mk(true), nrm = mk(false);
-  const files = [], decode = async (url) => {
-    const file = startOrder.models.then(() => fetch(url)).then((r) => r.blob()); files.push(file);
-    const blob = await file;
-    const bmp = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
-    const cv = new OffscreenCanvas(RES, RES), cx = cv.getContext('2d', { willReadFrequently: true });
-    cx.drawImage(bmp, 0, 0, RES, RES); bmp.close?.();
-    return cx.getImageData(0, 0, RES, RES).data;
-  };
   const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
   const LUT = new Float32Array(256).map((_, i) => lin(i));
   const tint = [], mean = [];
   LAYERS.forEach(([, , t]) => { const m = new THREE.Vector3(lin(t[0]), lin(t[1]), lin(t[2])); mean.push(m); tint.push(m.clone().divideScalar(LUT[128])); });
-  const ready = Promise.all(LAYERS.map(async ([f], k) => {
-    const base = ROOT + 'assets/tex/ground/' + f;
-    const [c, nr, h] = await Promise.all([decode(base + '_c.jpg'), decode(base + '_n.jpg'), decode(base + '_h.jpg')]);
-    const A = alb.image.data, N = nrm.image.data, o = k * RES * RES * 4;
-    for (let i = 0; i < RES * RES * 4; i += 4) {
-      A[o + i] = c[i]; A[o + i + 1] = c[i + 1]; A[o + i + 2] = c[i + 2]; A[o + i + 3] = h[i];
-      N[o + i] = nr[i]; N[o + i + 1] = nr[i + 1]; N[o + i + 2] = nr[i + 2]; N[o + i + 3] = 255;
-    }
+  const files = LAYERS.flatMap(([f]) => ['_c', '_n', '_h'].map((part) =>
+    startOrder.models.then(() => fetch(ROOT + 'assets/tex/ground/' + f + part + '.jpg')).then((r) => r.blob())));
+  const show = (colour, normal) => { alb.image.data = colour; nrm.image.data = normal; alb.needsUpdate = nrm.needsUpdate = true; };
+  const ready = Promise.all(files).then((blobs) => scanLayers({ kind: 'ground', size: RES, files: blobs, raw: true })).then(({ colour, normal, means }) => {
     // grade: scale the scan so its mean (in linear light) lands on the layer's target colour
-    let r = 0, g = 0, b = 0, n = 0;
-    for (let i = 0; i < RES * RES * 4; i += 28) { r += LUT[c[i]]; g += LUT[c[i + 1]]; b += LUT[c[i + 2]]; n++; }
-    tint[k].set(mean[k].x / (r / n), mean[k].y / (g / n), mean[k].z / (b / n));
-  })).then(() => { alb.needsUpdate = true; nrm.needsUpdate = true; }).catch((e) => console.warn('[ground] textures', e));
+    means.forEach(([r, g, b], k) => tint[k].set(mean[k].x / r, mean[k].y / g, mean[k].z / b));
+    show(colour, normal);
+  }).catch((e) => { console.warn('[ground] textures', e); const grey = () => new Uint8Array(RES * RES * 4 * n).fill(128); show(grey(), grey()); });
   startOrder.picture(ready, Promise.allSettled(files));
   const tile = new Float32Array(8);
   LAYERS.forEach(([, s], k) => { tile[k] = 1 / s; });
