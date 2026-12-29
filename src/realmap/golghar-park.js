@@ -20,13 +20,17 @@ const EDGES = [
 const COURT = [...EDGES[0], ...EDGES[1], ...EDGES[2], [-24, -78], ...EDGES[3], [69, -119.4], [75.6, -120.4], [76.6, -114.6], [74.6, -109]];
 // The whole city's ground asks this for every point: anything outside the box round the court leaves at once.
 const BOX = COURT.reduce((b, [x, z]) => [Math.min(b[0], x), Math.max(b[1], x), Math.min(b[2], z), Math.max(b[3], z)], [Infinity, -Infinity, Infinity, -Infinity]);
+const LINES = Float64Array.from(COURT.flatMap(([ax, az], i) => { const [bx, bz] = COURT[(i || COURT.length) - 1]; return [ax, az, bx - ax, bz - az, bz, (bx - ax) * (bx - ax) + (bz - az) * (bz - az) || 1]; }));
 export function onCourt(x, z, margin = 0) {
   if (x < BOX[0] - margin || x > BOX[1] + margin || z < BOX[2] - margin || z > BOX[3] + margin) return false;
   let inside = false;
-  for (let i = 0, j = COURT.length - 1; i < COURT.length; j = i++) {
-    const [ax, az] = COURT[i], [bx, bz] = COURT[j];
-    if ((az > z) !== (bz > z) && x < (bx - ax) * (z - az) / (bz - az) + ax) inside = !inside;
-    if (margin) { const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); if (Math.hypot(x - ax - dx * t, z - az - dz * t) < margin) return true; }
+  for (let o = 0; o < LINES.length; o += 6) {
+    const ax = LINES[o], az = LINES[o + 1], dx = LINES[o + 2], dz = LINES[o + 3];
+    if ((az > z) !== (LINES[o + 4] > z) && x < dx * (z - az) / dz + ax) inside = !inside;
+    if (margin > 0) {
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / LINES[o + 5])), u = x - ax - dx * t, v = z - az - dz * t;
+      if (u < margin && u > -margin && v < margin && v > -margin && Math.hypot(u, v) < margin) return true;
+    }
   }
   return inside;
 }
@@ -92,9 +96,12 @@ function court(terrain, y) {
 
 // The planter wall along an edge, on the lawn's side of it, open where a mapped path goes through.
 function planters(W, y, S, bushes) {
-  const cross = (p, q) => W.streets.some((r) => r.pts.some((b, i) => { if (!i) return false; const a = r.pts[i - 1];
-    const d = (u, v, w) => (v[0] - u[0]) * (w[1] - u[1]) - (v[1] - u[1]) * (w[0] - u[0]);
-    return d(a, b, p) * d(a, b, q) < 0 && d(p, q, a) * d(p, q, b) < 0; }));
+  const d = (u, v, w) => (v[0] - u[0]) * (w[1] - u[1]) - (v[1] - u[1]) * (w[0] - u[0]), ways = [];   // the pieces of street round the court
+  for (const { pts } of W.streets) for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i];
+    if (Math.max(a[0], b[0]) > BOX[0] - 5 && Math.min(a[0], b[0]) < BOX[1] + 5 && Math.max(a[1], b[1]) > BOX[2] - 5 && Math.min(a[1], b[1]) < BOX[3] + 5) ways.push([a, b]);
+  }
+  const cross = (p, q) => ways.some(([a, b]) => d(a, b, p) * d(a, b, q) < 0 && d(p, q, a) * d(p, q, b) < 0);
   const paths = [];
   for (const E of EDGES) for (let i = 1; i < E.length; i++) if (cross(E[i - 1], E[i])) paths.push(E[i]);
   let k = 0;
