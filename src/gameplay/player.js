@@ -379,10 +379,11 @@ export class PlayerVehicle {
       const rider = bikeRider(variant);
       this.trafficRider = new Avatar(A.people[rider.who]);
       wearHelmet(this.trafficRider, rider.helmet);
-      for (const mesh of this.riderMeshes || []) mesh.visible = false;
       this.group.add(this.trafficRider.root);
       this.trafficRider.root.visible = false;
     }
+    // Whoever is modelled into a two-wheeler only shows with a rider on it (setDriven): standing at the kerb it is empty.
+    if (!this.trafficOnly || this.bars) for (const mesh of this.riderMeshes || []) mesh.visible = false;
     this.driver.visible = false;
     this.body.add(this.driver);
     // The lit lenses: patches of this model's own lamp surfaces (vehicle-lamps.js). On a bike the front ones

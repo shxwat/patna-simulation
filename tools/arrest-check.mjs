@@ -57,13 +57,21 @@ try {
     a.reset();
     for(let i=0;i<290 && !a.reach;i++) a.approach(1/60,unit,v,true);
     check(a.reach>0 && !unit.seat.visible && a.officer.root.visible,'patrol did not dismount');
+    p.report('patrol',3);
+    await a.loading;
+    p.update(1/60,{...v,speed:10},true,[],g.camera);
+    // Called off, the officer walks back and gets in. They used to vanish and climb out again at the next stop.
+    check(a.source===unit && a.returning && a.officer.root.visible && !p.detained,'drive-away');
+    let back=0, last;
+    while (a.source && back++<600) {
+      last=a.officer.root.position.clone();
+      p.update(1/60,{...v,speed:10},true,[],g.camera);
+    }
+    check(!a.source && unit.seat.visible && !a.officer.root.visible && Math.hypot(last.x-unit.x,last.z-unit.z)<1,'officer not back in the patrol '+[back,last.x-unit.x,last.z-unit.z]);
     p.retire(unit);
     // The start is in the lane of this patrol: called off, it would stand where the player's car is.
     p.leaving.length=0;unit.active=unit.model.group.visible=false;unit.x+=400;
     p.report('patrol',3);
-    await a.loading;
-    p.update(1/60,{...v,speed:10},true,[],g.camera);
-    check(!a.source && unit.seat.visible && !a.officer.root.visible && !p.detained,'drive-away');
     p.nextDispatch=p.time+20;
     let opening=false,frames=0;
     while(!p.detained && frames++<360){
@@ -120,7 +128,7 @@ try {
     check(pose[4]>pose[3] && pose[5]>pose[3],'hands not raised '+pose);
     track(108);
     tick(47);
-    check(!p.detained && !p.arrest.officer.root.visible && h('Hips')>.72,'release');
+    check(!p.detained && (!a.source || a.returning) && h('Hips')>.72,'release');
     Object.assign(origin,{x:w.x+1,y:w.y,z:w.z});
     p.report('vehicle',2);
     tick(155);

@@ -43,9 +43,121 @@ export class Arrest {
     this.source=this.zone=this.car=this.path=null;
     this.elapsed=this.reach=this.exitTime=this.blocked=0;
     this.pulled=false;
-    this.trail=null;
+    this.trail=this.home=null;
+    this.returning=false; this.boarding=0;
     this.wind=1; this.stuck=0;
     this.stance=null;
+  }
+
+  // The officer stands in the street: past the climb out of the patrol, or a post's own.
+  get out() { return !!this.source && (!this.source.model || this.elapsed>=this.exitEnd); }
+  get exitEnd() { return (this.patrolDoor ? .48 : 0)+.74; }
+
+  // Whoever is out in the street stays there. The suspect gets on a scooter, off it or drives a little: from where the
+  // officer stands they turn to that, instead of being put back into the patrol and climbing out of it again.
+  retarget(car) {
+    this.zone?.door?.release(this);
+    this.zone=this.path=null;
+    this.car=car;
+    this.reach=this.blocked=0;
+    this.returning=false; this.boarding=0;
+    if (!car) return true;
+    const pos=this.officer.root.position;
+    for (const side of [-1,1]) {
+      const zone=this.jobs.access(car,side,true,car);
+      if (!zone || zone.door?.owner) continue;
+      const path=this.jobs.route(car,zone.stand,{x:pos.x,y:pos.y,z:pos.z,r:.29},this.source.model ? this.source : null);
+      if (!path) continue;
+      this.zone=zone; this.path=path;
+      return true;
+    }
+    this.retry=.4;
+    return false;
+  }
+
+  // Beside the suspect while there is nothing to lay hands on: they are getting on or off, or lie under their bike.
+  attend(dt, target) {
+    const pos=this.officer.root.position, d=Math.hypot(pos.x-target.x,pos.z-target.z);
+    this.shutDoor(dt);
+    const goal=this.jobs.busyAt(pos,target) && this.aside(pos,target) || target;
+    this.pose(dt,goal,target,Math.min(3.8,Math.max(0,d-2)/Math.max(dt,1e-4)),d<2.6);
+    this.crumb();
+    return false;
+  }
+
+  shutDoor(dt) {
+    const door=this.patrolDoor;
+    if (door && !this.boarding) { door.request(this,false); door.step(dt); }
+  }
+
+  // The way out, to walk back along: never through a wall.
+  crumb() {
+    const pos=this.officer.root.position, home=this.home ||= [], last=home.at(-1);
+    if (!last || Math.hypot(last.x-pos.x,last.z-pos.z)>1) home.push({x:pos.x,y:pos.y,z:pos.z});
+  }
+
+  // Called off: back to the patrol or the post on foot, in at the door, and only then is the officer gone.
+  recall(dt, far) {
+    const source=this.source;
+    if (!source) return;
+    if (far || !this.officer?.root.visible) { this.reset(); return; }
+    if (!this.returning) {
+      this.zone?.door?.release(this);
+      this.zone=this.path=this.car=this.trail=null;
+      this.reach=this.grab=this.blocked=0;
+      this.fall=null; this.physical=this.landed=this.pulled=false;
+      this.returning=true; this.boarding=0;
+      this.lookout=0;
+    }
+    if (!this.out) { this.elapsed+=dt; this.climbOut(dt,this.officer.root.position); return; }
+    const pos=this.officer.root.position;
+    // Their car is burnt out: they stay by it.
+    if (source.condition?.health===0) { this.shutDoor(dt); this.pose(dt,pos,source,0); return; }
+    const seat=source.model ? beside(source,this.exitSide*(source.dims.W/2+.52),0) : source;
+    if (this.boarding) { this.climbIn(dt,seat); return; }
+    this.shutDoor(dt);
+    const home=this.home ||= [];
+    this.lookout-=dt;
+    if (this.lookout<=0) { this.lookout=.4; if (home.length && this.jobs.lineClear(pos,seat)) home.length=0; }
+    while (home.length && Math.hypot(home.at(-1).x-pos.x,home.at(-1).z-pos.z)<.8) home.pop();
+    const next=home.at(-1) || seat, left=Math.hypot(seat.x-pos.x,seat.z-pos.z);
+    const busy=left>1.2 && this.blocked<6 && this.jobs.busyAt(pos,next), goal=busy && this.aside(pos,next) || next;
+    this.blocked+=busy ? dt : 0;
+    this.pose(dt,goal,next,busy && goal===next ? 0 : Math.min(4.2,.7+2.4*left));
+    if (Math.hypot(seat.x-pos.x,seat.z-pos.z)>.12) return;
+    if (source.model) this.boarding=1e-4; else this.reset();
+  }
+
+  climbOut(dt, look) {
+    const door=this.patrolDoor, delay=door ? .48 : 0;
+    door?.step(dt);
+    this.seatMove(dt,smoothstep(this.elapsed-delay,.06,.73),look);
+  }
+
+  climbIn(dt, seat) {
+    const door=this.patrolDoor;
+    this.boarding+=dt;
+    door?.request(this,this.boarding<1.15);
+    door?.step(dt);
+    const delay=door ? .5 : 0;
+    this.seatMove(dt,1-smoothstep(this.boarding-delay,0,.7),seat);
+    if (this.boarding>delay+.7 && (!door || !door.angle)) this.reset();
+    else if (this.boarding>4) this.reset();
+  }
+
+  // Between the driver's seat (0) and standing beside the patrol (1).
+  seatMove(dt, u, look) {
+    const source=this.source, exit=beside(source,this.exitSide*(source.dims.W/2+.52),0);
+    this.pose(dt,exit,look,0);
+    const seat=source.seat?.getWorldPosition(grip);
+    if (!seat) return;
+    const av=this.officer;
+    exit.y=this.jobs.world.heightAt(exit.x,exit.z,source.y);
+    av.root.position.lerpVectors(seat,exit,u);
+    av.root.rotation.y=source.yaw+this.exitSide*u*Math.PI*.45;
+    av.bones.Hips.getWorldPosition(hip);
+    seat.lerp(hip,u);
+    av.seatPose('car',1-u,seat,.32*Math.sin(u*Math.PI),0,0,1);
   }
 
   begin(source, car) {
@@ -134,9 +246,11 @@ export class Arrest {
     this.elapsed+=dt;
     const pos=this.officer.root.position, trail=this.trail ||= [], last=trail.at(-1);
     if (!last || Math.hypot(last.x-target.x,last.z-target.z)>.8) trail.push({x:target.x,y:target.y,z:target.z});
-    if (this.source.model && this.elapsed<1.22) { this.approach(0,this.source,target,false); return false; }
-    const door=this.patrolDoor;
-    if (door) { door.request(this,false); door.step(dt); }
+    if (!this.out) { this.climbOut(dt,target); return false; }
+    this.returning=false;
+    this.boarding=0;
+    this.shutDoor(dt);
+    this.crumb();
     while (trail.length>1 && Math.hypot(trail[0].x-pos.x,trail[0].z-pos.z)<.7) trail.shift();
     // Cut the corner when the way is open.
     this.lookout=(this.lookout || 0)-dt;
@@ -181,40 +295,27 @@ export class Arrest {
 
   approach(dt, source, target, driving, citation=false) {
     const car=driving ? target : null;
-    if (this.source!==source || this.car!==car) this.reset();
+    // Out already, for this one or for another patrol's: the same officer goes on from where they are.
+    if (this.source && this.source!==source) {
+      if (this.out) source=this.source; else this.reset();
+    }
+    const out=this.out;
     this.trail=null; this.grab=0;
-    if (car?.rigid && (car.rigid.up<.6 || car.rigid.airTime>.1) || car && Math.abs(car.lean || 0)>.65) {
-      if (this.source) this.reset();
+    if (this.jobs.active || car?.rigid && (car.rigid.up<.6 || car.rigid.airTime>.1) || car && Math.abs(car.lean || 0)>.65) {
+      if (out) { this.returning=false; this.boarding=0; return this.attend(dt,target); }
+      if (this.source) { this.elapsed+=dt; this.climbOut(dt,target); }
       return false;
     }
-    if (this.jobs.active || (source.model && source.speed>.65)) {
-      if (this.source) this.reset();
-      return false;
-    }
-    if (!this.source && !this.begin(source,car)) return false;
+    if (!this.source && (source.model && source.speed>.65 || !this.begin(source,car))) return false;
     this.elapsed+=dt;
-    if (source.model) {
-      const door=this.patrolDoor;
-      if (door && this.elapsed>=1.23) door.request(this,false);
-      door?.step(dt);
-      const delay=door ? .48 : 0;
-      if (this.elapsed<delay+.74) {
-        const exit=beside(source,this.exitSide*(source.dims.W/2+.52),0);
-        this.pose(dt,exit,target,0);
-        const u=smoothstep(this.elapsed-delay,.06,.73);
-        const seat=source.seat?.getWorldPosition(grip);
-        if (seat) {
-          const av=this.officer;
-          exit.y=this.jobs.world.heightAt(exit.x,exit.z,source.y);
-          av.root.position.lerpVectors(seat,exit,u);
-          av.root.rotation.y=source.yaw+this.exitSide*u*Math.PI*.45;
-          av.bones.Hips.getWorldPosition(hip);
-          seat.lerp(hip,u);
-          av.seatPose('car',1-u,seat,.32*Math.sin(u*Math.PI),0,0,1);
-        }
-        return false;
-      }
+    if (!this.out) { this.climbOut(dt,target); return false; }
+    if (this.returning || this.car!==car || car && !this.path) {
+      this.retry=(this.retry || 0)-dt;
+      if (this.returning || this.car!==car || this.retry<=0) this.retarget(car);
+      if (car && !this.path) return this.attend(dt,target);
     }
+    this.shutDoor(dt);
+    this.crumb();
     const pos=this.officer.root.position;
     if (!car) {
       const d=Math.hypot(pos.x-target.x,pos.z-target.z);

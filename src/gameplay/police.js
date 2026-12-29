@@ -306,11 +306,12 @@ export class Police {
   retire(unit) {
     this.active.splice(this.active.indexOf(unit),1);
     const seen = this.traffic.inView(unit);
-    if (unit.service==='patrol' && !unit.dead && !unit.slide && seen) { unit.playerChase = false; return; }   // back to its city round
+    if (unit.service==='patrol' && !unit.dead && !unit.slide && seen && this.arrest?.source!==unit) { unit.playerChase = false; return; }   // back to its city round
     if (seen || unit.dead) this.leaving.push(unit); else this.hide(unit);
   }
 
   hide(unit) {
+    if (this.arrest?.source===unit) this.arrest.reset();
     unit.playerChase = false;
     unit.active = unit.dead = false; unit.model.group.visible = false; unit.speed = 0;
     unit.slide = null;
@@ -331,7 +332,8 @@ export class Police {
       for (const o of this.leaving) if (o !== u) block.push(o);
       if (focus.dims && !block.includes(focus)) block.push(focus);
       let target = 0;
-      if (!u.dead) {
+      // Not without its officer, who is still on the way back to it.
+      if (!u.dead && this.arrest?.source!==u) {
         const left = u.path.open ? u.path.len-4-u.s : Infinity;
         target = this.clearSpeed(u, Math.min(u.path.straight(u.s) ? 12 : 8.5, Math.sqrt(8*Math.max(0,left))), block);
         if (d > 7) this.goRound(u, dt, block);
@@ -513,6 +515,7 @@ export class Police {
     if (this.leaving.length) this.seeOff(dt, focus, solids);
     if (!this.level) {
       if (!this.detained && this.status) this.clear();
+      if (!this.detained) this.callBack(dt, focus);
       return null;
     }
     if (this.time < this.nextDispatch && !this.active.length) this.route = null;
@@ -538,7 +541,7 @@ export class Police {
       const d = Math.hypot(focus.x-u.x,focus.z-u.z);
       // Engine gone or on fire: it rolls to a stop and is out of the chase, and another car can be sent.
       if (u.condition?.health === 0) {
-        if (this.arrest?.source === u) this.arrest.reset();
+        if (this.arrest?.source === u && !this.arrest.out) this.arrest.reset();
         u.dead = true;
         this.retire(u);
         i--;
@@ -593,6 +596,8 @@ export class Police {
     const postInRange = stopSpeed && post && Math.abs(post.y-focus.y)<1.6 &&
       Math.hypot(post.x-focus.x,post.z-focus.z)<DISMOUNT;
     if (postInRange && this.arrest?.source===post) contact=null;
+    // Whoever is out on foot already makes the stop, wherever their patrol stands and even if it has burnt out.
+    if (stopSpeed && this.arrest?.out && this.officerNear(focus)) contact = deployed;
     let atPost = postInRange && !contact ? post : null;
     if(stopSpeed && !contact && !atPost) {
       for(const post of this.world?.cityPosts || []) {
@@ -606,7 +611,7 @@ export class Police {
     }
     // Hold the same officer through a short loss of contact. Never
     // advance the latch or arrest timer while the suspect is moving.
-    if (deployed && deployed !== (contact || atPost) &&
+    if (deployed && !this.arrest.returning && deployed !== (contact || atPost) &&
         (this.active.includes(deployed) || deployed === post || deployed.av) &&
         Math.abs(focus.speed) < (carMode ? 4 : 2) &&
         Math.hypot(deployed.x-focus.x,deployed.z-focus.z) < (deployed.open ? DISMOUNT_PARKED : DISMOUNT)+2 &&
@@ -614,6 +619,7 @@ export class Police {
       this.contactGap = (this.contactGap || 0) + dt;
       if (this.contactGap < .65) {
         this.status = 'Police stop';
+        if (this.arrest.out) this.arrest.attend(dt, focus);
         return null;
       }
     } else this.contactGap = 0;
@@ -643,7 +649,7 @@ export class Police {
         return this.bust();
       }
     } else {
-      if (this.arrest?.source) this.arrest.reset();
+      this.callBack(dt, focus);
       this.hold=0;
       this.status = inContact ? (this.level===1 ? 'Police responding' : LABELS[this.level]) :
         this.time-this.lastReport>7 ? 'Searching' : LABELS[this.level];
@@ -679,14 +685,36 @@ export class Police {
   footChase(dt, focus, near, nearest) {
     const arrest = this.arrest;
     if (!arrest?.pursue) return false;
-    if (arrest.source && !arrest.car) {
-      if (arrest.chaseGap(focus) > FOOT_CHASE) { arrest.reset(); return false; }
+    if (arrest.source && this.time >= (this.lostFoot || 0)) {
+      if (arrest.chaseGap(focus) > (arrest.returning ? DISMOUNT_PARKED : FOOT_CHASE)) return false;
+      if (arrest.car) { if (!arrest.out) return false; arrest.retarget(null); }
       const caught = arrest.pursue(dt, focus);
-      if (caught === 'lost') { arrest.reset(); this.lostFoot = this.time + 12; return false; }
+      if (caught === 'lost') { this.lostFoot = this.time + 12; return false; }
       return caught ? 'caught' : true;
     }
     if (arrest.source || arrest.jobs.active || !near || nearest > 30 || near.speed > .65 || this.time < (this.lostFoot || 0) || !this.inReach(near, focus, nearest)) return false;
     return arrest.begin(near, null);
+  }
+
+  // Can the officer on foot get to them? The sight test runs four times a second.
+  officerNear(focus) {
+    const pos = this.arrest.officer.root.position, { source } = this.arrest;
+    // one from a post does not go far from it
+    if (!source.model && Math.hypot(source.x-focus.x, source.z-focus.z) > DISMOUNT+2) return false;
+    if (Math.abs(pos.y-focus.y) > 1.6 || Math.hypot(pos.x-focus.x, pos.z-focus.z) > DISMOUNT_PARKED) return false;
+    if (this.time >= (this.nearAt || 0) || this.time < this.nearAt-.3) {
+      this.nearAt = this.time + .25;
+      this.nearBy = this.canReach({ x:pos.x, y:pos.y, z:pos.z }, focus);
+    }
+    return this.nearBy;
+  }
+
+  // The officer who is out goes back on foot. Only where nobody can see it are they simply gone.
+  callBack(dt, focus) {
+    const arrest = this.arrest;
+    if (!arrest?.source) return;
+    const pos = arrest.officer.root.position, d = Math.hypot(pos.x-focus.x, pos.z-focus.z);
+    arrest.recall(dt, d > 160 || d > 45 && !this.traffic.inView({ x:pos.x, y:pos.y, z:pos.z, yaw:0, dims:arrest.source.dims }));
   }
 
   get detail() {
@@ -703,7 +731,7 @@ export class Police {
   }
 
   clear() {
-    this.arrest?.reset();
+    if (this.arrest?.source && !this.arrest.out) this.arrest.reset();
     this.call=null;
     this.contactGap=0;
     while (this.active.length) this.retire(this.active.at(-1));

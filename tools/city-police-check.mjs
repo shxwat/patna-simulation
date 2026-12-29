@@ -41,7 +41,7 @@ try {
     Object.assign(car,point(1));tick(70);
     check(p.status==='Police stop' && p.hold>0 && p.arrest.source && !p.detained,'no stop '+p.status+' '+site.agent?.mode);
     Object.assign(car,point(-25));tick(1);
-    check(!p.hold && !p.arrest.source && !p.detained,'approach not interrupted');
+    check(!p.hold && (!p.arrest.source || p.arrest.returning) && !p.detained,'approach not interrupted');
     Object.assign(car,point(1));
     for(let i=0;i<360 && !p.detained;i++) tick(1);
     check(p.detained && !p.level && p.status==='Busted','arrest '+p.status);

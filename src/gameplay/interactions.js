@@ -51,8 +51,24 @@ const evenly = (u) => .5 - Math.sin(Math.asin(1 - 2 * u) / 3);   // the time in 
 const steady = (t) => t < .25 ? t * t / .375 : t > .75 ? 1 - (1 - t) * (1 - t) / .375 : (t - .125) / .75;
 // Which way the knee points while the far leg goes over (out from the machine, up, ahead): forward, out to the side
 // behind him, up over the saddle, forward again. Straight through from back to front it would flip over in one tick.
-const knees = new THREE.CatmullRomCurve3([[0,.18,1], [.9,.43,.03], [.67,.7,-.24], [.17,.95,.24], [-.31,.46,.83], [-.35,.64,.68], [-.69,.65,.32], [-.97,.11,.2], [-.2,.18,1]].map((k) => new THREE.Vector3(...k)), false, 'catmullrom');
-const seatedFoot = [0,1].map(() => ({ at: new THREE.Vector3(), turn: new THREE.Quaternion(), leg: [0,1,2].map(() => new THREE.Quaternion()) }));
+const legDown = new THREE.Vector3(0,-1,0), legDir = new THREE.Vector3(), shinDir = new THREE.Vector3(), upright = new THREE.Vector3(0,1,0);
+const legTurn = new THREE.Quaternion(), legHeading = new THREE.Quaternion(), legHold = new THREE.Quaternion(), legParent = new THREE.Quaternion();
+// How a leg pointing this way is turned when nothing twists it in the hip: from hanging straight down by the shortest way.
+const hang = (out, dir, heading) => out.setFromUnitVectors(legDown, dir).multiply(legHeading.setFromAxisAngle(upright, heading));
+// The bones of a leg against that: the same two values hold from standing to sitting, so the thigh never spins about itself.
+function legSet(f, heading, out = {}) {
+  f.thigh.getWorldPosition(legDir); f.shin.getWorldPosition(shinDir); f.ankle.getWorldPosition(kneeWay);
+  kneeWay.sub(shinDir).normalize(); shinDir.sub(legDir).normalize(); legDir.copy(shinDir); shinDir.copy(kneeWay);
+  hang(legTurn, legDir, heading).invert();
+  (out.thigh ||= new THREE.Quaternion()).copy(legTurn).multiply(f.thigh.getWorldQuaternion(legHold));
+  hang(legTurn, legDir, heading).premultiply(legHold.setFromUnitVectors(legDir, shinDir)).invert();
+  (out.shin ||= new THREE.Quaternion()).copy(legTurn).multiply(f.shin.getWorldQuaternion(legHold));
+  (out.ankle ||= new THREE.Quaternion()).copy(f.ankle.quaternion);
+  return out;
+}
+const turnTo = (bone, world) => { bone.quaternion.copy(bone.parent.getWorldQuaternion(legParent).invert().multiply(world)); bone.updateMatrixWorld(true); };
+const legLower = new THREE.Quaternion(), legWas = [0,1,2].map(() => new THREE.Quaternion());
+const seatedFoot = [0,1].map(() => ({ at: new THREE.Vector3(), turn: new THREE.Quaternion(), leg: [0,1,2].map(() => new THREE.Quaternion()), set: {} }));
 export class VehicleInteractions {
   constructor(services) {
     Object.assign(this, services);
@@ -747,7 +763,7 @@ export class VehicleInteractions {
     // Getting on, he starts from the very stance he stopped in.
     const read = () => ({ hip: av.bones.Hips.getWorldPosition(new THREE.Vector3()), feet: av.feet.map((f) => {
       const at = f.ankle.getWorldPosition(new THREE.Vector3()), toe = f.toe.getWorldPosition(shoeToe);
-      return { x:at.x, z:at.z, yaw:Math.atan2(toe.x-at.x,toe.z-at.z), up:0 };
+      return { x:at.x, z:at.z, yaw:Math.atan2(toe.x-at.x,toe.z-at.z), up:0, set:legSet(f, av.root.rotation.y) };
     }) });
     if (!j[key] && !npc && !j.exiting) {
       av.root.updateMatrixWorld(true); j[key] = read();
@@ -797,6 +813,7 @@ export class VehicleInteractions {
       av.footTo(i, v.body.localToWorld(foot)); av.restFoot(i, v.body);
       if (!i) this.ridingFeet(v, av);
       f.ankle.getWorldPosition(end.at); f.ankle.getWorldQuaternion(end.turn);
+      if (i === far) legSet(f, v.yaw, end.set);
     });
     const settle = (i, amount) => {
       const { ankle } = av.feet[i];
@@ -825,9 +842,23 @@ export class VehicleInteractions {
       const { thigh, shin, ankle } = av.feet[far];
       swing.updateArcLengths();
       const along = swing.getUtoTmapping(over);   // at an even pace however the points lie
+      const heading = av.root.rotation.y, stood = away.set, sat = seatedFoot[far].set, mix = smoothstep(over, .1, .95);
+      const leave = smoothstep(over, 0, .12), own = [thigh, shin, ankle].map((bone, k) => legWas[k].copy(bone.quaternion));
       const swingTo = () => {
-        knees.getPoint(along, kneeWay); kneeWay.x *= s;
-        reach(thigh, shin, ankle, foot, kneeWay.transformDirection(v.body.matrixWorld)); settle(far, smoothstep(along, .55, 1));
+        // the knee faces the way the leg turns in the hip, as it does standing and sitting
+        thigh.getWorldPosition(legDir).sub(foot).negate().normalize();
+        kneeWay.set(0, 0, 1).applyQuaternion(hang(legTurn, legDir, heading));
+        reach(thigh, shin, ankle, foot, kneeWay);
+        thigh.getWorldPosition(legDir); shin.getWorldPosition(shinDir); ankle.getWorldPosition(kneeWay);
+        kneeWay.sub(shinDir).normalize(); legDir.subVectors(shinDir, legDir).normalize(); shinDir.copy(kneeWay);
+        hang(legTurn, legDir, heading);
+        const lower = legLower.copy(legTurn).premultiply(legHold.setFromUnitVectors(legDir, shinDir));
+        turnTo(thigh, legTurn.multiply(legHold.copy(stood.thigh).slerp(sat.thigh, mix)));
+        turnTo(shin, lower.multiply(legHold.copy(stood.shin).slerp(sat.shin, mix)));
+        ankle.quaternion.copy(stood.ankle);
+        if (leave < 1) [thigh, shin, ankle].forEach((bone, k) => bone.quaternion.slerp(own[k], 1 - leave));
+        thigh.updateMatrixWorld(true);
+        settle(far, smoothstep(along, .55, 1));
       };
       v.body.localToWorld(swing.getPoint(along, foot)); swingTo();
       // the toes do not trail through the road as the foot leaves it and comes down
