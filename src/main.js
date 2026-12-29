@@ -59,7 +59,7 @@ import { Sound } from './audio/index.js';
 import { createFullMap } from './ui/fullmap.js';
 import { createFastTravel } from './ui/fast-travel.js';
 import { createSourceOverlay } from './ui/source-overlay.js';
-import { loadAll, loadHi, glassMarksAlpha, A, VARIANTS, bikeRider, streamPedestrians, releaseCast } from './core/assets.js';
+import { loadAll, loadHi, loadRoadFonts, glassMarksAlpha, A, VARIANTS, bikeRider, streamPedestrians, releaseCast } from './core/assets.js';
 import { createCityLife, LIGHT } from './env/city-life.js';
 import { clothOf, dressedMaterial } from './pedestrians/clothes.js';
 import { remember, blendIn, blendOut } from './core/interp.js';
@@ -126,7 +126,8 @@ const endConnectionNote = watchDownloads(connectionNote);
 // boot timeline (ms since navigation) for the load budgets in tools/: window.__boot
 const boot = window.__boot = {};
 const bootMark = (name) => { boot[name] = Math.round(performance.now()); };
-THREE.DefaultLoadingManager.onProgress = (url, loaded, total) => loadProgress(FILES * loaded / Math.max(total, 90), 'Loading ' + LOC.name);
+let arrived = 0;
+THREE.DefaultLoadingManager.onProgress = (url, loaded, total) => loadProgress(arrived = FILES * loaded / Math.max(total, 90), 'Loading ' + LOC.name);
 // The post pass applies FXAA. Laptop mode avoids a second multisampled HDR buffer.
 const usePost = Q.get('fx') !== '0' && (!quality.low || Q.get('fx') === '1');
 if (usePost) glassMarksAlpha();
@@ -215,10 +216,15 @@ async function loadMapSource(entry) {
 }
 await Promise.all([window.__filmAhead, window.__nearAsked]);   // a few seconds of the title's film, and which server is nearer (index.html)
 const mapSource = REAL ? loadMapSource(LOC) : null;
+// The city goes up while the vehicles and people are still on the line; its builder waits for them where it needs them.
+let filesIn = false;
+const assets = loadAll(renderer, quality, requestedCar, REAL).then(() => { filesIn = true; bootMark('downloaded'); });
+assets.catch(() => {});   // whoever waits for them reports it
 const [{ sky, uniforms: skyU }, lighting, realmap] = await Promise.all([
-  makeSky(), retryLoad(loadSkyLighting), mapSource, loadAll(renderer, quality, requestedCar, REAL),
+  makeSky(), retryLoad(loadSkyLighting), mapSource,
 ]).catch(startupFailed);
-bootMark('downloaded');
+if (!realmap?.location.buildsAhead) await assets.catch(startupFailed);
+bootMark('mapped');
 scene.add(sky);
 // rx-light: the day IBL is baked from the visible sky and a sunlit dusty ground
 let reflectionsFor;
@@ -249,8 +255,9 @@ if (REAL) {
 }
 scene.fog = new THREE.FogExp2(0x0b1018, 0.002);
 
-loadProgress(FILES, 'Building the road');
-const world = REAL ? await realmap.location.build(scene, { quality, data: realmap.data, sky: skyU, query: Q, progress: (label, phase) => loadProgress(FILES + (1 - FILES) * .92 * phase / 6, label) }).catch(startupFailed) : buildWorld(scene, quality, skyU);
+loadProgress(filesIn ? FILES : arrived, 'Building the road');
+const world = REAL ? await realmap.location.build(scene, { quality, data: realmap.data, sky: skyU, query: Q, assets, fonts: loadRoadFonts(),
+  progress: (label, phase) => loadProgress(filesIn ? FILES + (1 - FILES) * .92 * phase / 6 : arrived, label) }).catch(startupFailed) : buildWorld(scene, quality, skyU);
 bootMark('built');
 releaseCast();   // where the world has not done it
 if (REAL) world.location = realmap.location;
@@ -334,6 +341,43 @@ traffic.driveSurfaceAt = world.driveSurfaceAt;
 traffic.physics = new PhysicsEvents();
 // a car knocked off its line slides until it meets a kerb, a parapet or a building: the push out of it, or true at a standing mast
 traffic.wreckHits = (x, z, v) => world.bounds?.(x, z, v.dims.W / 2, false, undefined, v.y) || poleAt(world, x, z, v, traffic.physics);
+// Programs are keyed by where they draw: with post-processing the world goes into a linear HDR target, so
+// compiling against the canvas (sRGB + tone mapping) would build variants that are never used and leave
+// the real ones to compile on first sight. Compile against a target of the same kind instead.
+const sceneTarget = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
+function compileForScene(object, into = scene) {
+  const previous = renderer.getRenderTarget();
+  renderer.setRenderTarget(post ? sceneTarget : null);
+  // three polls for programs that a lost context never finishes; warming up is optional, so stop waiting
+  try { return Promise.race([renderer.compileAsync(object, camera, into), lost]); } finally { renderer.setRenderTarget(previous); }
+}
+// The graphics card translates programs by itself while the city around them is still being made, so they are asked for as
+// early as the lights are known. Stand-ins go to the compiler: three.js shares programs by what is in them, and the real
+// materials stay untouched until prewarm() below, whatever is still done to them on the way.
+const standIns = new Map();
+function compileAhead() {
+  const standIn = (material) => {
+    if (!standIns.has(material)) standIns.set(material, Object.assign(Object.create(material), { _listeners: undefined }));
+    return standIns.get(material);
+  };
+  // the lamp in the player's home and the player's headlights come later (player-home.js, player.js); every lit program counts them
+  const lights = [new THREE.PointLight(), new THREE.SpotLight()];
+  const worn = [], { environment } = scene, target = renderer.getRenderTarget();
+  scene.traverse((o) => {
+    if (!o.material || !(o.isMesh || o.isPoints || o.isLine || o.isSprite)) return;
+    worn.push([o, o.material]);
+    o.material = Array.isArray(o.material) ? o.material.map(standIn) : standIn(o.material);
+  });
+  try {
+    scene.add(...lights);
+    scene.environment ||= lighting.day;   // every sky has the same shape
+    renderer.setRenderTarget(post ? sceneTarget : null);
+    renderer.compile(scene, camera);
+  } finally {
+    renderer.setRenderTarget(target); scene.environment = environment; scene.remove(...lights);
+    for (const [o, material] of worn) o.material = material;
+  }
+}
 // the location hands traffic its lanes and builds its crowd (src/locations/<id>/index.js attach); a
 // location without attach() gets the shared ones: its lane paths and src/realmap/life.js
 async function attachLocation() {
@@ -345,6 +389,9 @@ async function attachLocation() {
   if (!(world.cws?.length >= 2)) throw new Error(`location ${location.id}: attach() must return { crowd, life } when the world has no carriageways`);
   return (await import('./realmap/life.js')).realLife(scene, world, quality, traffic.paths);
 }
+const warming = Q.get('warm') === '1' || (!isIOS && Q.get('warm') !== '0');
+if (warming) compileAhead();
+if (world.streetTiles) { const at = world.spawn(Q); world.streetTiles.prefetch(at.x, at.z); }
 const realLife = REAL ? await attachLocation().catch(startupFailed) : null;
 // Long barrier runs are fixed. Their boxes fit the sun's shadow far better than the spheres three tests.
 if (REAL) for (const mesh of scene.children) if (mesh.isInstancedMesh && mesh.name.startsWith('Jersey barriers')) scene.tileBounds.add(mesh);
@@ -361,16 +408,6 @@ const updateShoes = REAL ? shoeContacts(scene) : null;
 const updateContacts = REAL ? null : streetContacts(scene,world,quality);
 traffic.cam = camera; traffic.people = () => crowd.people;
 traffic.chunks = world.chunks ?? null;   // sim14: streaming LOD tiers for the traffic simulation rate (when the world streams)
-// Programs are keyed by where they draw: with post-processing the world goes into a linear HDR target, so
-// compiling against the canvas (sRGB + tone mapping) would build variants that are never used and leave
-// the real ones to compile on first sight. Compile against a target of the same kind instead.
-const sceneTarget = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
-function compileForScene(object, into = scene) {
-  const previous = renderer.getRenderTarget();
-  renderer.setRenderTarget(post ? sceneTarget : null);
-  // three polls for programs that a lost context never finishes; warming up is optional, so stop waiting
-  try { return Promise.race([renderer.compileAsync(object, camera, into), lost]); } finally { renderer.setRenderTarget(previous); }
-}
 // Upload streamed textures smoothly across presentation frames while the instanced car stays visible.
 traffic.warmModel = async (model) => {
   const maps = new Set();
@@ -2138,21 +2175,27 @@ async function warmCast(list) {
 // Everything a first frame needs goes to the graphics card in small helpings with a breath between them. In one go it
 // froze the page for seconds, and Safari takes a card that is busy for that long away from the page.
 const breath = () => new Promise(resolve => { const { port1, port2 } = new MessageChannel(); port1.onmessage = () => { port1.close(); resolve(); }; port2.postMessage(0); });
-async function uploadSlowly() {
-  const gl = renderer.getContext(), things = [], maps = new Set(), masks = new Map();
-  let since = performance.now();
-  const pause = async () => { gl.getError(); await breath(); since = performance.now(); return contextLost; };   // the question makes the card catch up
+let since = 0;
+const pause = async () => { renderer.getContext().getError(); await breath(); since = performance.now(); return contextLost; };   // the question makes the card catch up
+async function uploadTextures(progress) {
+  const maps = new Set();
   scene.traverseVisible((o) => {
     if (!o.material || !(o.isMesh || o.isPoints || o.isLine || o.isSprite)) return;
-    things.push(o);
     for (const material of [o.material].flat()) for (const texture of Object.values(material))
       if (texture?.isTexture && !texture.isRenderTargetTexture && !texture.isVideoTexture && texture.version > 0 && texture.image) maps.add(texture);
   });
   let done = 0;
+  since = performance.now();
   for (const texture of maps) {
     renderer.initTexture(texture); done++;
-    if (performance.now() - since > 50) { loadProgress(.97 + .005 * done / maps.size, 'Preparing the city'); if (await pause()) return; }
+    if (performance.now() - since > (progress ? 50 : 12)) { progress?.(done / maps.size); if (await pause()) return; }
   }
+}
+async function uploadSlowly() {
+  const things = [], masks = new Map();
+  await uploadTextures((part) => loadProgress(.97 + .005 * part, 'Preparing the city'));
+  if (contextLost) return;
+  scene.traverseVisible((o) => { if (o.material && (o.isMesh || o.isPoints || o.isLine || o.isSprite)) things.push(o); });
   // Then the shapes, and the first use of every program: a few at a time, the others out of the camera's sight.
   const order = new Map(), rank = (o) => { const m = [o.material].flat()[0]; if (!order.has(m)) order.set(m, order.size); return order.get(m); };
   things.sort((a, b) => rank(a) - rank(b));
@@ -2225,7 +2268,10 @@ async function prewarm() {
   });
   const previous = renderer.getRenderTarget();
   try {
-    await compileForScene(scene);
+    await fed;
+    const compiled = compileForScene(scene);
+    await uploadTextures((part) => loadProgress(.97 + .005 * part, 'Preparing the city'));   // while the card translates
+    await compiled;
     if (FADE_MATS.size) {
       const dummyGeo = new THREE.BufferGeometry();
       dummyGeo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0, 0, 0, 0], 3));
@@ -2252,6 +2298,8 @@ async function prewarm() {
     camera.remove(guests); scene.remove(camera);
   }
 }
+// Waiting for the first streets and people, the page has time to hand over what is already here.
+const fed = warming ? uploadTextures().catch(() => {}) : null;
 updateCamera(.016);
 world.treeFocus(camera.position.x, camera.position.z);
 world.updateScenery(camera, 0);
@@ -2293,7 +2341,7 @@ await prepareSpawnTiles();
   living?.dispatch.prepare();
   await Promise.race([castReady, new Promise(resolve => setTimeout(() => { late = true; resolve(); }, wait))]);
 }
-if (Q.get('warm') === '1' || (!isIOS && Q.get('warm') !== '0')) {
+if (warming) {
   loadProgress(.97, 'Preparing the city');
   const interrupted = lost.then(() => true);
   await prewarm().catch(async (error) => {
@@ -2310,6 +2358,8 @@ if (Q.get('warm') === '1' || (!isIOS && Q.get('warm') !== '0')) {
   }
   drawFrame(0);
 }
+for (const material of standIns.values()) material.dispose();   // the real ones hold the programs now
+standIns.clear();
 warmCast.play();
 bootMark('prewarmed');
 if (Q.has('capture') || Q.has('debug')) {
@@ -2346,13 +2396,14 @@ if (Q.has('capture') || Q.has('debug')) {
 async function settle(limit, play = false) {
   if (Q.has('capture') || !world.houses) return;
   const { houses } = world, until = performance.now() + limit, nextFrame = () => new Promise(requestAnimationFrame);
+  const tickOnce = () => { step(1 / 60, false); drawFrame(1 / 60); };   // one picture for a tick, as in play
   houses.rush = true;
   try {
     let quiet = 0;
     do {
       await nextFrame();
       const begun = performance.now();
-      if (play) { step(1 / 60); drawFrame(1 / 60); }
+      if (play) tickOnce();
       quiet = houses.missing > 190 && !chunks.urgent && performance.now() - begun < 30 ? quiet + 1 : 0;
     } while (quiet < 6 && performance.now() < until && !contextLost);
     const eye = camera.clone(), target = renderer.getRenderTarget();
@@ -2364,7 +2415,7 @@ async function settle(limit, play = false) {
       renderer.setRenderTarget(post ? sceneTarget : null);
       try { renderer.render(scene, eye); } finally { renderer.setRenderTarget(target); }
     }
-    for (let i = 0; play && i < 4; i++) { await nextFrame(); step(1 / 60); drawFrame(1 / 60); }
+    for (let i = 0; play && i < 4; i++) { await nextFrame(); tickOnce(); }
   } finally { houses.rush = false; }
 }
 let storySelected = false;

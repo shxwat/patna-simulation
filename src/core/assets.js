@@ -750,7 +750,7 @@ async function loadVehicles(quality, requested) {
 }
 
 // ---------- people ----------
-let castDownload = null, castPromise = null;
+let castDownload = null, castPromise = null, bootFiles = null;
 // The detailed people may take the link: called when nothing the start waits for is left to fetch.
 export let releaseCast;
 const linkFree = new Promise((go) => { releaseCast = go; });
@@ -820,7 +820,7 @@ async function loadPeople() {
   ]);
   // Give the starter vehicle, base actors, houses and map first use of the link: these twenty megabytes took it from files
   // the start stands waiting for. Detailed pedestrians download while the road and scenery are built.
-  castDownload = later ? linkFree.then(fetchCast) : null;
+  castDownload = later ? linkFree.then(() => bootFiles).then(fetchCast) : null;
   if (group === 'street') {
     let pending, retryAt = 0;
     A.loadPatrol = () => {
@@ -1059,13 +1059,15 @@ export async function loadAll(renderer, quality = { high: true }, hero, real = f
     if (!A.shadows.has('Roxx') && A.shadows.has('Thar')) A.shadows.set('Roxx', A.shadows.get('Thar'));
     if (!A.shadows.has(SCORPIO_S11) && A.shadows.has('Scorpio')) A.shadows.set(SCORPIO_S11, A.shadows.get('Scorpio'));
   });
-  await Promise.all([roadside, loadVehicles(quality, hero), loadTrees(), loadStreetKit(people), shadows, loadRoadFonts() /* rx-road */, retryLoad(() => loadFacadePBR(quality)) /* rx-houses */]);
+  await (bootFiles = Promise.all([roadside, loadVehicles(quality, hero), loadTrees(), loadStreetKit(people), shadows, loadRoadFonts() /* rx-road */, retryLoad(() => loadFacadePBR(quality)) /* rx-houses */]));
   progress('Unpacking models');
   return A;
 }
 
 // [rx-road] highway sign typefaces (OFL): Noto Sans Devanagari and Overpass (a Highway Gothic revival)
-async function loadRoadFonts() {
+let roadFonts;
+export const loadRoadFonts = () => roadFonts ||= fetchRoadFonts();
+async function fetchRoadFonts() {
   if (typeof FontFace === 'undefined' || typeof document === 'undefined') return;
   const faces = [['RXDeva', 'NotoSansDevanagari.ttf'], ['RXHwy', 'Overpass.ttf']];
   await Promise.all(faces.map(async ([family, file]) => {

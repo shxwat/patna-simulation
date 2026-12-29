@@ -15,6 +15,9 @@ export const LAYERS = ['painted_plaster_wall', 'grey_plaster_02', 'red_bricks_04
 const TILE_M = [2.0, 1.0, 2.5, 2.71, 1.6];   // real size of each scan (metres per repeat)
 export const FACADE = { albedo: null, normal: null, means: [], scale: TILE_M.map((m) => 1 / m) };
 
+// Materials made before the scans are in: their uniforms are filled in when they come.
+const early = [];
+const fill = (U) => { U.uFA.value = FACADE.albedo; U.uFN.value = FACADE.normal; U.uFMean.value = FACADE.means; };
 // Called from assets.js loadAll (awaited with the other textures).
 export async function loadFacadePBR(quality = {}) {
   const S = quality.low ? 512 : 1024, L = LAYERS.length;
@@ -48,6 +51,7 @@ export async function loadFacadePBR(quality = {}) {
     return t;
   };
   FACADE.albedo = mk(A, true); FACADE.normal = mk(N, false);
+  for (const U of early.splice(0)) fill(U);
   return FACADE;
 }
 
@@ -70,6 +74,7 @@ export function facadePatch(mat, mode, { ground = 0, storey = 3.1, plinth = 0.45
     uRoofMap: { value: roof },
   };
   mat.userData.facade = U;
+  if (!FACADE.albedo) early.push(U);
   const wall = mode === 'wall', far = mode === 'far', nmap = !far && !low;
   const F = (v) => v.toFixed(4);
   mat.onBeforeCompile = (sh, r) => {
