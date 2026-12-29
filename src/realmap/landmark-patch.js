@@ -247,16 +247,32 @@ export function patchLandmarks(list, maidan, courtModel = false) {
 const about = (x, z, c, r) => x - c.x < r && c.x - x < r && z - c.z < r && c.z - z < r && Math.hypot(x - c.x, z - c.z) < r;
 const ringed = (ring) => {
   const xs = ring.map((p) => p[0]), zs = ring.map((p) => p[1]), x0 = Math.min(...xs) - 1, x1 = Math.max(...xs) + 1, z0 = Math.min(...zs) - 1, z1 = Math.max(...zs) + 1;
-  return (x, z) => x > x0 && x < x1 && z > z0 && z < z1 && inside(ring, x, z);
+  return Object.assign((x, z) => x > x0 && x < x1 && z > z0 && z < z1 && inside(ring, x, z), { box: [x0, z0, x1, z1] });
 };
 // The far boxes of a house may be cut in two along a road, so the plot of a police station itself says which go.
 const policePlot = ({ x, z, yaw, w, d }) => { const c = Math.cos(yaw), s = Math.sin(yaw), at = (a, v) => [x + a * c + v * s, z - a * s + v * c]; return [at(-w / 2, 0), at(w / 2, 0), at(w / 2, -d), at(-w / 2, -d)]; };
 const policePlots = POLICE_PLOTS.map(policePlot).map(ringed), inCityBlock = [...Object.values(CITY_BLOCKS).map(ringed), ...policePlots], inGolghar = ringed(GOLGHAR_PARK);
 // The shop boards and roof tanks of the houses that made room for a police station would hang in the air.
 export const onPolicePlot = (x, z) => policePlots.some((within) => within(x, z)) || POLICE_PLOTS.some((P) => P.clear.some(([a, b, r]) => Math.hypot(a - x, b - z) < r * .8));
+// The 64 m squares that any of the tests below can reach: nine boxes in ten stand in none of them.
+const SQ = 64, SIDE = 1024, square = (v) => Math.floor(v / SQ) + SIDE / 2;
+let touched = null;
+function squares() {
+  if (touched) return touched;
+  touched = new Uint8Array(SIDE * SIDE);
+  const mark = (x0, z0, x1, z1) => { for (let i = square(x0 - 1); i <= square(x1 + 1); i++) touched.fill(1, i * SIDE + square(z0 - 1), i * SIDE + square(z1 + 1) + 1); };
+  const round = (x, z, r) => mark(x - r, z - r, x + r, z + r);
+  for (const L of LANDMARK_SPECS) round(L.x, L.z, 8);
+  for (const c of LANDMARK_CLEAR) round(c.x, c.z, c.r);
+  for (const { box } of [...inCityBlock, inGolghar]) mark(...box);
+  round(-1224, -1486, 22); mark(80, 295, 221, 506); mark(-556, 174, -43, 841);   // isCourtMain, conventionWing, maidanContains
+  return touched;
+}
 export function patchOverview(bounds, maidan, courtModel = false) {
+  const near = squares();
   for (let i = 0; i + 5 < bounds.length; i += 6) {
     const cx = (bounds[i] + bounds[i + 2]) / 20, cz = (bounds[i + 1] + bounds[i + 3]) / 20;
+    const a = square(cx), b = square(cz); if (a < 0 || b < 0 || a >= SIDE || b >= SIDE || !near[a * SIDE + b]) continue;
     for (const L of LANDMARK_SPECS) if (about(cx, cz, L, 8)) bounds[i + 4] = Math.round((PLINTH + L.floors * FH) * 10);
     if (courtModel && isCourtMain(cx, cz, (bounds[i + 2] - bounds[i]) / 10)) bounds[i + 4] = -1;
     if (conventionWing(bounds[i]/10,bounds[i+1]/10,bounds[i+2]/10,bounds[i+3]/10,true)) bounds[i+4] = 0;
