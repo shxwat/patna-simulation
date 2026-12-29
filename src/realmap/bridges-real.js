@@ -84,15 +84,50 @@ function pointAt(d, s) {
   const t = (s - d.s[i]) / (d.s[i + 1] - d.s[i] || 1), a = d.p[i], b = d.p[i + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
   return { x: a[0] + (b[0] - a[0]) * t, z: a[1] + (b[1] - a[1]) * t, y: d.y ? d.y[i] + (d.y[i + 1] - d.y[i]) * t : 0, tx: (b[0] - a[0]) / L, tz: (b[1] - a[1]) / L };
 }
-// nearest arc length on a deck to (x, z)
-export function deckNearest(d, x, z) {
-  let bs = 0, bd = Infinity;
-  for (let i = 0; i + 1 < d.p.length; i++) {
-    const a = d.p[i], b = d.p[i + 1], ax = a[0], az = a[1], bx = b[0], bz = b[1], dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1;
-    const t = clamp(((x - ax) * dx + (z - az) * dz) / L2, 0, 1), dd = (x - ax - dx * t) ** 2 + (z - az - dz * t) ** 2;
-    if (dd < bd) { bd = dd; bs = d.s[i] + t * (d.s[i + 1] - d.s[i]); }
+// The segments of a line as plain numbers, with a box round every sixteen of them.
+const RUN = 16, runsOf = new WeakMap();
+function runs(p) {
+  let r = runsOf.get(p);
+  if (r) return r;
+  const n = Math.max(0, p.length - 1), seg = new Float64Array(n * 5), box = new Float64Array(Math.ceil(n / RUN) * 4);
+  for (let i = 0; i < n; i++) {
+    const ax = p[i][0], az = p[i][1], bx = p[i + 1][0], bz = p[i + 1][1], dx = bx - ax, dz = bz - az, o = i * 5, b = (i / RUN | 0) * 4;
+    seg[o] = ax; seg[o + 1] = az; seg[o + 2] = dx; seg[o + 3] = dz; seg[o + 4] = dx * dx + dz * dz || 1;
+    if (i % RUN === 0) { box[b] = box[b + 1] = Infinity; box[b + 2] = box[b + 3] = -Infinity; }
+    box[b] = Math.min(box[b], ax, bx); box[b + 1] = Math.min(box[b + 1], az, bz); box[b + 2] = Math.max(box[b + 2], ax, bx); box[b + 3] = Math.max(box[b + 3], az, bz);
   }
-  return { s: bs, d: Math.sqrt(bd) };
+  runsOf.set(p, r = { n, seg, box });
+  return r;
+}
+// nearest arc length on a deck to (x, z); past `most` metres the answer only says that it is further. The line of a deck
+// does not change once it has its arc lengths. Whole boxes that lie further off than a segment already seen are passed over.
+export function deckNearest(d, x, z, most = Infinity) {
+  const { n, seg, box } = runs(d.p), blocks = box.length / 4;
+  let first = 0, least = Infinity;
+  for (let b = 0; b < blocks; b++) { const away = boxAway(box, b * 4, x, z); if (away < least) { least = away; first = b; } }
+  if (least > most * most + 1e-3) return { s: 0, d: Infinity };
+  let reach = Infinity;
+  for (let i = first * RUN, e = Math.min(n, i + RUN); i < e; i++) {
+    const o = i * 5, px = x - seg[o], pz = z - seg[o + 1], dx = seg[o + 2], dz = seg[o + 3], t = Math.max(0, Math.min(1, (px * dx + pz * dz) / seg[o + 4]));
+    const ex = px - dx * t, ez = pz - dz * t, dd = ex * ex + ez * ez;
+    if (dd < reach) reach = dd;
+  }
+  reach += 1e-3 + reach * 1e-9;
+  let bi = -1, bt = 0, bd = Infinity;
+  for (let b = 0; b < blocks; b++) {
+    if (boxAway(box, b * 4, x, z) > reach) continue;
+    for (let i = b * RUN, e = Math.min(n, i + RUN); i < e; i++) {
+      const o = i * 5, px = x - seg[o], pz = z - seg[o + 1], dx = seg[o + 2], dz = seg[o + 3], t = Math.max(0, Math.min(1, (px * dx + pz * dz) / seg[o + 4]));
+      const ex = px - dx * t, ez = pz - dz * t, dd = ex * ex + ez * ez;
+      if (dd < bd) { bd = dd; bi = i; bt = t; }
+    }
+  }
+  return { s: bi < 0 ? 0 : d.s[bi] + bt * (d.s[bi + 1] - d.s[bi]), d: Math.sqrt(bd) };
+}
+// squared distance from (x, z) to box o
+function boxAway(box, o, x, z) {
+  const dx = x < box[o] ? box[o] - x : x > box[o + 2] ? x - box[o + 2] : 0, dz = z < box[o + 1] ? box[o + 1] - z : z > box[o + 3] ? z - box[o + 3] : 0;
+  return dx * dx + dz * dz;
 }
 
 // join bridge pieces that continue each other into chains
@@ -335,13 +370,21 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
       if (A.tier && C.tier) continue; // fixed separation along the common alignment
       if (ba[1] < bb[0] || bb[1] < ba[0] || ba[3] < bb[2] || bb[3] < ba[2]) continue;
       const shared = new Set(A.nodes || []); if ([...(C.nodes || [])].some(n => shared.has(n))) continue;
-      for (let i = 0; i + 1 < A.p.length; i++) for (let j = 0; j + 1 < C.p.length; j++) {
-        const [ax, az] = A.p[i], [bx, bz] = A.p[i + 1], [cx, cz] = C.p[j], [dx, dz] = C.p[j + 1];
-        const rx = bx - ax, rz = bz - az, qx = dx - cx, qz = dz - cz, den = rx * qz - rz * qx;
-        if (Math.abs(den) < 1e-9) continue;
-        const t = ((cx - ax) * qz - (cz - az) * qx) / den, u = ((cx - ax) * rz - (cz - az) * rx) / den;
-        if (t < 0 || t > 1 || u < 0 || u > 1) continue;
-        hits.push([A, A.s[i] + (A.s[i + 1] - A.s[i]) * t, C, C.s[j] + (C.s[j + 1] - C.s[j]) * u, ax + rx * t, az + rz * t]);
+      const { n, seg, box } = runs(C.p);
+      for (let i = 0; i + 1 < A.p.length; i++) {
+        const [ax, az] = A.p[i], [bx, bz] = A.p[i + 1], rx = bx - ax, rz = bz - az;
+        const x0 = Math.min(ax, bx) - 1, x1 = Math.max(ax, bx) + 1, z0 = Math.min(az, bz) - 1, z1 = Math.max(az, bz) + 1;
+        if (x1 < bb[0] || x0 > bb[1] || z1 < bb[2] || z0 > bb[3]) continue;
+        for (let o = 0; o < box.length; o += 4) {   // sixteen segments of the other deck at a time
+          if (x1 < box[o] || x0 > box[o + 2] || z1 < box[o + 1] || z0 > box[o + 3]) continue;
+          for (let j = o / 4 * RUN, e = Math.min(n, j + RUN); j < e; j++) {
+            const cx = seg[j * 5], cz = seg[j * 5 + 1], qx = seg[j * 5 + 2], qz = seg[j * 5 + 3], den = rx * qz - rz * qx;
+            if (Math.abs(den) < 1e-9) continue;
+            const t = ((cx - ax) * qz - (cz - az) * qx) / den, u = ((cx - ax) * rz - (cz - az) * rx) / den;
+            if (t < 0 || t > 1 || u < 0 || u > 1) continue;
+            hits.push([A, A.s[i] + (A.s[i + 1] - A.s[i]) * t, C, C.s[j] + (C.s[j + 1] - C.s[j]) * u, ax + rx * t, az + rz * t]);
+          }
+        }
       }
     }
     for (const [A, sa, C, sc, x, z] of hits) {
@@ -701,7 +744,7 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
         F.forEach((f, i) => {
           if (f.x + reach < o.x0 || f.x - reach > o.x1 || f.z + reach < o.z0 || f.z - reach > o.z1) return;
           for (const u of [-e, -e / 2, 0, e / 2, e]) {
-            const near = deckNearest(o.d, f.x + f.lx * u, f.z + f.lz * u);
+            const near = deckNearest(o.d, f.x + f.lx * u, f.z + f.lz * u, o.d.hwV + .2);
             if (near.d > o.d.hwV + .2 || Math.abs(pointAt(o.d, near.s).y - f.y) > .5) continue;
             let j = 0; while (j < o.sink.length - 1 && o.d.s[j] < near.s) j++;
             sink[i] = Math.max(sink[i], Math.max(o.sink[j], o.sink[Math.max(0, j - 1)]) + SINK);
@@ -715,7 +758,7 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
   }
   // Twin carriageways that touch share one crash barrier. The longer deck builds it.
   const barrierShared = (d, [x0, y, z0], [x1, , z1]) => (beside.get(d) || []).some((o) => {
-    const x = (x0 + x1) / 2, z = (z0 + z1) / 2, near = deckNearest(o, x, z);
+    const x = (x0 + x1) / 2, z = (z0 + z1) / 2, near = deckNearest(o, x, z, o.hwV + BAR);
     // the Kurji decks overlap at one end: the shorter one's railing would stand on the longer one's asphalt
     if (nearKurjiBridge(x, z) && o.len > d.len && near.d < o.hwV - BAR / 2 && near.s > 1 && near.s < o.len - 1 && Math.abs(pointAt(o, near.s).y - y) < .3) return true;
     return Math.abs(near.d - (o.hwV - BAR / 2)) < BAR * .7 && near.s > 1 && near.s < o.len - 1 && Math.abs(pointAt(o, near.s).y - y) < .3;
@@ -932,7 +975,7 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
     // Over the Ganga Path: two frames in a row on each side of the bridge, on both carriageways. The disc faces the traffic.
     for (const c of cws) {
       let i = 0, best = 1e9;
-      for (let k = 0; k < c.n; k++) { const p = c.at(k, 1.6), n = deckNearest(jp, p.x, p.z); if (n.d < best && n.s < jp.truss[0] + 200) { best = n.d; i = k; } }
+      for (let k = 0; k < c.n; k++) { const p = c.at(k, 1.6), n = deckNearest(jp, p.x, p.z, best); if (n.d < best && n.s < jp.truss[0] + 200) { best = n.d; i = k; } }
       if (best > 15) continue;
       for (const [off, first] of [[-37, true], [-24, false], [24, false], [37, false]]) {
         let k = i; while (k > 1 && k < c.n - 2 && Math.abs(c.s[k] - c.s[i]) < Math.abs(off)) k += Math.sign(off);
@@ -954,7 +997,7 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
     for (const left of [700, 400, 200]) { const q = pointAt(jp, E - left), u = -(jp.hwV - .2);
       signs.push({ lines: ['आगे रास्ता बंद है', `ROAD CLOSED · ${left} m`], x: q.x - q.tz * u, y: q.y + 1, z: q.z + q.tx * u, yaw: Math.atan2(-q.tx, -q.tz), w: 3, h: 1.25, bg: '#a3271d', post: true }); }
     for (let k = 0; k < 9; k++) { const q = pointAt(jp, E - 62 + k * 6.5), u = -4.2 + k * .5; drum(T.get(q.x, q.z, 'setu'), columns, q.x - q.tz * u, q.y, q.z + q.tx * u); }
-    const bankClear = (x, z, r) => deckNearest(jp, x, z).d > r + 6 && !rail.tracks.some((track) => track.points.some(([a, b], i) => i % 2 === 0 && Math.abs(a - x) < 60 && Math.hypot(a - x, b - z) < r + 9));
+    const bankClear = (x, z, r) => deckNearest(jp, x, z, r + 6).d > r + 6 && !rail.tracks.some((track) => track.points.some(([a, b], i) => i % 2 === 0 && Math.abs(a - x) < 60 && Math.hypot(a - x, b - z) < r + 9));
     farGround = () => farBank((x, z) => T.get(x, z, 'setu'), tAt, (x, z) => !water(x, z) && land.classAt(x, z) !== 1, bankClear);
   }
   let farGround = null;
