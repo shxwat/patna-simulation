@@ -8,6 +8,8 @@
 //  emissive: RGB = night emission of the window glass, A = room mask (interior mapping behind clear glass)
 import * as THREE from 'three';
 import { rng } from '../core/geo.js';
+import { startOrder } from '../core/start-order.js';
+import { packAtlas } from './atlas-pack.js';
 
 export const CELLS = 8, CPX = 256, CELL_M = 3.2;
 const PX = CPX / CELL_M, SIZE = CELLS * CPX;
@@ -33,7 +35,35 @@ export function cellUV([c, r], v0 = 0, v1 = 1) {
   return [u0, bot + (top - bot) * v0, u1, bot + (top - bot) * v1];
 }
 
+// The three textures come back at once and are filled when the sheets are packed. The page paints the sheets (a canvas of a
+// worker cuts the torn notices without smoothing their edges); atlas-worker.js reads and joins them beside it.
 export function buildAtlas({ low = false } = {}) {
+  const texture = (colour) => {
+    const t = new THREE.DataTexture(null, 1, 1, THREE.RGBAFormat);
+    t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
+    t.anisotropy = low ? 4 : 8; if (colour) t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  };
+  const atlas = { map: texture(true), emissive: texture(true), surf: texture(false) };
+  const show = (packed) => { for (const name of ['map', 'emissive', 'surf']) { atlas[name].image = packed[name]; atlas[name].needsUpdate = true; } };
+  const sheets = paintAtlas({ low });
+  startOrder.picture(packBeside(sheets).catch(() => packAtlas(sheets)).then(show), Promise.resolve()).catch((error) => console.error('[facades]', error));
+  return atlas;
+}
+
+async function packBeside(sheets) {
+  const names = Object.keys(sheets), copies = await Promise.all(names.map((name) => createImageBitmap(sheets[name])));
+  const worker = new Worker(new URL('./atlas-worker.js', import.meta.url), { type: 'module' });
+  try {
+    return await new Promise((done, failed) => {
+      worker.onmessage = ({ data }) => data.error ? failed(new Error(data.error)) : done(data);
+      worker.onerror = (event) => { event.preventDefault?.(); failed(new Error('atlas worker')); };
+      worker.postMessage(Object.fromEntries(names.map((name, i) => [name, copies[i]])), copies);
+    });
+  } finally { worker.terminate(); }
+}
+
+export function paintAtlas({ low = false } = {}) {
   const K = low ? 1 : 2;   // colour map supersampling
   const mk = (k = 1) => { const c = document.createElement('canvas'); c.width = c.height = SIZE * k; const g = c.getContext('2d', { willReadFrequently: true }); g.scale(k, k); return g; };
   const C = mk(K), M = mk(), E = mk(), I = mk(), S = mk(), H = mk();   // I = room mask: 1 where a room shows through clear glass
@@ -636,25 +666,8 @@ export function buildAtlas({ low = false } = {}) {
     }
   }
 
-  // pack an RGB canvas + a mask canvas (as alpha; canvases premultiply, so alpha travels separately)
-  const pack = (ctx, mask) => {
-    const n = ctx.canvas.width;
-    const c = ctx.getImageData(0, 0, n, n).data;
-    let m = mask.canvas;
-    if (m.width !== n) { const up = document.createElement('canvas'); up.width = up.height = n; const ug = up.getContext('2d', { willReadFrequently: true }); ug.drawImage(m, 0, 0, n, n); m = up; }
-    const md = m.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, n, n).data;
-    const to = new Uint32Array(c.buffer, c.byteOffset, n * n), from = new Uint32Array(md.buffer, md.byteOffset, n * n);
-    for (let i = 0; i < to.length; i++) to[i] = to[i] & 0xffffff | from[i] << 24;   // alpha = the red of the mask
-    const t = new THREE.DataTexture(new Uint8Array(c.buffer, c.byteOffset, c.byteLength), n, n, THREE.RGBAFormat);
-    t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
-    t.anisotropy = low ? 4 : 8; t.needsUpdate = true;
-    return t;
-  };
-  const map = pack(C, M); map.colorSpace = THREE.SRGBColorSpace;
-  // emissive alpha = room mask (interior mapping behind the glass, see patchWalls)
-  const emissive = pack(E, I); emissive.colorSpace = THREE.SRGBColorSpace;
-  const surf = pack(S, H);
-  return { map, emissive, surf, canvas: C.canvas };
+  // colour and mask are painted apart (canvases premultiply); atlas-pack.js joins them
+  return Object.fromEntries(Object.entries({ C, M, E, I, S, H }).map(([name, g]) => [name, g.canvas]));
 }
 
 function shadeHex(hex, k) {
