@@ -234,8 +234,9 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
   // The city bake marked both ends of every bridge way 'ground'. An end that only meets other deck pieces (no street
   // vertex there) is a joint in the deck, not a landing: forcing it to the ground dipped flyovers to the road mid-span.
   const streetAt = new Set();
-  for (const s of streets || []) if (!s.br) for (const [x, z] of s.pts) streetAt.add(Math.round(x) + ',' + Math.round(z));
-  const nearStreet = ([x, z]) => { for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (streetAt.has((Math.round(x) + a) + ',' + (Math.round(z) + b))) return true; return false; };
+  const metre = (x, z) => x * 1000003 + z;
+  for (const s of streets || []) if (!s.br) for (const [x, z] of s.pts) streetAt.add(metre(Math.round(x), Math.round(z)));
+  const nearStreet = ([x, z]) => { for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (streetAt.has(metre(Math.round(x) + a, Math.round(z) + b))) return true; return false; };
   const deckNodes = new Map();
   for (const b of osm.bridges) if (b.k === 'road' && !b.foot) for (const n of b.nodes || []) deckNodes.set(n, (deckNodes.get(n) || 0) + 1);
   // The station builds its own footbridges and stairs over the platforms.
