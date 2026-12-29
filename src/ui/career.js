@@ -1,4 +1,5 @@
-import { label, fresh, restore, saveKey } from '../gameplay/career-save.js';
+import { label, fresh, restore } from '../gameplay/career-save.js';
+import { account } from './account.js';
 import { trapFocus } from './focus.js';
 import { checkpoints, earnings, resumeAct } from '../story/progress.js';
 import { storyMode } from '../story/enabled.js';
@@ -21,23 +22,28 @@ const figures = (id) => {
 
 export function createCareer(game) {
   const { hud } = game;
-  let s = fresh(),
+  let s, saved, pausedRun, slot;
+  function read() {
+    s = fresh();
     saved = true;
-  try {
-    s = restore(localStorage.getItem(saveKey));
-  } catch {
-    saved = false;
+    slot = account.slot;
+    try {
+      s = restore(localStorage.getItem(slot));
+    } catch {
+      saved = false;
+    }
+    // Keep the original run in its usual save slot so older builds can still resume it.
+    pausedRun = s.run && s.run.id !== 'arrival' ? s.run : null;
+    if (pausedRun) {
+      s.run = restore(JSON.stringify({ ...s, run: s.arrivalCheckpoint })).run;
+      if (s.run?.id !== 'arrival') s.run = null;
+      delete s.arrivalCheckpoint;
+    }
+    const resume = resumeAct(s);
+    if (resume && !s.run) s.run = { id: 'arrival', i: 0, left: 0, elapsed: 0, hits: 0, scene: resume };
+    if (s.run) s.run.scene = resume;
   }
-  // Keep the original run in its usual save slot so older builds can still resume it.
-  let pausedRun = s.run && s.run.id !== 'arrival' ? s.run : null;
-  if (pausedRun) {
-    s.run = restore(JSON.stringify({ ...s, run: s.arrivalCheckpoint })).run;
-    if (s.run?.id !== 'arrival') s.run = null;
-    delete s.arrivalCheckpoint;
-  }
-  const resume = resumeAct(s);
-  if (resume && !s.run) s.run = { id: 'arrival', i: 0, left: 0, elapsed: 0, hits: 0, scene: resume };
-  if (s.run) s.run.scene = resume;
+  read();
   const arrivalComplete = () => s.act1Complete === true;
   // With the story hidden an unfinished act stays in the save, and free roam goes on beside it.
   const roaming = () => !storyMode || (arrivalComplete() && !s.run);
@@ -45,19 +51,20 @@ export function createCareer(game) {
     return startCineChapter(arrivalComplete() && !s.run, s.run?.scene);
   }
   function save() {
+    if (account.leaving) return;
     if (roaming() && !storyPlaying) {
       const pose = game.safeFootPose?.();
       if (pose) s.freePose = pose;
     }
+    s.at = Date.now();
+    const full = pausedRun ? { ...s, run: pausedRun, arrivalCheckpoint: s.run } : s;
     try {
-      localStorage.setItem(
-        saveKey,
-        JSON.stringify(pausedRun ? { ...s, run: pausedRun, arrivalCheckpoint: s.run } : s)
-      );
+      localStorage.setItem(slot, JSON.stringify(full));
       saved = true;
     } catch {
       saved = false;
     }
+    account.keep(slot, full);
   }
   const panel = document.createElement('section');
   panel.id = 'career';
@@ -302,6 +309,11 @@ export function createCareer(game) {
   }
   window.addEventListener('pagehide', () => {
     if (active) save();
+    account.flush();
+  });
+  // Another player on the title: their save. Once the game runs it stays with the one it began with.
+  account.onChange(() => {
+    if (!active && account.slot !== slot) read();
   });
   return {
     toggle,
