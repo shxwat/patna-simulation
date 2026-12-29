@@ -15,21 +15,21 @@ const SQ2 = Math.SQRT2;
 
 // two-pass chamfer distance (metres) to the nearest seed node
 function chamfer(seed, NX, NZ, G) {
-  const N = NX * NZ, d = new Float32Array(N), A = G, B = G * SQ2;
-  for (let k = 0; k < N; k++) d[k] = seed[k] ? 0 : 1e9;
-  for (let i = 0, k = 0; i < NX; i++) for (let j = 0; j < NZ; j++, k++) {
+  // a margin of far nodes round the grid, so that no node has to ask whether it lies on the edge
+  const N = NX * NZ, W = NZ + 2, d = new Float32Array(W * (NX + 2)).fill(1e9), out = new Float32Array(N), A = G, B = G * SQ2;
+  for (let i = 0, k = 0; i < NX; i++) for (let j = 0, o = (i + 1) * W + 1; j < NZ; j++, k++, o++) if (seed[k]) d[o] = 0;
+  for (let i = 1; i <= NX; i++) for (let k = i * W + 1, e = k + NZ; k < e; k++) {
     let v = d[k], w; if (v === 0) continue;
-    if (i > 0) { const u = k - NZ; if ((w = d[u] + A) < v) v = w; if (j > 0 && (w = d[u - 1] + B) < v) v = w; if (j < NZ - 1 && (w = d[u + 1] + B) < v) v = w; }
-    if (j > 0 && (w = d[k - 1] + A) < v) v = w;
+    if ((w = d[k - W] + A) < v) v = w; if ((w = d[k - W - 1] + B) < v) v = w; if ((w = d[k - W + 1] + B) < v) v = w; if ((w = d[k - 1] + A) < v) v = w;
     d[k] = v;
   }
-  for (let i = NX - 1, k = N - 1; i >= 0; i--) for (let j = NZ - 1; j >= 0; j--, k--) {
+  for (let i = NX; i > 0; i--) for (let e = i * W + 1, k = e + NZ - 1; k >= e; k--) {
     let v = d[k], w; if (v === 0) continue;
-    if (i < NX - 1) { const u = k + NZ; if ((w = d[u] + A) < v) v = w; if (j > 0 && (w = d[u - 1] + B) < v) v = w; if (j < NZ - 1 && (w = d[u + 1] + B) < v) v = w; }
-    if (j < NZ - 1 && (w = d[k + 1] + A) < v) v = w;
+    if ((w = d[k + W] + A) < v) v = w; if ((w = d[k + W - 1] + B) < v) v = w; if ((w = d[k + W + 1] + B) < v) v = w; if ((w = d[k + 1] + A) < v) v = w;
     d[k] = v;
   }
-  return d;
+  for (let i = 0; i < NX; i++) out.set(d.subarray((i + 1) * W + 1, (i + 1) * W + 1 + NZ), i * NZ);
+  return out;
 }
 
 export class RiverModel {
