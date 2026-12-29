@@ -7,32 +7,41 @@ import { bedHalf, joinRuns, plantedMedians, underRamp } from './planted-median.j
 
 const ELEVATED=/flyover|bridge|underpass|atal path/i;
 
+// Every piece of street on the ground, along its traffic, and where it is.
+function streetPieces(world) {
+  const index=new SpatialGrid(40), all=[];
+  for(const road of world.streets){
+    if(road.br)continue;
+    const pts=road.ow===-1?road.pts.slice().reverse():road.pts, half=streetWidth(road)/2;
+    for(let i=1;i<pts.length;i++){
+      const [x,z]=pts[i-1],[u,v]=pts[i],len=Math.hypot(u-x,v-z);
+      if(len<.1)continue;
+      const seg={x,z,tx:(u-x)/len,tz:(v-z)/len,len,road,half,box:[Math.min(x,u),Math.min(z,v),Math.max(x,u),Math.max(z,v)]};
+      index.addBox(...seg.box,seg); all.push(seg);
+    }
+  }
+  return {index,all};
+}
+
 // Fit the separator between mapped pairs, rather than putting a wall on a
 // two-way centreline. In left-hand traffic the median is on the driver's right.
 // main(road) picks the roads, minGap..maxGap is the clear strip between the two carriageways. Calls run(points, segment)
 // for every unbroken stretch, points being [x, y, z, gap] every 1.25 m or less.
-export function medianRuns(world,{main,minGap,maxGap},emit) {
-  const index=new SpatialGrid(40), candidates=[], nearby=new Set();
-  for(const road of world.streets){
-    if(road.br)continue;
-    const pts=road.ow===-1?road.pts.slice().reverse():road.pts;
-    for(let i=1;i<pts.length;i++){
-      const [x,z]=pts[i-1],[u,v]=pts[i],len=Math.hypot(u-x,v-z);
-      if(len<.1)continue;
-      const seg={x,z,tx:(u-x)/len,tz:(v-z)/len,len,road,half:streetWidth(road)/2};
-      index.addBox(Math.min(x,u),Math.min(z,v),Math.max(x,u),Math.max(z,v),seg);
-      if(road.ow && main(road) && !road.crossSection && !ELEVATED.test(road.name||'')){
-        seg.main=true;
-        if(seg.tx>0 || (seg.tx===0 && seg.tz>0))candidates.push(seg);
-      }
-    }
+export function medianRuns(world,{main,minGap,maxGap,pieces=streetPieces(world)},emit) {
+  // the carriageways that can have a partner have an index of their own: most points find none in it and are done
+  const {index,all}=pieces, pairs=new SpatialGrid(40), candidates=[], nearby=new Set(), partners=new Set();
+  for(const seg of all){
+    const {road}=seg;
+    if(!(road.ow && main(road) && !road.crossSection && !ELEVATED.test(road.name||'')))continue;
+    pairs.addBox(...seg.box,seg);
+    if(seg.tx>0 || (seg.tx===0 && seg.tz>0))candidates.push(seg);
   }
   function medianAt(s,t){
     const x=s.x+t*s.tx,z=s.z+t*s.tz;
-    nearby.clear();index.around(x,z,26,nearby);
+    partners.clear();pairs.around(x,z,26,partners);
     let best=Infinity, pair;
-    for(const b of nearby){
-      if(!b.main || b.road===s.road || b.road.cls!==s.road.cls || s.tx*b.tx+s.tz*b.tz>-.975)continue;
+    for(const b of partners){
+      if(b.road===s.road || b.road.cls!==s.road.cls || s.tx*b.tx+s.tz*b.tz>-.975)continue;
       if(s.road.name && b.road.name && s.road.name!==b.road.name)continue;
       const along=(x-b.x)*b.tx+(z-b.z)*b.tz;
       if(along<-.3 || along>b.len+.3)continue;
@@ -49,6 +58,7 @@ export function medianRuns(world,{main,minGap,maxGap},emit) {
     // Bailey Road: cars turn round behind the end of the divider and need its first metres to straighten up.
     if(Math.hypot(px+1776,pz+3714.5)<6)return;
     // Leave junctions, ramps, marked cross streets and service accesses open.
+    nearby.clear();index.around(x,z,26,nearby);
     for(const b of nearby){
       if(b.road===s.road || b.road===pair.road)continue;
       const dx=px-b.x,dz=pz-b.z;
@@ -97,8 +107,8 @@ class MedianWalls {
 }
 
 export function cityMedians(world,{low=false}={}) {
-  const strips=[], barrierPlacements=[], walls=new MedianWalls(world);
-  medianRuns(world,{main:road=>road.cls<=1,minGap:-.5,maxGap:4.5},(run,s)=>{
+  const strips=[], barrierPlacements=[], walls=new MedianWalls(world), pieces=streetPieces(world);
+  medianRuns(world,{pieces,main:road=>road.cls<=1,minGap:-.5,maxGap:4.5},(run,s)=>{
     // the Kurji - Digha road has its own low black and yellow block, with level stretches between (kurji-divider.js)
     if(world.underpass?.list.length && /^ashok rajpath$/i.test(s.road.name||'') && run[0][0]>2380 && run[0][0]<3080 &&
        run[0][2]<DIVIDER.zMax+10 && run[0][2]>DIVIDER.zMin)return;
@@ -110,13 +120,13 @@ export function cityMedians(world,{low=false}={}) {
   });
   // The town's two-lane one-way pairs (Boring Road and its like) are parted by a planted bed.
   const beds=[], narrow=[];
-  medianRuns(world,{main:road=>road.cls===2,minGap:1.7,maxGap:7},(run,s)=>beds.push({run,name:s.road.name||'Street'}));
+  medianRuns(world,{pieces,main:road=>road.cls===2,minGap:1.7,maxGap:7},(run,s)=>beds.push({run,name:s.road.name||'Street'}));
   for(const {run,name} of joinRuns(world,beds)){
     strips.push({name,points:run,planted:true});
     walls.add(run,bedHalf(run),.46,bedHalf(run)+.75);
   }
   // Where the two carriageways leave no room for a bed the road still has its divider: the same thin wall of blocks.
-  medianRuns(world,{main:road=>road.cls===2,minGap:-.8,maxGap:1.7},(run,s)=>{
+  medianRuns(world,{pieces,main:road=>road.cls===2,minGap:-.8,maxGap:1.7},(run,s)=>{
     const free=run.map(p=>!walls.contains(p[0],p[2]));   // a bed was carried on through here
     for(let a=0;a<run.length;a++){
       if(!free[a])continue;
