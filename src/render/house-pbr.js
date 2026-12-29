@@ -8,18 +8,17 @@
 // near walls ('wall', class weights from the facade atlas), the plain detail mesh ('detail') and the far
 // LOD blocks ('far'). No extra meshes or draw calls: it is all in the fragment shader.
 import * as THREE from 'three';
+import { loadImage } from '../core/net.js';
 
 const ROOT = new URL('../../', import.meta.url).href;
 export const LAYERS = ['painted_plaster_wall', 'grey_plaster_02', 'red_bricks_04', 'concrete_wall_008', 'painted_metal_shutter'];
 const TILE_M = [2.0, 1.0, 2.5, 2.71, 1.6];   // real size of each scan (metres per repeat)
 export const FACADE = { albedo: null, normal: null, means: [], scale: TILE_M.map((m) => 1 / m) };
 
-const img = (src) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => { if (i.src === src) rej(new Error('texture ' + src)); else i.src = src; }; i.crossOrigin = 'anonymous'; i.src = globalThis.__near?.(src) || src; });
-
 // Called from assets.js loadAll (awaited with the other textures).
 export async function loadFacadePBR(quality = {}) {
   const S = quality.low ? 512 : 1024, L = LAYERS.length;
-  const files = await Promise.all(LAYERS.flatMap((n) => ['diff', 'nor_gl', 'arm'].map((k) => img(`${ROOT}assets/tex/houses/${n}_${k}_1k.jpg`))));
+  const files = await Promise.all(LAYERS.flatMap((n) => ['diff', 'nor_gl', 'arm'].map((k) => loadImage(`${ROOT}assets/tex/houses/${n}_${k}_1k.jpg`))));
   const cv = document.createElement('canvas'); cv.width = cv.height = S;
   const g = cv.getContext('2d', { willReadFrequently: true });
   const read = (im) => { g.clearRect(0, 0, S, S); g.drawImage(im, 0, 0, S, S); return g.getImageData(0, 0, S, S).data; };

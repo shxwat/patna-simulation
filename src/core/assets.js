@@ -1069,11 +1069,19 @@ async function loadRoadFonts() {
   if (typeof FontFace === 'undefined' || typeof document === 'undefined') return;
   const faces = [['RXDeva', 'NotoSansDevanagari.ttf'], ['RXHwy', 'Overpass.ttf']];
   await Promise.all(faces.map(async ([family, file]) => {
-    const original = `url(${ROOT}assets/fonts/${file})`;
+    // Use the same idle timeout and alternate host as the road data.
     const packed = delivery.fonts?.[file];
-    const urls = packed ? `url(${ROOT}assets/fonts/${packed}) format("woff2"), ${original}` : original;
-    try { const f = new FontFace(family, urls, { weight: '100 900' }); await f.load(); document.fonts.add(f); }
-    catch (e) { console.warn('font', file, e.message); }
+    for (const name of packed ? [packed, file] : [file]) {
+      try {
+        const response = await fetch(ROOT + 'assets/fonts/' + name);
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        const face = new FontFace(family, await response.arrayBuffer(), { weight: '100 900' });
+        document.fonts.add(await face.load());
+        return;
+      } catch (error) {
+        if (name === file) console.warn('font', file, error.message);
+      }
+    }
   }));
 }
 

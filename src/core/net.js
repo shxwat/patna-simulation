@@ -57,11 +57,15 @@ function patch(Loader, describe, near) {
   Loader.prototype.load = function (url, onLoad, onProgress, onError) {
     if (/^(data|blob):/.test(url)) return load.call(this, url, onLoad, onProgress, onError);
     let tries = 0;
-    const attempt = () => load.call(this, (!tries && near?.(url)) || url, onLoad, onProgress, (event) => {
-      const error = describe(event, url);
-      if (tries < WAITS.length && passing(error)) pause(WAITS[tries++]).then(attempt);
-      else if (onError) onError(error); else console.error(error);
-    });
+    const attempt = () => {
+      const result = load.call(this, (!tries && near?.(url)) || url, onLoad, onProgress, (event) => {
+        const error = describe(event, url);
+        if (tries < WAITS.length && passing(error)) pause(WAITS[tries++]).then(attempt);
+        else if (onError) onError(error); else console.error(error);
+      });
+      if (near && !tries) globalThis.__watchImage?.(result, url);
+      return result;
+    };
     return attempt();
   };
 }
@@ -70,4 +74,19 @@ export function retryLoaders({ FileLoader, ImageLoader }) {
   // An <img> reports only an Event; give callers (and the failure screen) an error that names the file.
   patch(ImageLoader, (event, url) => event instanceof Error ? event : new Error('Could not load image ' + url),
     (url) => globalThis.__near?.(url));   // index.html: the nearer server, once; fetch() knows it by itself
+}
+
+// Images read back through a canvas must be CORS-clean on either host.
+export function loadImage(url) {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.crossOrigin = 'anonymous';
+    image.onload = () => resolve(image);
+    image.onerror = () => {
+      if (image.src === url) reject(new Error('Could not load image ' + url));
+      else image.src = url;
+    };
+    image.src = globalThis.__near?.(url) || url;
+    globalThis.__watchImage?.(image, url);
+  });
 }

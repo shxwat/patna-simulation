@@ -1,3 +1,4 @@
+import { loadImage } from '../core/net.js';
 import { delivery } from '../core/delivery.js';
 import { unpackBoxes } from './box-packing.js';
 import { joinRajpath } from './ashok-rajpath.js';
@@ -28,7 +29,7 @@ async function mapFetch(url) {
 }
 async function json(name, base = BASE) { const r = await mapFetch(base + name); if (!r.ok) throw new Error('missing ' + name); return r.json(); }
 async function image(name, base = BASE) {
-  const img = new Image(); img.src = base + name; await img.decode();
+  const img = await loadImage(base + name);
   const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
   const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0);
   const d = g.getImageData(0, 0, img.width, img.height).data, out = new Uint8Array(img.width * img.height);

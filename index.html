@@ -124,7 +124,10 @@
   addEventListener('error', (e) => {
     if (e.target instanceof HTMLScriptElement && e.target.type === 'module' && document.getElementById('loading')) window.__gpFatal(null, 'load');
   }, true);
-  addEventListener('DOMContentLoaded', () => {
+  // Module downloads can delay DOMContentLoaded indefinitely. Start the watchdog
+  // as soon as the loading UI has been parsed.
+  document.addEventListener('readystatechange', () => {
+    if (document.readyState !== 'interactive') return;
     const fill = document.getElementById('loadFill');
     let seen = '', since = performance.now(), slow = null;
     const watch = setInterval(() => {
@@ -135,7 +138,10 @@
       if (value !== seen) { seen = value; since = now; slow?.remove(); slow = null; return; }
       if (!slow && now - since > 45000) {
         slow = el('div', 'This is taking longer than usual. On a slow connection the first visit can take a few minutes.'); slow.className = 'slow';
-        const b = el('button', 'Reload'); b.type = 'button'; b.addEventListener('click', () => location.reload()); slow.append(b);
+        const b = el('button', 'Reload'); b.type = 'button'; b.addEventListener('click', () => {
+          try { if (window.__playAsked) sessionStorage.setItem('patna.play', '1'); } catch { /* storage disabled */ }
+          location.reload();
+        }); slow.append(b);
         loading.querySelector('.load')?.append(slow);
       }
     }, 1000);
@@ -143,30 +149,91 @@
 })();
 </script>
 <script>
-// A released build has a second address (deploy/cloudflare/build.mjs) that often answers from a much nearer server than the
-// game's own domain. When it answers in time, models, streets and pictures come from there; whatever it does not
-// deliver is asked for at the game's own domain as before.
+// Cloudflare publishes the same immutable asset tree at both addresses.
+// Only game data and decoder files may switch hosts, never modules or player requests.
 (() => {
   const host = window.__assetHost, folder = window.__assetFolder;
   if (!host || location.origin === host || !window.fetch) return;
-  const direct = window.fetch.bind(window), asked = new Map();
-  const near = window.__near = (url) => {   // the nearer address of a file, or null
-    if (!window.__nearHost) return null;
-    const { origin, pathname } = new URL(url, document.baseURI), before = asked.get(pathname), now = performance.now();
-    if (origin !== location.origin || !pathname.startsWith(folder)) return null;
-    asked.set(pathname, now);
-    return before && now - before < 20000 ? null : host + pathname;   // asked for again at once: the first try came to nothing
+  const direct = window.fetch.bind(window);
+  const lib = folder.slice(0, -'assets/'.length) + 'lib/';
+  const mirror = (url) => {
+    const { origin, pathname, search } = new URL(url, document.baseURI);
+    if (origin !== location.origin || !(pathname.startsWith(folder) ||
+        pathname.startsWith(lib + 'basis/') || pathname.startsWith(lib + 'draco/'))) return null;
+    return host + pathname + search;
   };
-  window.fetch = (input, init) => {
-    const request = input instanceof Request ? input : null, method = init?.method || request?.method || 'GET';
-    const url = method === 'GET' && init?.cache !== 'reload' && near(request ? request.url : String(input));
-    if (!url) return direct(input, init);
+  window.__near = url => window.__nearHost ? mirror(url) : null;
+
+  // Image elements bypass fetch. Switch a stuck image in place so Three's
+  // original listeners and LoadingManager still finish exactly once.
+  window.__watchImage = (image, url) => {
+    if (!image || image.complete || window.__boot?.downloaded) return;
+    const other = mirror(url);
+    if (!other) return;
+    const first = image.src;
+    const timer = setTimeout(() => {
+      if (!image.complete && image.src === first) image.src = first === other ? url : other;
+    }, 12000);
+    const clear = () => clearTimeout(timer);
+    image.addEventListener('load', clear, { once: true });
+    image.addEventListener('error', clear, { once: true });
+  };
+
+  // A successful HTTP status doesn't mean the file arrived. Until the initial
+  // download finishes, keep partial bytes private so fallback never mixes two
+  // transfers. Reset the deadline on each chunk, even on a very slow link.
+  async function download(input, init, signal, idle) {
+    const controller = new AbortController();
+    const cancel = () => controller.abort(signal.reason);
+    if (signal?.aborted) throw signal.reason;
+    signal?.addEventListener('abort', cancel, { once: true });
+    let timer;
+    const reset = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => controller.abort(new TypeError('Asset download stalled')), idle);
+    };
+    try {
+      reset();
+      const response = await direct(input, { ...init, signal: controller.signal });
+      if (!response.ok || !response.body) return response;
+      const reader = response.body.getReader(), chunks = [];
+      for (;;) {
+        reset();
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+      }
+      return new Response(new Blob(chunks), response);
+    } catch (error) {
+      if (controller.signal.aborted && !signal?.aborted) throw new TypeError('Asset download stalled');
+      throw error;
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', cancel);
+    }
+  }
+  window.fetch = async (input, init) => {
+    const request = input instanceof Request ? input : null;
+    const method = init?.method || request?.method || 'GET';
+    const other = method === 'GET' && mirror(request ? request.url : String(input));
+    if (!other) return direct(input, init);
     const signal = init?.signal || request?.signal;
-    return direct(url, { signal, credentials: 'omit' }).then((r) => r.ok ? r : direct(input, init), (error) => {
+    const nearby = window.__nearHost && init?.cache !== 'reload';
+    const remote = { signal, credentials: 'omit' };
+    const boot = !window.__boot?.downloaded && !/\.(mp4|webm|m4a|flac|ogg|wav)(\?|$)/i.test(other);
+    if (!boot && !nearby) return direct(input, init);
+    const get = (useMirror, idle) => {
+      const file = useMirror ? other : input, options = useMirror ? remote : init;
+      return boot ? download(file, options, signal, idle) : direct(file, options);
+    };
+    try {
+      const response = await get(nearby, 12000);
+      if (response.ok || (!nearby && response.status < 500)) return response;
+    } catch (error) {
       if (signal?.aborted) throw error;
-      window.__nearHost = '';
-      return direct(input, init);
-    });
+      // A single failed request must not disable the mirror for the whole city.
+    }
+    return get(!nearby, 30000);
   };
   const answer = direct(host + folder + 'ui/loading/slides.json', { method: 'HEAD', credentials: 'omit', cache: 'no-store' })
     .then((r) => { if (r.ok) window.__nearHost = host; }).catch(() => {});
@@ -459,7 +526,14 @@ body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:spawnRevea
     show.append(slide);
   });
   loading.querySelector('.loadHero').append(show);
-  const fetchSlides = (slides) => { for (const img of slides) if (!img.hasAttribute('src')) img.src = img.dataset.src; };
+  const fetchSlides = (slides) => {
+    for (const img of slides) if (!img.hasAttribute('src')) {
+      img.src = img.dataset.src;
+      window.__watchImage?.(img, img.dataset.src);
+    }
+  };
+  const poster = loading.querySelector('.loadHero > img');
+  window.__watchImage?.(poster, poster.src);
   const enter = window.__showSlides = () => {
     fetchSlides(show.querySelectorAll('img'));
     delete loading.dataset.landing; loading.dataset.entering = 'true';
