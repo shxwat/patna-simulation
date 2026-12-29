@@ -7,6 +7,7 @@
 //            A = ribbed metal shutter; whatever is left keeps the atlas colour
 //  emissive: RGB = night emission of the window glass, A = room mask (interior mapping behind clear glass)
 import * as THREE from 'three';
+import { beside } from '../core/beside.js';
 import { rng } from '../core/geo.js';
 import { startOrder } from '../core/start-order.js';
 import { packAtlas } from './atlas-pack.js';
@@ -53,14 +54,7 @@ export function buildAtlas({ low = false } = {}) {
 
 async function packBeside(sheets) {
   const names = Object.keys(sheets), copies = await Promise.all(names.map((name) => createImageBitmap(sheets[name])));
-  const worker = new Worker(new URL('./atlas-worker.js', import.meta.url), { type: 'module' });
-  try {
-    return await new Promise((done, failed) => {
-      worker.onmessage = ({ data }) => data.error ? failed(new Error(data.error)) : done(data);
-      worker.onerror = (event) => { event.preventDefault?.(); failed(new Error('atlas worker')); };
-      worker.postMessage(Object.fromEntries(names.map((name, i) => [name, copies[i]])), copies);
-    });
-  } finally { worker.terminate(); }
+  return beside(new URL('./atlas-worker.js', import.meta.url), Object.fromEntries(names.map((name, i) => [name, copies[i]])), () => packAtlas(sheets), copies);
 }
 
 export function paintAtlas({ low = false } = {}) {

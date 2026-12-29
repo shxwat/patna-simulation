@@ -12,3 +12,4 @@ self.onmessage = ({ data: rate }) => {
   const samples = strip(ambienceSamples(context));
   self.postMessage(samples, channels);
 };
+self.postMessage('here');

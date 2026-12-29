@@ -1,6 +1,8 @@
 // Offline synthesis of every ambience sample: noise beds, rain drop textures, birds, insects, frogs,
 // dogs, water lapping and oars. Rendered once into AudioBuffers when sound is first enabled
 // (no recordings, nothing downloaded). Event buffers use a low sample rate to keep init cheap.
+import { beside } from '../core/beside.js';
+
 const TAU = Math.PI * 2;
 
 // small deterministic PRNG so a session sounds the same each load (mulberry32)
@@ -207,20 +209,14 @@ export function ambienceSamples(ctx) {
     calls: birdCalls(ctx), insects: insectLoops(ctx), waves: waterLoops(ctx) };
 }
 // A quarter of a second of sums: a worker does them while the page goes on. Without one the page does them itself.
-export function synthesize(ctx) {
-  return new Promise((resolve, reject) => {
-    const here = () => { try { resolve(ambienceSamples(ctx)); } catch (error) { reject(error); } };
-    let worker;
-    try { worker = new Worker(new URL('./synth-worker.js', import.meta.url), { type: 'module' }); } catch { here(); return; }
-    const filled = (it) => {
-      if (Array.isArray(it)) return it.map(filled);
-      if (!it.data) return Object.fromEntries(Object.entries(it).map(([k, v]) => [k, filled(v)]));
-      const buffer = ctx.createBuffer(it.data.length, it.data[0].length, it.sampleRate);
-      it.data.forEach((d, i) => buffer.getChannelData(i).set(d));
-      return buffer;
-    };
-    worker.onmessage = ({ data }) => { worker.terminate(); resolve(filled(data)); };
-    worker.onerror = () => { worker.terminate(); here(); };
-    worker.postMessage(ctx.sampleRate);
-  });
+export async function synthesize(ctx) {
+  const filled = (it) => {
+    if (it.getChannelData) return it;   // made here
+    if (Array.isArray(it)) return it.map(filled);
+    if (!it.data) return Object.fromEntries(Object.entries(it).map(([k, v]) => [k, filled(v)]));
+    const buffer = ctx.createBuffer(it.data.length, it.data[0].length, it.sampleRate);
+    it.data.forEach((d, i) => buffer.getChannelData(i).set(d));
+    return buffer;
+  };
+  return filled(await beside(new URL('./synth-worker.js', import.meta.url), ctx.sampleRate, () => ambienceSamples(ctx)));
 }

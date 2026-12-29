@@ -1,5 +1,7 @@
 // Lays the pictures of the surface scans into the layers of two texture arrays, and measures each layer's mean colour in
 // linear light. Millions of numbers: scan-worker.js does it beside the page, the page itself only where that fails.
+import { beside } from '../core/beside.js';
+
 const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
 
 // files: three pictures (Blobs) per layer. ground: colour, normal, height; the mean is taken from every seventh pixel.
@@ -29,13 +31,4 @@ export async function layScans({ kind, size, files, raw }) {
   return { colour, normal, means };
 }
 
-export function scanLayers(job) {
-  return new Promise((resolve, reject) => {
-    const here = () => layScans(job).then(resolve, reject);
-    let worker;
-    try { worker = new Worker(new URL('./scan-worker.js', import.meta.url), { type: 'module' }); } catch { here(); return; }
-    worker.onmessage = ({ data }) => { worker.terminate(); if (data.error) here(); else resolve(data); };
-    worker.onerror = (event) => { event.preventDefault?.(); worker.terminate(); here(); };
-    worker.postMessage(job);
-  });
-}
+export const scanLayers = (job) => beside(new URL('./scan-worker.js', import.meta.url), job, () => layScans(job));

@@ -6,3 +6,4 @@ self.onmessage = async ({ data }) => {
     self.postMessage(layers, [layers.colour.buffer, layers.normal.buffer]);
   } catch (error) { self.postMessage({ error: String(error) }); }
 };
+self.postMessage('here');
