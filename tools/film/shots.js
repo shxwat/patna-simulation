@@ -20,32 +20,30 @@
   };
   F.street = street;
 
-  S.boat = { t: 5, settle: 3, set: async () => {
+  // the city's name, standing in the picture itself: what is in front of it hides it
+  F.word = async (text, height, shade = 'rgba(14,34,64,.6)', ink = '#fff') => {
+    if (!F.font) { F.font = await new FontFace('FilmTeko', 'url(/.captures/film/fonts/Teko.ttf)', { weight: '300 700' }).load(); document.fonts.add(F.font); }
+    const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = 2048; c.height = 900; g.font = '700 760px FilmTeko'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.shadowColor = shade; g.shadowBlur = 70; g.fillStyle = ink; g.fillText(text, 1024, 500); g.shadowBlur = 24; g.fillText(text, 1024, 500);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(height * 2048 / 900, height), new THREE.MeshBasicMaterial({ map: t, transparent: true, fog: false, toneMapped: false, depthWrite: false, side: THREE.DoubleSide })); m.renderOrder = 3; G.scene.add(m); return m;
+  };
+  S.boat = { t: 5, settle: 3, set: async (named = true) => {
     at('dawn', 5.62, { cloud: .3, fog: .06, wind: 1.6 }, 1.25);
     F.focus(2432, -1150); G.world.river?.cinemaLantern?.(true);
     F.lens = (t) => { const b = G.world.river.cinematicBoat(), u = smooth(t / 5), w = G.world.waterline?.() ?? -13, side = 11.5 - 5 * u, along = -5 + 3.2 * u, S0 = F.boatSide || 1;
       return { p: [b.x + S0 * side * b.dz + along * b.dx, w + .75 + .35 * u, b.z - S0 * side * b.dx + along * b.dz], look: [b.x + (1.2 - 2.6 * u) * b.dx, w + 1.5 + .25 * u, b.z + (1.2 - 2.6 * u) * b.dz], mm: 32, focus: 10, shake: .2 }; };
+    if (!named) return;
+    // far across the water, behind the boat and the man: it comes up out of the river and the boat passes before it
+    const w = await F.word('पटना', F.wordH || 32, 'rgba(74,28,46,.55)', '#fff6e6'); w.material.opacity = 0;
+    F.undo = () => { w.removeFromParent(); w.geometry.dispose(); w.material.map.dispose(); w.material.dispose(); };
+    F.act = (t) => { const e = F.lens(t), dx = e.look[0] - e.p[0], dz = e.look[2] - e.p[2], d = Math.hypot(dx, dz), far = F.wordD || 70, up = smooth(t, .5, 2.3);
+      w.position.set(e.p[0] + dx / d * far, (G.world.waterline?.() ?? -13) + (F.wordY ?? 11.6) - 7 * (1 - up) + t * .12, e.p[2] + dz / d * far); w.lookAt(e.p[0], w.position.y, e.p[2]); w.material.opacity = smooth(t, .5, 1.7); };
   } };
   S.sunrise = { t: 4, set: async () => {
     at('dawn', 6.02, { cloud: .3 }, 1.1);
     F.focus(2503, -3160);
     F.lens = move([[2690, 4, -3310], [2625, 26, -3285], [2520, 50, -3262]], [[2360, 4, -3015], [2200, 10, -2790]], 4, { mm: 19 });
     F.act = (t) => F.sky({ hour: 5.98 + t * .035 });
-  } };
-  // the city's name stands in the sky behind the dome
-  F.word = async (text, height) => {
-    if (!F.font) { F.font = await new FontFace('FilmTeko', 'url(/.captures/film/fonts/Teko.ttf)', { weight: '300 700' }).load(); document.fonts.add(F.font); }
-    const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = 2048; c.height = 900; g.font = '700 760px FilmTeko'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.shadowColor = 'rgba(14,34,64,.6)'; g.shadowBlur = 70; g.fillStyle = '#fff'; g.fillText(text, 1024, 500); g.shadowBlur = 24; g.fillText(text, 1024, 500);
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(height * 2048 / 900, height), new THREE.MeshBasicMaterial({ map: t, transparent: true, fog: false, toneMapped: false, depthWrite: false, side: THREE.DoubleSide })); m.renderOrder = 3; G.scene.add(m); return m;
-  };
-  S.golghar = { t: 3.6, set: async () => {
-    at('gold', 11.2, { cloud: .1 }, 1.05);   // the banyan's shadow stays off the dome
-    F.focus(6, -60);
-    const w = await F.word('पटना', 68); F.undo = () => { w.removeFromParent(); w.geometry.dispose(); w.material.map.dispose(); w.material.dispose(); };
-    w.position.set(78, 58, -35); w.material.opacity = 0;
-    F.lens = move([[-17.5, -8.4, -74.6], [-15, -8.2, -73.4], [-12, -7.9, -72]], [[33, 9, -53.6], [33, 10.4, -53.6]], 3.6, { mm: 18 });
-    F.act = (t) => { w.lookAt(G.camera.position.x, 20, G.camera.position.z); w.material.opacity = smooth(t, .4, 1); w.position.y = 55 + 5 * smooth(t, .3, 1.7) + t * .6; };
   } };
   // ---------- the city wakes up ----------
   // The lens looks back at the flow: the carriageway is one-way and its asphalt runs from 2.3 m left of the lane (the kerb,

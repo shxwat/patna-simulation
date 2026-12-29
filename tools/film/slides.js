@@ -11,7 +11,7 @@
     leap: [async () => { await S.glide.set(); const w = window.__game.walker;
       const r = 14, a = 2.4, up = .9, look = 4.1, mm = 20;
       F.lens = () => { const h = w.yaw + a; return { p: [w.x + Math.sin(h) * r, w.y + up, w.z + Math.cos(h) * r], look: [w.x, w.y + look, w.z], mm }; }; }, .4, {}],
-    ganga: [async () => { await S.boat.set(); window.__expo = 1.2; }, 3.3, { sat: 1.3 }],
+    ganga: [async () => { await S.boat.set(false); window.__expo = 1.2; }, 3.3, { sat: 1.3 }],
     taxi: [async () => { await S.taxi.set(); const s = 700, l = G.traffic.paths.filter((p) => p.name === 'Boring Road')[1], v = 12; F.wipe(); F.sky({ hour: 16.35, cloud: .3 }); window.__expo = 1.35; F.focus(off(l, s, 0, 0)[0], off(l, s, 0, 0)[2]);
       F.street(l, [['AmbyTaxi', 'car', 0xf2b20c, s, 0, v], ['Auto', 'auto', 0x2d8a3a, s - 13, .3, v]]);
       F.lens = (t) => ({ p: off(l, s + v * t + 4.1, -2.85, .5), look: off(l, s + v * t + .1, .1, 1), mm: 26, focus: 5.4 }); }, .7, {}],

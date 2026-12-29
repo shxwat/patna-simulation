@@ -355,4 +355,7 @@ p=signal.fftconvolve((mix**2).mean(0),np.ones(int(.4*SR))/(.4*SR),'same'); r=np.
 from scipy.ndimage import maximum_filter1d, uniform_filter1d
 pk=maximum_filter1d(np.abs(mix*1.02).max(0),int(.006*SR)); lim=np.minimum(1,.93/np.maximum(pk,1e-6)); lim=uniform_filter1d(maximum_filter1d(-lim,int(.004*SR))*-1,int(.004*SR)); mix=np.clip(mix*1.02*lim,-.95,.95)
 LAST=film(107.98); mix[:,int(LAST*SR):]*=np.exp(-np.arange(N-int(LAST*SR))/SR*26)   # the last cut is a cut
+# The film lost the 3.6 s of the dome after the sunrise: its bars go too, from one downbeat to the next
+CUTA,CUTD=4.8,3.6; a,b,n=int(CUTA*SR),int((CUTA+CUTD)*SR),int(.03*SR); w=np.linspace(0,1,n)
+mix=np.concatenate([mix[:,:a-n],mix[:,a-n:a]*np.cos(w*np.pi/2)+mix[:,b-n:b]*np.sin(w*np.pi/2),mix[:,b:]],1)
 wavfile.write(sys.argv[1],SR,(mix.T*32767).astype(np.int16)); print('peak',np.abs(mix).max(),'rms',np.sqrt((mix**2).mean()))
