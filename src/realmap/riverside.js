@@ -148,20 +148,22 @@ function settleFarBank(M, streets, terrain) {
         if (!R[k] || main[k]) continue;
         for (let p=Math.max(0,ci-9); p<=Math.min(nx-1,ci+9); p++) {
           for (let q=Math.max(0,cj-9); q<=Math.min(nz-1,cj+9); q++) {
-            const d=Math.sqrt((p*G-u)**2+(q*G-v)**2);
-            if (d<distance[p*nz+q]) distance[p*nz+q]=d;
+            const d=(p*G-u)**2+(q*G-v)**2, o=p*nz+q;
+            if (d<distance[o]*distance[o]) distance[o]=Math.sqrt(d);
           }
         }
       }
     }
   }
+  let tile=-1;
   for (let i=0; i<NX; i++) for (let j=0; j<NZ; j++) {
     const k=i*NZ+j;
     if (!R[k] || main[k]) continue;
     const a=i>>1, b=j>>1, c=Math.min(nx-1,a+(i&1)), d=Math.min(nz-1,b+(j&1));
     const dist=(distance[a*nz+b]+distance[a*nz+d]+distance[c*nz+b]+distance[c*nz+d])*.25;
     if (dist>=200) continue;
-    tiles.add(Math.floor(i*G2/1000)+':'+Math.floor(j*G2/1000));
+    const ti=Math.floor(i*G2/1000), tj=Math.floor(j*G2/1000);
+    if (tile!==ti*1e6+tj) { tile=ti*1e6+tj; tiles.add(ti+':'+tj); }
     const w=smooth(180,85,Math.min(180,dist))*smooth(-15,-110,D[k]);
     H[k]+=(WATER_Y+LEVEL_MAX+.45-H[k])*w;
   }
@@ -226,9 +228,11 @@ export function buildRiverside(scene, { land, terrain, eb, streets, sites, strea
   for (let I = 0; I + 1 < TNX; I++) for (let J = 0; J + 1 < TNZ; J++) {
     if (mine[I * TNZ + J]) continue;
     const a = TH[I * TNZ + J], b = TH[(I + 1) * TNZ + J], c = TH[I * TNZ + J + 1], d = TH[(I + 1) * TNZ + J + 1];
-    const set = (i, j, v) => { if (i < NX && j < NZ) H[i * NZ + j] = v; };
-    set(2 * I + 1, 2 * J, (a + b) / 2); set(2 * I + 1, 2 * J + 2, (c + d) / 2);
-    set(2 * I, 2 * J + 1, (a + c) / 2); set(2 * I + 2, 2 * J + 1, (b + d) / 2);
+    const i = 2 * I, j = 2 * J, k = i * NZ + j;
+    if (i + 1 < NX && j < NZ) H[k + NZ] = (a + b) / 2;
+    if (i + 1 < NX && j + 2 < NZ) H[k + NZ + 2] = (c + d) / 2;
+    if (i < NX && j + 1 < NZ) H[k + 1] = (a + c) / 2;
+    if (i + 2 < NX && j + 1 < NZ) H[k + 2 * NZ + 1] = (b + d) / 2;
   }
   const fineAt = (x, z) => {
     const fx = (x - M.x0) / G2, fz = (z - M.z0) / G2;
@@ -252,9 +256,11 @@ export function buildRiverside(scene, { land, terrain, eb, streets, sites, strea
   // [rx-ground] per-vertex layer weights for the PBR splat: (sand, wet sand / silt, grass, channel mud)
   // Planted diara around the curved channel opposite the convention centre.
   // Blend into the regional mask beyond the sampled bend.
+  const CHANNEL = [0.05, 1, 0, 1];
   const diara = (x,z) => x<390 || x>1100 || z<0 || z>1000 ? 0 :
     smooth(390,480,x)*smooth(1100,900,x)*smooth(0,150,z)*smooth(1000,800,z);
   const gwAt = (x, z, d, dr, mainK) => {
+    if (d > 47) return CHANNEL;   // past the widest beach (38 m): mud under water
     const s = d - M.beach(x, z);
     const n2 = 0.5 + 0.5 * Math.sin(x * 0.0093 + z * 0.0051 + Math.sin(z * 0.0031) * 2) * Math.sin(z * 0.0079 - x * 0.0047);
     let grass = smooth(0.55, 0.85, n2) * smooth(30, 60, dr) * smooth(-20, -60, s) * 0.6;
@@ -265,9 +271,20 @@ export function buildRiverside(scene, { land, terrain, eb, streets, sites, strea
   };
   // field strips run out from the embankment towards the river: the road normal, on a smooth 200 m lattice
   const BL = 200, BX = Math.ceil((land.x1 - land.x0) / BL) + 1, BZ = Math.ceil((land.z1 - land.z0) / BL) + 1, bdir = new Float32Array(BX * BZ * 2);
+  // nearest of every eighth sample; a run of 32 of them is passed over when the box round it is further than one already seen
+  const runs = [];
+  for (let i = 0; i < eb.n; i += 256) {
+    const r = [Infinity, Infinity, -Infinity, -Infinity, i, Math.min(eb.n, i + 256)];
+    for (let k = i; k < r[5]; k += 8) { r[0] = Math.min(r[0], eb.x[k]); r[1] = Math.min(r[1], eb.z[k]); r[2] = Math.max(r[2], eb.x[k]); r[3] = Math.max(r[3], eb.z[k]); }
+    runs.push(r);
+  }
   for (let a = 0; a < BX; a++) for (let b = 0; b < BZ; b++) {
     const x = land.x0 + a * BL, z = land.z0 + b * BL; let bi = 0, bd = Infinity;
-    for (let i = 0; i < eb.n; i += 8) { const d = (eb.x[i] - x) ** 2 + (eb.z[i] - z) ** 2; if (d < bd) { bd = d; bi = i; } }
+    for (const r of runs) {
+      const ox = Math.max(r[0] - x, 0, x - r[2]), oz = Math.max(r[1] - z, 0, z - r[3]);
+      if (ox * ox + oz * oz > bd + 1) continue;
+      for (let i = r[4]; i < r[5]; i += 8) { const d = (eb.x[i] - x) ** 2 + (eb.z[i] - z) ** 2; if (d < bd) { bd = d; bi = i; } }
+    }
     bdir[(a * BZ + b) * 2] = eb.nx[bi]; bdir[(a * BZ + b) * 2 + 1] = eb.nz[bi];
   }
   const gradDir = (x, z) => {
@@ -335,18 +352,19 @@ export function buildRiverside(scene, { land, terrain, eb, streets, sites, strea
   let fpTris = 0;
   for (const { TI, TJ, I0, J0, I1, J1, coarse } of floodTiles) {
     const i0 = 2 * I0, j0 = 2 * J0, i1 = Math.min(NX - 1, 2 * I1), j1 = Math.min(NZ - 1, 2 * J1), Wd = j1 - j0 + 1;
-    const remap = new Int32Array((i1 - i0 + 1) * Wd).fill(-1), pos = [], col = [], fld = [], idx = [];
+    const most = (i1 - i0 + 1) * Wd, remap = new Int32Array(most).fill(-1), pos = new Float32Array(most * 3), col = new Float32Array(most * 4), fld = new Float32Array(most * 3), idx = [];
+    let count = 0;
     const vert = (i, j) => {
       const l = (i - i0) * Wd + (j - j0); if (remap[l] >= 0) return remap[l];
       const k = i * NZ + j, x = M.x0 + i * G2, z = M.z0 + j * G2, h = H[k], d = D[k], dr = M.dRoad[k];
-      pos.push(x, h, z);
-      col.push(...gwAt(x, z, d, dr, M.main[k]));   // [rx-ground]
-      const patch = smooth(-0.2, 0.25, Math.sin(x * 0.0041 - z * 0.0023 + 0.6) * Math.sin(z * 0.0029 + x * 0.0011) + 0.15);
-      const fm = Math.max(smooth(-70, -150, d) * smooth(34, 60, dr) * patch,
-        diara(x,z)*smooth(-15,-65,d)*smooth(35,80,dr));
-      const [dx, dz] = fm > 0.01 ? gradDir(x, z) : [1, 0];
-      fld.push(fm, dx, dz);
-      return (remap[l] = pos.length / 3 - 1);
+      const o = count * 3, gw = gwAt(x, z, d, dr, M.main[k]);   // [rx-ground]
+      pos[o] = x; pos[o + 1] = h; pos[o + 2] = z;
+      for (let n = 0; n < 4; n++) col[count * 4 + n] = gw[n];
+      let fm = d < -70 && dr > 34 ? smooth(-70, -150, d) * smooth(34, 60, dr) * smooth(-0.2, 0.25, Math.sin(x * 0.0041 - z * 0.0023 + 0.6) * Math.sin(z * 0.0029 + x * 0.0011) + 0.15) : 0;
+      if (d < -15) fm = Math.max(fm, diara(x,z)*smooth(-15,-65,d)*smooth(35,80,dr));
+      fld[o] = fm; fld[o + 1] = 1;
+      if (fm > 0.01) { const dir = gradDir(x, z); fld[o + 1] = dir[0]; fld[o + 2] = dir[1]; }
+      return (remap[l] = count++);
     };
     for (let I = I0; I < I1; I++) for (let J = J0; J < J1; J++) {
       if (!mine[I * TNZ + J]) continue;
@@ -364,10 +382,10 @@ export function buildRiverside(scene, { land, terrain, eb, streets, sites, strea
     }
     if (!idx.length) continue;
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('gw', new THREE.Float32BufferAttribute(col, 4));   // [rx-ground] splat weights
-    g.setAttribute('fld', new THREE.Float32BufferAttribute(fld, 3));
-    g.setIndex(pos.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1));
+    g.setAttribute('position', new THREE.BufferAttribute(pos.slice(0, count * 3), 3));
+    g.setAttribute('gw', new THREE.BufferAttribute(col.slice(0, count * 4), 4));   // [rx-ground] splat weights
+    g.setAttribute('fld', new THREE.BufferAttribute(fld.slice(0, count * 3), 3));
+    g.setIndex(count > 65535 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1));
     g.computeVertexNormals(); g.computeBoundingSphere();
     const m = new THREE.Mesh(g, fieldMat); m.receiveShadow = true; m.matrixAutoUpdate = false; m.name = 'floodplain ' + TI + ':' + TJ;
     add(m, FP_KEEP); fpTris += idx.length / 3;
@@ -970,8 +988,8 @@ export function buildRiverside(scene, { land, terrain, eb, streets, sites, strea
   };
 
   // minimap: the river region in its real dry-season colours (sand, fields, the wet channel)
-  const paintMinimap = (g2, L) => {
-    const Lw = L.w, Lh = L.h, img = g2.getImageData(0, 0, Lh, Lw), px = img.data;
+  const paintMinimap = (px, L) => {   // px: the pixels of the land, one line of them for each column of cells
+    const Lw = L.w, Lh = L.h;
     for (let r = 0; r < Lh; r++) for (let c = 0; c < Lw; c++) {
       const x = L.x1 - (r + 0.5) * L.cell, z = L.z0 + (c + 0.5) * L.cell;
       const i = Math.round((x - M.x0) / G2), j = Math.round((z - M.z0) / G2);
@@ -982,7 +1000,6 @@ export function buildRiverside(scene, { land, terrain, eb, streets, sites, strea
       if (h >= WATER_Y - 0.05 && D[k] < -90 && M.dRoad[k] > 45 && Math.sin(x * 0.0041 - z * 0.0023 + 0.6) * Math.sin(z * 0.0029 + x * 0.0011) + 0.15 > 0.02) col = [66, 84, 50];
       px[o] = col[0]; px[o + 1] = col[1]; px[o + 2] = col[2];
     }
-    g2.putImageData(img, 0, 0);
   };
 
   const stats = { ms: Math.round(performance.now() - t0), ghats: zones.length, fpTris, kans: kansCount, trees: treeCount, boats: boats.length };

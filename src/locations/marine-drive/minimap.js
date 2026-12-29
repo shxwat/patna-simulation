@@ -6,17 +6,12 @@ import { streetWidth } from '../../realmap/network.js';
 // Build the static raster and spatial indexes once per world. The HUD calls
 // drawMinimap each frame with the current heading, position and traffic.
 export function installMinimap(W, { osm, river, allB, streets, links, RB, cws, index, ghatZones }) {
-  const mapCanvas = document.createElement('canvas');
   let landCells;
   {
     // land raster as an image whose pixel x axis = world x (north) and y axis = world z (east)
     const Lw = osm.land.w,
       Lh = osm.land.h,
       src = osm.land.img.data;
-    mapCanvas.width = Lh;
-    mapCanvas.height = Lw;
-    const g = mapCanvas.getContext('2d'),
-      id = g.createImageData(Lh, Lw);
     const COLS = [
       [43, 43, 48],
       [22, 56, 74],
@@ -28,21 +23,10 @@ export function installMinimap(W, { osm, river, allB, streets, links, RB, cws, i
       [56, 56, 60],
       [46, 62, 46],
     ];
-    for (let r = 0; r < Lh; r++)
-      for (let cI = 0; cI < Lw; cI++) {
-        const cls = src[r * Lw + cI],
-          col = COLS[cls] || COLS[0];
-        const px = Lh - 1 - r,
-          py = cI,
-          o = (py * Lh + px) * 4;
-        id.data[o] = col[0];
-        id.data[o + 1] = col[1];
-        id.data[o + 2] = col[2];
-        id.data[o + 3] = 255;
-      }
-    g.putImageData(id, 0, 0);
-    river.paintMinimap(g, osm.land); // [real-river]
-    landCells = new Uint32Array(g.getImageData(0, 0, Lh, Lw).data.buffer);
+    const tones = new Uint32Array(new Uint8Array(Array.from({ length: 256 }, (_, k) => [...(COLS[k] || COLS[0]), 255]).flat()).buffer);
+    landCells = new Uint32Array(Lh * Lw);
+    for (let r = 0; r < Lh; r++) for (let cI = 0; cI < Lw; cI++) landCells[cI * Lh + (Lh - 1 - r)] = tones[src[r * Lw + cI]];
+    river.paintMinimap(new Uint8ClampedArray(landCells.buffer), osm.land); // [real-river]
   }
   // The land cells are as wide as a road, so a river bank drawn from them is a staircase. Around the player they
   // are redrawn finer: every colour is blurred by itself, and each fine pixel takes the one that weighs most there.
