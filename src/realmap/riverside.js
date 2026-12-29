@@ -158,8 +158,10 @@ function settleFarBank(M, streets, terrain) {
   let tile=-1;
   for (let i=0; i<NX; i++) for (let j=0; j<NZ; j++) {
     const k=i*NZ+j;
+    const a=i>>1, b=j>>1;
+    if (distance[a*nz+b]===255 && !(j&1) && distance[a*nz+b+1]===255 && j+2<NZ && a+1<nx && distance[(a+1)*nz+b]===255 && distance[(a+1)*nz+b+1]===255) { j++; continue; }   // no street near this node and the next
     if (!R[k] || main[k]) continue;
-    const a=i>>1, b=j>>1, c=Math.min(nx-1,a+(i&1)), d=Math.min(nz-1,b+(j&1));
+    const c=Math.min(nx-1,a+(i&1)), d=Math.min(nz-1,b+(j&1));
     const dist=(distance[a*nz+b]+distance[a*nz+d]+distance[c*nz+b]+distance[c*nz+d])*.25;
     if (dist>=200) continue;
     const ti=Math.floor(i*G2/1000), tj=Math.floor(j*G2/1000);
@@ -278,19 +280,24 @@ export function buildRiverside(scene, { land, terrain, eb, streets, sites, strea
     for (let k = i; k < r[5]; k += 8) { r[0] = Math.min(r[0], eb.x[k]); r[1] = Math.min(r[1], eb.z[k]); r[2] = Math.max(r[2], eb.x[k]); r[3] = Math.max(r[3], eb.z[k]); }
     runs.push(r);
   }
-  for (let a = 0; a < BX; a++) for (let b = 0; b < BZ; b++) {
-    const x = land.x0 + a * BL, z = land.z0 + b * BL; let bi = 0, bd = Infinity;
+  const known = new Uint8Array(BX * BZ);   // only the corners that a field asks for are looked up
+  const aim = (a, b) => {
+    const x = land.x0 + a * BL, z = land.z0 + b * BL; let bi = 0, bd = Infinity; known[a * BZ + b] = 1;
     for (const r of runs) {
       const ox = Math.max(r[0] - x, 0, x - r[2]), oz = Math.max(r[1] - z, 0, z - r[3]);
       if (ox * ox + oz * oz > bd + 1) continue;
       for (let i = r[4]; i < r[5]; i += 8) { const d = (eb.x[i] - x) ** 2 + (eb.z[i] - z) ** 2; if (d < bd) { bd = d; bi = i; } }
     }
     bdir[(a * BZ + b) * 2] = eb.nx[bi]; bdir[(a * BZ + b) * 2 + 1] = eb.nz[bi];
-  }
+  };
   const gradDir = (x, z) => {
     const fa = (x - land.x0) / BL, fb = (z - land.z0) / BL, a = Math.min(BX - 2, Math.floor(fa)), b = Math.min(BZ - 2, Math.floor(fb)), ta = fa - a, tb = fb - b;
     let dx = 0, dz = 0;
-    for (const [da, db, w] of [[0, 0, (1 - ta) * (1 - tb)], [1, 0, ta * (1 - tb)], [0, 1, (1 - ta) * tb], [1, 1, ta * tb]]) { const o = ((a + da) * BZ + b + db) * 2; dx += bdir[o] * w; dz += bdir[o + 1] * w; }
+    for (let n = 0; n < 4; n++) {
+      const da = n & 1, db = n >> 1, w = (da ? ta : 1 - ta) * (db ? tb : 1 - tb), at = (a + da) * BZ + b + db;
+      if (!known[at]) aim(a + da, b + db);
+      dx += bdir[at * 2] * w; dz += bdir[at * 2 + 1] * w;
+    }
     const L = Math.hypot(dx, dz) || 1; return [dx / L, dz / L];
   };
   const PER = 50;   // 20 m cells per 1 km tile
@@ -330,6 +337,11 @@ export function buildRiverside(scene, { land, terrain, eb, streets, sites, strea
     for (let n = 1; n < road.pts.length; n++) {
       const [ax, az] = road.pts[n - 1], [bx, bz] = road.pts[n], len = Math.hypot(bx - ax, bz - az);
       if (len < 0.05) continue;
+      // nothing to mark when none of the cells round it are river ground
+      let any = false;
+      for (let I = Math.max(0, Math.floor((Math.min(ax, bx) - half - 1 - terrain.x0) / terrain.G)), I1 = Math.min(TNX - 2, Math.floor((Math.max(ax, bx) + half + 1 - terrain.x0) / terrain.G)); I <= I1 && !any; I++)
+        for (let J = Math.max(0, Math.floor((Math.min(az, bz) - half - 1 - terrain.z0) / terrain.G)), J1 = Math.min(TNZ - 2, Math.floor((Math.max(az, bz) + half + 1 - terrain.z0) / terrain.G)); J <= J1; J++) if (mine[I * TNZ + J]) { any = true; break; }
+      if (!any) continue;
       const nx = (bz - az) / len, nz = (ax - bx) / len, along = Math.ceil(len / 6), across = Math.ceil(half / 6);
       for (let a = 0; a <= along; a++) for (let b = -across; b <= across; b++) {
         const x = ax + (bx - ax) * a / along + nx * half * b / across, z = az + (bz - az) * a / along + nz * half * b / across;
@@ -990,15 +1002,17 @@ export function buildRiverside(scene, { land, terrain, eb, streets, sites, strea
   // minimap: the river region in its real dry-season colours (sand, fields, the wet channel)
   const paintMinimap = (px, L) => {   // px: the pixels of the land, one line of them for each column of cells
     const Lw = L.w, Lh = L.h;
-    for (let r = 0; r < Lh; r++) for (let c = 0; c < Lw; c++) {
-      const x = L.x1 - (r + 0.5) * L.cell, z = L.z0 + (c + 0.5) * L.cell;
-      const i = Math.round((x - M.x0) / G2), j = Math.round((z - M.z0) / G2);
-      if (i < 0 || j < 0 || i >= NX || j >= NZ) continue;
-      const k = i * NZ + j; if (!M.R[k]) continue;
-      const h = H[k], o = (c * Lh + (Lh - 1 - r)) * 4;
-      let col = h < WATER_Y - 0.05 ? [22, 56, 74] : M.main[k] ? [120, 108, 82] : [86, 92, 62];
-      if (h >= WATER_Y - 0.05 && D[k] < -90 && M.dRoad[k] > 45 && Math.sin(x * 0.0041 - z * 0.0023 + 0.6) * Math.sin(z * 0.0029 + x * 0.0011) + 0.15 > 0.02) col = [66, 84, 50];
-      px[o] = col[0]; px[o + 1] = col[1]; px[o + 2] = col[2];
+    const J = Int32Array.from({ length: Lw }, (_, c) => { const j = Math.round((L.z0 + (c + 0.5) * L.cell - M.z0) / G2); return j < 0 || j >= NZ ? -1 : j; });
+    for (let r = 0; r < Lh; r++) {
+      const x = L.x1 - (r + 0.5) * L.cell, i = Math.round((x - M.x0) / G2);
+      if (i < 0 || i >= NX) continue;
+      for (let c = 0; c < Lw; c++) {
+        const k = i * NZ + J[c]; if (J[c] < 0 || !M.R[k]) continue;
+        const h = H[k], o = (c * Lh + (Lh - 1 - r)) * 4, z = L.z0 + (c + 0.5) * L.cell;
+        let col = h < WATER_Y - 0.05 ? 0x16384a : M.main[k] ? 0x786c52 : 0x565c3e;
+        if (h >= WATER_Y - 0.05 && D[k] < -90 && M.dRoad[k] > 45 && Math.sin(x * 0.0041 - z * 0.0023 + 0.6) * Math.sin(z * 0.0029 + x * 0.0011) + 0.15 > 0.02) col = 0x425432;
+        px[o] = col >> 16; px[o + 1] = col >> 8 & 255; px[o + 2] = col & 255;
+      }
     }
   };
 
