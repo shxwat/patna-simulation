@@ -17,16 +17,16 @@ const SQ2 = Math.SQRT2;
 function chamfer(seed, NX, NZ, G) {
   const N = NX * NZ, d = new Float32Array(N), A = G, B = G * SQ2;
   for (let k = 0; k < N; k++) d[k] = seed[k] ? 0 : 1e9;
-  for (let i = 0; i < NX; i++) for (let j = 0; j < NZ; j++) {
-    const k = i * NZ + j; let v = d[k]; if (v === 0) continue;
-    if (i > 0) { const u = k - NZ; v = Math.min(v, d[u] + A); if (j > 0) v = Math.min(v, d[u - 1] + B); if (j < NZ - 1) v = Math.min(v, d[u + 1] + B); }
-    if (j > 0) v = Math.min(v, d[k - 1] + A);
+  for (let i = 0, k = 0; i < NX; i++) for (let j = 0; j < NZ; j++, k++) {
+    let v = d[k], w; if (v === 0) continue;
+    if (i > 0) { const u = k - NZ; if ((w = d[u] + A) < v) v = w; if (j > 0 && (w = d[u - 1] + B) < v) v = w; if (j < NZ - 1 && (w = d[u + 1] + B) < v) v = w; }
+    if (j > 0 && (w = d[k - 1] + A) < v) v = w;
     d[k] = v;
   }
-  for (let i = NX - 1; i >= 0; i--) for (let j = NZ - 1; j >= 0; j--) {
-    const k = i * NZ + j; let v = d[k]; if (v === 0) continue;
-    if (i < NX - 1) { const u = k + NZ; v = Math.min(v, d[u] + A); if (j > 0) v = Math.min(v, d[u - 1] + B); if (j < NZ - 1) v = Math.min(v, d[u + 1] + B); }
-    if (j < NZ - 1) v = Math.min(v, d[k + 1] + A);
+  for (let i = NX - 1, k = N - 1; i >= 0; i--) for (let j = NZ - 1; j >= 0; j--, k--) {
+    let v = d[k], w; if (v === 0) continue;
+    if (i < NX - 1) { const u = k + NZ; if ((w = d[u] + A) < v) v = w; if (j > 0 && (w = d[u - 1] + B) < v) v = w; if (j < NZ - 1 && (w = d[u + 1] + B) < v) v = w; }
+    if (j < NZ - 1 && (w = d[k + 1] + A) < v) v = w;
     d[k] = v;
   }
   return d;
@@ -89,10 +89,12 @@ export class RiverModel {
     const tmp = new Float32Array(N);
     for (let pass = 0; pass < 2; pass++) {
       for (let i = 0; i < NX; i++) for (let j = 0; j < NZ; j++) {
+        const k = i * NZ + j; if (j > 1 && j < NZ - 2) { tmp[k] = (D[k - 2] + D[k - 1] + D[k] + D[k + 1] + D[k + 2]) / 5; continue; }
         let s = 0, n = 0; for (let b = Math.max(0, j - 2); b <= Math.min(NZ - 1, j + 2); b++) { s += D[i * NZ + b]; n++; }
-        tmp[i * NZ + j] = s / n;
+        tmp[k] = s / n;
       }
       for (let i = 0; i < NX; i++) for (let j = 0; j < NZ; j++) {
+        if (i > 1 && i < NX - 2) { const k = i * NZ + j; D[k] = (tmp[k - 2 * NZ] + tmp[k - NZ] + tmp[k] + tmp[k + NZ] + tmp[k + 2 * NZ]) / 5; continue; }
         let s = 0, n = 0; for (let a = Math.max(0, i - 2); a <= Math.min(NX - 1, i + 2); a++) { s += tmp[a * NZ + j]; n++; }
         D[i * NZ + j] = s / n;
       }
@@ -111,8 +113,10 @@ export class RiverModel {
     for (let k = 0; k < N; k++) if (dry(k) && this.dRoad[k] < 30) { main[k] = 1; stack[sp++] = k; }
     while (sp) {
       const k = stack[--sp], i = (k / NZ) | 0, j = k - i * NZ;
-      for (const q of [i > 0 ? k - NZ : -1, i < NX - 1 ? k + NZ : -1, j > 0 ? k - 1 : -1, j < NZ - 1 ? k + 1 : -1])
-        if (q >= 0 && !main[q] && dry(q)) { main[q] = 1; stack[sp++] = q; }
+      if (i > 0 && !main[k - NZ] && dry(k - NZ)) { main[k - NZ] = 1; stack[sp++] = k - NZ; }
+      if (i < NX - 1 && !main[k + NZ] && dry(k + NZ)) { main[k + NZ] = 1; stack[sp++] = k + NZ; }
+      if (j > 0 && !main[k - 1] && dry(k - 1)) { main[k - 1] = 1; stack[sp++] = k - 1; }
+      if (j < NZ - 1 && !main[k + 1] && dry(k + 1)) { main[k + 1] = 1; stack[sp++] = k + 1; }
     }
   }
   floodplain(x, z) {
@@ -121,9 +125,10 @@ export class RiverModel {
   beach(x, z) { return 18 + 20 * (0.5 + 0.5 * Math.sin(z * 0.0037 + x * 0.0021) * Math.sin(z * 0.0011 + 1.3)); }
   // ground height from the signed water distance D and the distance to the road
   profile(x, z, D, dRoad) {
-    const FP = this.floodplain(x, z), s = D - this.beach(x, z);
+    // the beach is 18 to 38 m wide: far out in the channel and far up the bank its exact width changes nothing
+    const s = D > 135 ? D - 38 : D < -23 ? D - 18 : D - this.beach(x, z);
     let h;
-    if (s <= 0) { const t = Math.min(1, -s / 40); h = WATER_Y - 0.06 + (FP - WATER_Y + 0.06) * (1 - (1 - t) * (1 - t)); }
+    if (s <= 0) { const FP = this.floodplain(x, z); const t = Math.min(1, -s / 40); h = WATER_Y - 0.06 + (FP - WATER_Y + 0.06) * (1 - (1 - t) * (1 - t)); }
     else h = WATER_Y - 0.06 - Math.min(5.5, 0.3 + s * 0.055);
     // the embankment toe: keep the ground just under the stone pitching
     if (dRoad < 34) h = Math.min(h, -10.4 + (h + 10.4) * smooth(22, 34, dRoad));
