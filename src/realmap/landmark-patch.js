@@ -1,5 +1,6 @@
 import { boundary } from './maidan-survey.js';
 import { BORING_PLOTS } from './boring-road-plots.js';
+import { POLICE_PLOTS } from './police-plots.js';
 // Real heights and finishes for Patna's named landmarks, applied to the building records wherever they
 // come from (the live city build in cityside.js, or the baked district tiles in the street worker), so the
 // survey's estimated heights do not leave an 18-storey tower as a 4-storey brick block.
@@ -118,6 +119,7 @@ export const LANDMARK_CLEAR = [{ x: -809.7, z: -2112.4, r: 5 }, { x: -842.7, z: 
   { x: 2518.3, z: -3807, r: 3 }, { x: 2604.3, z: -3818.8, r: 3 }, { x: 2609, z: -3827.5, r: 4 }, { x: 2601, z: -3813, r: 4.1 }, { x: 2497.8, z: -3703.6, r: 2 },   // St. Michael's Primary front block and parking shed (kurji-campus.js), Kali temple at Balupar (kurji-sights.js)
   ...LANDMARK_MODELS.map((L) => ({ x: L.x, z: L.z, r: L.clear })),
   ...CITY_CLEAR,
+  ...POLICE_PLOTS.flatMap((P) => P.clear.map(([x, z]) => ({ x, z, r: 1 }))),
   ...BORING_PLOTS.filter((P) => P.clear).map((P) => ({ x: P.x, z: P.z, r: P.clear }))];
 // Golghar Park, the walled garden round Golghar (OSM way 207748176, ODbL), city frame metres. Nothing but the
 // dome stands in it: the survey's detections inside are tree crowns and the fountain (cityside.js builds both).
@@ -247,7 +249,11 @@ const ringed = (ring) => {
   const xs = ring.map((p) => p[0]), zs = ring.map((p) => p[1]), x0 = Math.min(...xs) - 1, x1 = Math.max(...xs) + 1, z0 = Math.min(...zs) - 1, z1 = Math.max(...zs) + 1;
   return (x, z) => x > x0 && x < x1 && z > z0 && z < z1 && inside(ring, x, z);
 };
-const inCityBlock = Object.values(CITY_BLOCKS).map(ringed), inGolghar = ringed(GOLGHAR_PARK);
+// The far boxes of a house may be cut in two along a road, so the plot of a police station itself says which go.
+const policePlot = ({ x, z, yaw, w, d }) => { const c = Math.cos(yaw), s = Math.sin(yaw), at = (a, v) => [x + a * c + v * s, z - a * s + v * c]; return [at(-w / 2, 0), at(w / 2, 0), at(w / 2, -d), at(-w / 2, -d)]; };
+const policePlots = POLICE_PLOTS.map(policePlot).map(ringed), inCityBlock = [...Object.values(CITY_BLOCKS).map(ringed), ...policePlots], inGolghar = ringed(GOLGHAR_PARK);
+// The shop boards and roof tanks of the houses that made room for a police station would hang in the air.
+export const onPolicePlot = (x, z) => policePlots.some((within) => within(x, z)) || POLICE_PLOTS.some((P) => P.clear.some(([a, b, r]) => Math.hypot(a - x, b - z) < r * .8));
 export function patchOverview(bounds, maidan, courtModel = false) {
   for (let i = 0; i + 5 < bounds.length; i += 6) {
     const cx = (bounds[i] + bounds[i + 2]) / 20, cz = (bounds[i + 1] + bounds[i + 3]) / 20;

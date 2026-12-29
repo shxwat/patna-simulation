@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { box, cyl, merge, paint } from '../core/geo.js';
 import { citySights } from './city-sights.js';
 import { frame, takeGround } from './kurji-kit.js';
+import { policeStations } from './police-stations.js';
 
 const HERITAGE = {
   tower: { x: -2364, z: -2309, yaw: Math.PI / 2 - .1 },
@@ -163,7 +164,7 @@ function keepBare(W, spots) {
 
 export function heritage(scene, W, terrain, material) {
   const taken = (W.kurjiGround ||= []).length;
-  stupaSpire(scene, terrain, material); citySights(scene, W, terrain);
+  stupaSpire(scene, terrain, material); citySights(scene, W, terrain); policeStations(scene, W, terrain);
   const solid = { tower: [[0, 0, 5.2, 5.2], [0, 8, 7.5, 3]], museum: [[0, 0, 37, 8.5], [-33, 0, 6, 11], [33, 0, 6, 11], [0, 2, 9.6, 14.5]], harmandir: [[0, 0, 19.5, 13.4], [13, 21, .9, .9]] };
   // no tree of the survey inside the museum or through the cannon's base
   const F = frame(HERITAGE.museum.x, HERITAGE.museum.z, Math.sin(HERITAGE.museum.yaw), Math.cos(HERITAGE.museum.yaw));

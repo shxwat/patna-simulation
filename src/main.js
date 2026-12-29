@@ -1172,6 +1172,14 @@ function hurt(amount) {
       person.angry = 0;
     }
 }
+// Caught by the police: let go again at the gate of the nearest station.
+let custodyDue = false;
+function toStation() {
+  custodyDue = false;
+  const near = (s) => Math.hypot(s.x - walker.x, s.z - walker.z);
+  if (!wasted && !fullmap.travel.busy)
+    fullmap.travel.custody(world.policeStations.reduce((a, b) => (near(b) < near(a) ? b : a)));
+}
 function repairCurrent() {
   unchar(car);
   repair(car);
@@ -1772,11 +1780,13 @@ function step(dt, draw = true, present = true) {
       clearInput();
       const fine = career?.fine(police.peak * 200);
       hud.toast('City Police · '+police.reason+(fine ? ' · −₹'+fine : ''),3);
+      custodyDue=!Q.has('capture') && !!world.policeStations?.length && !!fullmap.travel && !story?.active;
     } else if (response==='ticket') {
       const fine = career?.fine(250);
       hud.toast('Traffic stop complete · '+(fine ? '−₹'+fine : 'Warning issued'),3);
     } else if (response==='cleared') hud.toast('Police alert cleared');
     if (police.detained) police.arrest.update(dt,police,mode==='car');
+    if (custodyDue && (!police.detained || police.releaseAt-police.time<1.5) && !interactions.active) toStation();
     const warning = police.approach ? (police.approach.name || 'Check post') + ' · ' +
       (police.level ? 'Pull over' : CHECK_SPEED + ' km/h') + ' · ' + police.approachDistance + ' m' : '';
     hud.wanted(police.level, police.status, police.progress, police.reason, warning, police.detail);
@@ -2741,6 +2751,8 @@ if (REAL) fullmap.travel = createFastTravel({
   get wrecked() { return car.condition?.health === 0 || engineState(car, t) === 'fire'; },
   get paused() { return menu.open || !!career?.open || contextLost || document.hidden; },
   sync() { syncPause(); clearInput(); },
+  // out of the hands of the police, on their feet at this place
+  free(pose) { police.releaseAt = 0; police.clear(); storyHandles.toFoot(pose); },
   settle,
 });
 await runOpening();

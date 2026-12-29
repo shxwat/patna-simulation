@@ -69,8 +69,11 @@ export function streetsNear(streets, pin, { wide = false } = {}, reach = 400, co
   return spots.sort((a, b) => a.d - b.d).slice(0, count);
 }
 
+// Game time that passes in custody.
+const CUSTODY_MINUTES = 120;
+
 // game: what main.js lends (world, traffic, crowd, police, hud, walker, camS, camera, env, remember, occupiedFor and
-// live getters for car, mode and what stands in the way). Returns { busy, hold, refusal(pin), minutes(pin, metres), go(pin, metres) }.
+// live getters for car, mode and what stands in the way). Returns { busy, hold, refusal(pin), minutes(pin, metres), go(pin, metres), custody(station) }.
 export function createFastTravel(game) {
   const { world, traffic, walker, hud, camS } = game;
   const shade = document.createElement('div');
@@ -246,6 +249,46 @@ export function createFastTravel(game) {
     hud.toast(landed ? `${minutes} min later` : T.last === 'streets' ? 'The streets there did not load. You are back where you were.' : 'No free road there. You are back where you were.', 3);
     T.last = landed;
     return !!landed;
+  };
+
+  // After an arrest: dark, and out again at the gate of a police station, on foot. The vehicle stays where it was left.
+  // The street outside is what loads behind the dark screen. Without it the player is let go where they were caught.
+  T.custody = async (station) => {
+    if (T.busy) return false;
+    const from = { ...pick(walker), look: camS.yaw };
+    let landed = false;
+    T.busy = true;   // the arrest itself plays on under the falling dark
+    shade.textContent = '';
+    game.sync?.();
+    // in the gateway, looking out to the street; the camera sees the station behind
+    const [x, z] = station.at(.55, .25), out = { x, y: station.y, z, yaw: station.yaw };
+    const stand = (p, yaw) => { game.free(p); settleWalker(p); look(yaw); };
+    try {
+      await shown(true);
+      shade.textContent = station.name;
+      T.hold = true;
+      stand(out, station.yaw + Math.PI - .75);
+      if (await streets()) {
+        settleWalker(out);
+        T.hold = false;
+        await wait(650);
+        T.hold = true;
+        settleWalker(out); look(station.yaw + Math.PI - .75);
+        await game.settle?.(4000);
+        landed = true;
+        game.env.advance?.(CUSTODY_MINUTES * 60000);
+      }
+    } catch (error) { console.error('[custody]', error); }
+    if (!landed) { stand(from, from.look); await streets().catch(() => {}); }
+    T.hold = false;
+    await wait(120);
+    shade.textContent = '';
+    await shown(false);
+    T.busy = false;
+    game.sync?.();
+    hud.toast(landed ? 'Released · ' + station.name : 'Released', 4);
+    T.last = landed ? { ...out, station: station.id } : null;
+    return landed;
   };
   return T;
 }

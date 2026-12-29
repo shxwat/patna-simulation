@@ -19,7 +19,7 @@ export function parkedCars(scene, W, cars) {
   const add = (geo, mat, n, parent) => { const mesh = new THREE.InstancedMesh(geo, mat, n); mesh.name = 'forecourt car'; mesh.frustumCulled = n === 1; parent.add(mesh); return mesh; };
 
   for (const [i, v] of cars.entries()) {
-    v.pcol = A.veh[v.variant].paint?.clone() ?? new THREE.Color(PAINT[(i * 5 + 1) % PAINT.length]);
+    v.pcol ??= A.veh[v.variant].paint?.clone() ?? new THREE.Color(PAINT[(i * 5 + 1) % PAINT.length]);
     v.view = null;
     vehiclePlate(v);
     v.row = { draw() { if (v.view) place(v); move(); } };   // knocked aside by another car
@@ -34,6 +34,7 @@ export function parkedCars(scene, W, cars) {
       if (!plateBatch(mesh, [v]) && paint) mesh.setColorAt(0, v.pcol);
       mesh.receiveShadow = true; mesh.castShadow = !shade && !part.wheel && !part.mat.transparent;
     }
+    if (v.dress) add(v.dress.geometry, v.dress.material, 1, group);
     scene.add(group); v.view = group; place(v);
   };
   const place = (v) => { const m = pose(v); for (const mesh of v.view.children) { mesh.setMatrixAt(0, m); mesh.instanceMatrix.needsUpdate = true; mesh.computeBoundingSphere(); } };
@@ -63,7 +64,7 @@ export function parkedCars(scene, W, cars) {
     // the street life is laid out last of all, long after the traffic's batches
     if (!joined && W.parkedBikes) { joined = true; W.parked.push(...cars.filter((v) => !v.gone)); }
     const { x, z } = camera.position; let changed = false;
-    if (Math.hypot(cars[0].x - x, cars[0].z - z) > 1200) { if (idle) return; idle = true; } else idle = false;
+    if (cars.every((v) => Math.abs(v.x - x) > 1200 || Math.abs(v.z - z) > 1200)) { if (idle) return; idle = true; } else idle = false;
     for (const v of cars) {
       const d = v.gone ? Infinity : Math.hypot(v.x - x, v.z - z), near = d < NEAR + (v.near ? 4 : 0), far = !near && d < FAR;
       if (near === !!v.near && far === !!v.far) continue;

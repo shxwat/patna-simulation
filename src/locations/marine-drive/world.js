@@ -12,7 +12,7 @@ import { isUnifiedCity } from '../geography.js';
 import { cityTransform } from '../patna-junction/geo.js';
 import { templePlazaContains, forecourtContains, yardContains, templeTrees, autoStandLoop } from '../patna-junction/forecourt.js';
 import { DistrictOverview } from '../../stream/district-overview.js';
-import { maidanOutline, maidanOpen, patchOverview, GOLGHAR_PARK, inGolgharPark } from '../../realmap/landmark-patch.js';
+import { maidanOutline, maidanOpen, onPolicePlot, patchOverview, GOLGHAR_PARK, inGolgharPark } from '../../realmap/landmark-patch.js';
 import { StreetTiles } from '../../stream/street-tiles.js';
 import { buildingWater, clearWaterBoxes, floodplainMask } from '../../realmap/building-water.js';
 // Real-scale JP Ganga Path world (location "marine-drive", src/locations/marine-drive/index.js). Built from OpenStreetMap (assets/osm/, see tools/osm/).
@@ -350,8 +350,8 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     };
   }
   const biscomaunSite = (x,z) => Math.abs(x+314.5)<22 && Math.abs(z-122)<23;
-  tanks = tanks.filter(([x,,z]) => !biscomaunSite(x,z));
-  signs = signs.filter(({x,z}) => !biscomaunSite(x,z));
+  tanks = tanks.filter(([x,,z]) => !biscomaunSite(x,z) && !onPolicePlot(x,z));
+  signs = signs.filter(({x,z}) => !biscomaunSite(x,z) && !onPolicePlot(x,z));
   add(buildTanks(tanks));
   // The custom frontages carry their own signs on the actual fascia.
   signs = signs.filter(({p}) => !/^(Mona Cinema|Regent Fun Cinemas|Khadi Mall|The Panache|Hotel Maurya Patna|Udyog Bhavan)$/i.test(p?.n));

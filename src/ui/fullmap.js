@@ -186,7 +186,8 @@ const HTML = `
   <div><span class="sw" style="background:${PAL.bldEdge}"></span>Buildings</div>
   <div><svg width="24" height="14" viewBox="-12 -7 24 14"><path d="M0-6 5 6 0 3-5 6Z" fill="#fff" stroke="#000"/></svg>You</div>
   <div><span class="sw dot" style="background:${PAL.wp}"></span>Waypoint</div>
-  <div><span class="sw dot" style="background:linear-gradient(90deg,${PAL.police[0]} 50%,${PAL.police[1]} 50%)"></span>Police</div>
+  <div><span class="sw dot" style="background:linear-gradient(90deg,${PAL.police[0]} 50%,${PAL.police[1]} 50%)"></span>Police patrol</div>
+  <div><svg width="24" height="16" viewBox="-14 -12 28 25"><path d="M0-11 9-7.500 9 1C8 8 0 12 0 12S-8 8-9 1L-9-7.500Z" fill="#1d5fd6" stroke="#fff" stroke-width="2"/></svg>Police station</div>
   <div><span class="sw dot" style="background:#e9c27a;border:2px solid #0b0e13"></span>Ghat · landmark</div>
 </div>
 <div class="fm-credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> · Overture Maps · Microsoft Building Footprints · Google Open Buildings · ODbL · Heights © Google (CC BY 4.0)</div>`;
@@ -464,7 +465,8 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
         add({t:westMaidan.get(p.n), x:p.x, z:p.z, kind:'poi', v:p.v, pri:3, kMin:.45});
         continue;
       }
-      const v = p.v || p.k; if (!major.test(v) || p.n.length > 30 || seen.has(p.n)) continue;
+      const v = p.v || p.k; if (v === 'police' && world.policeStations) continue;   // drawn with their own badge
+      if (!major.test(v) || p.n.length > 30 || seen.has(p.n)) continue;
       if (NOT_PLACES.test(p.n) || /blood bank|medical hall|clinic|pvt|store/i.test(p.n)) continue;
       seen.add(p.n);
       const big = /museum|memorial|attraction|park|stadium|university/.test(v);
@@ -782,6 +784,7 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
     const p = player(), out = [[sx(p.z) - 18, sy(p.x) - 18, sx(p.z) + 18, sy(p.x) + 18]];
     const at = (place, l, t, r, b) => { const q = toReal(place.x, place.z), x = sx(q.z), y = sy(q.x); out.push([x + l, y + t, x + r, y + b]); };
     for (const place of garages) at(place, -45, -12, 45, 31);
+    for (const place of world.policeStations || []) at(place, ...(view.k > .09 ? [-62, -12, 62, 31] : [-9, -9, 9, 9]));
     if (world.tower) at(world.tower.entrance, -13, -13, view.k > .12 ? 150 : 13, 13);
     if (M.waypoint) { const x = sx(M.waypoint.z), y = sy(M.waypoint.x); out.push([x - 28, y - 50, x + 28, y + 4]); }
     return out;
@@ -834,6 +837,20 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
         const text = place.name ? place.name + ' garage' : 'Home garage';
         g.font = '700 11px Hind,system-ui,sans-serif'; g.textAlign = 'center';
         g.lineWidth = 3.5; g.strokeStyle = '#0b1218'; g.strokeText(text, 0, 23); g.fillStyle = '#d7f1ff'; g.fillText(text, 0, 23);
+      }
+      g.restore();
+    }
+    for (const place of world.policeStations || []) {
+      const r = toReal(place.x, place.z), x = sx(r.z), y = sy(r.x);
+      if (x < -60 || y < -40 || x > W + 60 || y > H + 40) continue;
+      g.save(); g.translate(x, y); const s = near ? 1 : .72; g.scale(s, s);
+      // a shield with a star
+      g.beginPath(); g.moveTo(0, -11); g.lineTo(9, -7.5); g.lineTo(9, 1); g.quadraticCurveTo(8, 8, 0, 12); g.quadraticCurveTo(-8, 8, -9, 1); g.lineTo(-9, -7.5); g.closePath();
+      g.fillStyle = '#1d5fd6'; g.fill(); g.lineWidth = 1.8; g.strokeStyle = '#fff'; g.stroke();
+      g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? 2.1 : 5; g.lineTo(Math.cos(a) * q, Math.sin(a) * q); } g.closePath(); g.fillStyle = '#fff'; g.fill();
+      if (near) {
+        g.font = '700 11px Hind,system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.lineWidth = 3.5; g.lineJoin = 'round'; g.strokeStyle = '#0b1218'; g.strokeText(place.name, 0, 23); g.fillStyle = '#cfe0ff'; g.fillText(place.name, 0, 23);
       }
       g.restore();
     }

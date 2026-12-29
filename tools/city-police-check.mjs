@@ -9,7 +9,7 @@ try {
   const result=await page.evaluate(async()=>{
     const {world:w,police:p,car,life,traffic,camera}=__game;
     const check=(ok,msg)=>{if(!ok) throw Error(msg);};
-    const city=w.cityPosts;
+    const city=w.cityPosts.filter(q=>!q.station);
     check(city.length>=15 && city.some(q=>q.z<-3000) && city.some(q=>q.z>7000),'city coverage');
     const site=city.find(q=>/Gandhi Maidan/.test(q.name));
     check(site?.lanes===2,'Maidan approaches');

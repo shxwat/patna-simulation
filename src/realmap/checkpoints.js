@@ -77,8 +77,8 @@ export function buildCheckpoints(scene, world, sites, city=[]) {
   scene.add(signs, posts, bands);
 }
 
-// Fictional gameplay sites, selected from straight sections of the playable
-// street network. Neither the map nor the save file contains real police sites.
+// Check posts are fictional gameplay sites, selected from straight sections of the playable
+// street network. The police stations (police-stations.js) stand where the maps have them.
 export function cityPosts(world, paths, items, stalls, spawn) {
   const posts=[], candidates=[];
   // Keep the road direction from the same way used for traffic and surfacing.
@@ -144,6 +144,7 @@ export function cityPosts(world, paths, items, stalls, spawn) {
     for(const s of [0,-3,-6]) stand(s,half+.66,{kind:'bar',yaw:yaw+Math.PI/2+.09});
     for(const s of [-8,-10,-12,-14]) stand(s,half+.33,{kind:'cone',yaw});
   }
-  world.cityPosts=posts;
+  // The constables at the gates of the police stations stand their watch like those of the check posts.
+  world.cityPosts=[...posts,...(world.policeStations || []).map(s=>s.post)];
   return posts;
 }

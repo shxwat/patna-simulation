@@ -58,6 +58,8 @@ try {
     for(let i=0;i<290 && !a.reach;i++) a.approach(1/60,unit,v,true);
     check(a.reach>0 && !unit.seat.visible && a.officer.root.visible,'patrol did not dismount');
     p.retire(unit);
+    // The start is in the lane of this patrol: called off, it would stand where the player's car is.
+    p.leaving.length=0;unit.active=unit.model.group.visible=false;unit.x+=400;
     p.report('patrol',3);
     await a.loading;
     p.update(1/60,{...v,speed:10},true,[],g.camera);
