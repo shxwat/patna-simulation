@@ -171,8 +171,11 @@ export class Batch {
     nx /= L; ny /= L; nz /= L;
     let flip = false;
     if (want && nx * want[0] + ny * want[1] + nz * want[2] < 0) { nx = -nx; ny = -ny; nz = -nz; flip = true; }
-    const P = [a, b, c, d], i0 = this.count;
-    for (let k = 0; k < 4; k++) this.vert(P[k][0], P[k][1], P[k][2], nx, ny, nz, uv ? uv[k][0] : 0, uv ? uv[k][1] : 0, col);
+    const i0 = this.count, r = col ? col.r : 1, g = col ? col.g : 1, e = col ? col.b : 1;
+    this.pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], d[0], d[1], d[2]);
+    this.nor.push(nx, ny, nz, nx, ny, nz, nx, ny, nz, nx, ny, nz);
+    if (uv) this.uv.push(uv[0][0], uv[0][1], uv[1][0], uv[1][1], uv[2][0], uv[2][1], uv[3][0], uv[3][1]); else this.uv.push(0, 0, 0, 0, 0, 0, 0, 0);
+    this.col.push(r, g, e, r, g, e, r, g, e, r, g, e);
     // (a,b,d) has normal u x v; three.js front faces are counter-clockwise, i.e. normal = (b-a)x(c-a)
     if (!flip) this.idx.push(i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3);
     else this.idx.push(i0, i0 + 2, i0 + 1, i0, i0 + 3, i0 + 2);
