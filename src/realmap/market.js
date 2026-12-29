@@ -79,12 +79,15 @@ export function reserveLanes(world) {
   const marked = world.osm.frontage = frontage.slice();
   const width = land.w * 4, height = land.h * 4, size = land.cell / 4, r = 1.15 / size;
   for (const lane of [...world.baileyRoad?.routes ?? [], ...world.cityStreetActivity?.routes ?? []]) {
+    let top = NaN, bottom, left, right;   // the squares marked last: a lane stays in the same ones for several samples
     for (let p = 0; p < lane.n; p += 2) {
-      const x = lane.x[p], z = lane.z[p];
+      const x = lane.x[p], z = lane.z[p], col = (z - land.z0) / size, row = (land.x1 - x) / size;
+      const i0 = Math.floor(row - r), i1 = Math.floor(row + r), j0 = Math.floor(col - r), j1 = Math.floor(col + r);
+      if (i0 === top && i1 === bottom && j0 === left && j1 === right) continue;
       if (Math.abs(lane.y[p] - world.terrainAt(x, z)) > 2) continue;   // a deck above the ground
-      const col = (z - land.z0) / size, row = (land.x1 - x) / size;
-      for (let i = Math.max(0, Math.floor(row - r)); i < height && i <= row + r; i++)
-        for (let j = Math.max(0, Math.floor(col - r)); j < width && j <= col + r; j++) {
+      top = i0; bottom = i1; left = j0; right = j1;
+      for (let i = Math.max(0, i0); i < height && i <= i1; i++)
+        for (let j = Math.max(0, j0); j < width && j <= j1; j++) {
           const k = i * width + j; marked[k >>> 3] |= 1 << (k & 7);
         }
     }
