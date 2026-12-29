@@ -218,7 +218,14 @@ export class RoadIndex {
     this.cws = cws; this.cell = cell; this.map = new Map();
     this.nearCells = new Map();
     cws.forEach((c, ci) => { for (let i = 0; i < c.n; i++) this._add(c.x[i], c.z[i], ci, i); });
+    // the same cells as a bitmap: most probes of the city are nowhere near the road, and the map is slow to say so
+    const near = this.#near;
+    for (const key of this.nearCells.keys()) { const ix = Math.round(key / 100003), iz = key - ix * 100003; near.x0 = Math.min(near.x0, ix); near.z0 = Math.min(near.z0, iz); near.x1 = Math.max(near.x1, ix); near.z1 = Math.max(near.z1, iz); }
+    near.w = near.z1 - near.z0 + 1; near.bits = new Uint8Array(Math.max(0, near.x1 - near.x0 + 1) * near.w || 0);
+    for (const key of this.nearCells.keys()) { const ix = Math.round(key / 100003); near.bits[(ix - near.x0) * near.w + key - ix * 100003 - near.z0] = 1; }
   }
+  #near = { x0: Infinity, z0: Infinity, x1: -Infinity, z1: -Infinity, w: 0, bits: null };
+  #isNear(ix, iz) { const { x0, z0, x1, z1, w, bits } = this.#near; return ix >= x0 && ix <= x1 && iz >= z0 && iz <= z1 && bits[(ix - x0) * w + iz - z0] === 1; }
   _key(ix, iz) { return ix * 100003 + iz; }
   _add(x, z, ci, i) {
     const ix = Math.floor(x / this.cell), iz = Math.floor(z / this.cell), key = this._key(ix, iz);
@@ -259,9 +266,14 @@ export class RoadIndex {
     x0 -= pad; z0 -= pad;
     const nx = Math.ceil((x1 + pad - x0) / size), nz = Math.ceil((z1 + pad - z0) / size), d = new Float32Array(nx * nz).fill(1e9), diagonal = size * Math.SQRT2;
     this.cws.forEach((c, ci) => { if (only < 0 || ci === only) for (let i = 0; i < c.n; i++) d[Math.floor((c.x[i] - x0) / size) * nz + Math.floor((c.z[i] - z0) / size)] = 0; });
-    const relax = (i, j, a, b, w) => { if (a >= 0 && b >= 0 && a < nx && b < nz && d[a * nz + b] + w < d[i * nz + j]) d[i * nz + j] = d[a * nz + b] + w; };
-    for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) { relax(i, j, i - 1, j, size); relax(i, j, i, j - 1, size); relax(i, j, i - 1, j - 1, diagonal); relax(i, j, i - 1, j + 1, diagonal); }
-    for (let i = nx - 1; i >= 0; i--) for (let j = nz - 1; j >= 0; j--) { relax(i, j, i + 1, j, size); relax(i, j, i, j + 1, size); relax(i, j, i + 1, j + 1, diagonal); relax(i, j, i + 1, j - 1, diagonal); }
+    // back and forth over the cells, each from the four that were done before it (s = where those lie)
+    for (const s of [-1, 1]) for (let n = 0, k = s < 0 ? 0 : nx * nz - 1; n < nx; n++) for (let m = 0; m < nz; m++, k -= s) {
+      const row = k + s * nz; let w; if (d[k] === 0) continue;
+      if (n && (w = d[row] + size) < d[k]) d[k] = w;
+      if (m && (w = d[k + s] + size) < d[k]) d[k] = w;
+      if (n && m && (w = d[row + s] + diagonal) < d[k]) d[k] = w;
+      if (n && m < nz - 1 && (w = d[row - s] + diagonal) < d[k]) d[k] = w;
+    }
     return fields[only + 1] = { size, pad, x0, z0, nx, nz, d };
   }
   // Wheel, terrain and promenade probes repeatedly scan the same 5x5 grid.
@@ -290,8 +302,8 @@ export class RoadIndex {
       } else if (radius < f.pad - 2 * f.size) return null;
     }
     const cs = this.cell, r = Math.ceil(reach / cs), ix = Math.floor(x / cs), iz = Math.floor(z / cs);
+    if (r <= 2 && !this.#isNear(ix, iz)) return null;
     const key = this._key(ix, iz);
-    if (r <= 2 && !this.nearCells.has(key)) return null;
     const skip = inner > cs * 3 ? (inner / cs - 1.5) ** 2 : -1;
     const buckets = r === 2 && skip < 0 ? this.nearCells.get(key) || this._neighbourhood(ix, iz, key) : null;
     // Cached probes visit one list per row. Wide searches keep the ring scan.
