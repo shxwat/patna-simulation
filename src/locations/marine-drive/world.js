@@ -626,8 +626,14 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   // env-life: height of a deck / flyover passing over (x, z) at least 3.2 m above the ground, or null (rain shelter)
   W.overheadAt = (x, z) => {
     if (W.underpass.roofed(x, z)) return -5.5;   // the soffit of a lane's box below the road
-    const g = W.groundAt(x, z), d = W.deckAt(x, z);
+    // Asked for tens of thousands of open places while the roadside is laid out: where no ribbon runs over (x, z) neither
+    // its ground nor the nine heights below matter.
+    const d = W.deckAt(x, z), segs = linkIndex.candidates(x, z); let top = -Infinity;
+    if (segs) for (const seg of segs) if (linkIndex.sample(seg, x, z, lq) && lq.d < lq.hw - 0.5 && lq.y > top) top = lq.y;
+    if (d === null && top === -Infinity) return null;
+    const g = W.groundAt(x, z);
     if (d !== null && d - g > 3.2) return d;
+    if (!(top - g > 3.2)) return null;
     for (let y = g + 4; y < g + 26; y += 3) { const l = linkIndex.query(x, z, y, lq); if (l && l.d < l.hw - 0.5 && l.y - g > 3.2) return l.y; }
     return null;
   };
@@ -674,8 +680,11 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     for (const grid of neighbours) grid.around(x,z,r,out);
     return out;
   }
+  let tileX = NaN, tileZ = NaN, tileHere;   // the square asked about last: the table of tiles never changes
   if (W.overview) W.containsBuilding = (x,z,pad=0) => {
-    const t = W.streetTiles.byKey.get(Math.floor(x/W.streetTiles.size) + ':' + Math.floor(z/W.streetTiles.size));
+    const tx = Math.floor(x/W.streetTiles.size), tz = Math.floor(z/W.streetTiles.size);
+    if (tx !== tileX || tz !== tileZ) { tileX = tx; tileZ = tz; tileHere = W.streetTiles.byKey.get(tx + ':' + tz); }
+    const t = tileHere;
     if (!t?.published) return W.overview.contains(x,z,pad);
     for (const b of nearbyFootprints(x,z,pad+1)) {
       if (insideFootprint(b.pts,x,z) || (pad && (insideFootprint(b.pts,x+pad,z) || insideFootprint(b.pts,x-pad,z)
