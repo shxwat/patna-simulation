@@ -2425,9 +2425,9 @@ async function settle(limit, play = false) {
     do {
       await nextFrame();
       const begun = performance.now();
-      if (play) tickOnce();
+      if (play) { tickOnce(); traffic.crew.tailor(20); }   // the riders of the streamed people: what is not made here is made in the first seconds of play
       quiet = houses.missing > 190 && !chunks.urgent && performance.now() - begun < 30 ? quiet + 1 : 0;
-    } while (quiet < 6 && performance.now() < until && !contextLost);
+    } while ((quiet < 6 || play && traffic.crew.tailoring) && performance.now() < until && !contextLost);
     const eye = camera.clone(), target = renderer.getRenderTarget();
     eye.far = 700; eye.updateProjectionMatrix();
     for (let side = 1; side < 6 && !contextLost; side++) {

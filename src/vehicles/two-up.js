@@ -462,6 +462,7 @@ export class RiderCrew extends FarCrowd {
     const ready = () => { this.warming--; };
     this.traffic.warmModel({ traverse: every, traverseVisible: every }).then(ready, ready);
   }
+  get tailoring() { return !this.dressed && !this.fitted && !!A.pedestrians?.length; }
   tailor(ms) {
     if (this.dressed || !A.pedestrians?.length) return;
     if (this.fitted) { this.dressed = !this.warming; return; }
