@@ -192,8 +192,11 @@ function texel(map, uv, out) {
   if (!d) return out.setRGB(.3, .3, .3);
   map.transformUv(uv);
   const i = (Math.min(127, Math.max(0, Math.floor(uv.y * 128))) * 128 + Math.min(127, Math.max(0, Math.floor(uv.x * 128)))) * 4;
-  return out.setRGB(d[i] / 255, d[i + 1] / 255, d[i + 2] / 255, THREE.SRGBColorSpace);
+  linear ||= Float64Array.from({ length: 256 }, (_, v) => out.setRGB(v / 255, 0, 0, THREE.SRGBColorSpace).r);
+  out.r = linear[d[i]]; out.g = linear[d[i + 1]]; out.b = linear[d[i + 2]];
+  return out;
 }
+let linear = null;   // the 256 steps of a picture's colours as three.js reads them
 const PROBES = [[.34, .33, .33], [.8, .1, .1], [.1, .8, .1], [.1, .1, .8], [.48, .48, .04], [.04, .48, .48], [.48, .04, .48], [.6, .2, .2], [.2, .6, .2], [.2, .2, .6]];
 export function bakeVehicle(name) {
   const vd = A.veh?.[name];
@@ -210,10 +213,11 @@ export function bakeVehicle(name) {
       // print that changes within one triangle (grille, side band, back board): a plain tone here, the picture itself over it
       let panel = null;
       if (!flat && !glass && mat.map?.image && at.uv) {
-        const min = [1, 1, 1], max = [0, 0, 0], mean = [0, 0, 0];
+        const min = [1, 1, 1], max = [0, 0, 0], mean = [0, 0, 0], corner = ids.flatMap((i) => [at.uv.getX(i), at.uv.getY(i)]);
         for (const w of PROBES) {
-          uv.set(0, 0); ids.forEach((i, k) => { uv.x += at.uv.getX(i) * w[k]; uv.y += at.uv.getY(i) * w[k]; });
-          [texel(mat.map, uv, tex).r, tex.g, tex.b].forEach((q, k) => { min[k] = Math.min(min[k], q); max[k] = Math.max(max[k], q); mean[k] += q / PROBES.length; });
+          uv.set(0, 0); for (let k = 0; k < 3; k++) { uv.x += corner[k * 2] * w[k]; uv.y += corner[k * 2 + 1] * w[k]; }
+          texel(mat.map, uv, tex);
+          for (let k = 0; k < 3; k++) { const q = k ? k > 1 ? tex.b : tex.g : tex.r; min[k] = Math.min(min[k], q); max[k] = Math.max(max[k], q); mean[k] += q / PROBES.length; }
         }
         if (max.some((q, k) => q - min[k] > .22)) {
           const [a, b, c] = ids.map((i) => new THREE.Vector3().fromBufferAttribute(at.position, i)), n = b.clone().sub(a).cross(c.clone().sub(a)), size = n.length() / 2;
@@ -244,29 +248,38 @@ export function bakeVehicle(name) {
 // Fewer triangles: a piece smaller than `drop` goes, and the vertices of a small or rounded piece that share a cell
 // become one. A long piece of up to `keep` triangles stays as it is, or posts and rails would vanish.
 export function thin({ p, n, c }, cell, keep = 120, drop = .075) {
-  const count = p.length / 3, parent = new Int32Array(count), first = new Map(), q = (v, s) => Math.round(v / s) + 1048576, key = (i, s) => q(p[i * 3], s) + ':' + q(p[i * 3 + 1], s) + ':' + q(p[i * 3 + 2], s);
+  const count = p.length / 3, parent = new Int32Array(count);
+  // which vertices share a cell of size s (and a piece r): each cell is known by the number of its first vertex
+  const bits = 32 - Math.clz32(count * 2 | 15), table = new Int32Array(1 << bits), at = new Float64Array(count * 4);
+  const spot = (i, s, r) => {
+    const o = i * 4, x = at[o] = Math.round(p[i * 3] / s) + 0, y = at[o + 1] = Math.round(p[i * 3 + 1] / s) + 0, z = at[o + 2] = Math.round(p[i * 3 + 2] / s) + 0; at[o + 3] = r;
+    let h = Math.imul(Math.imul(Math.imul(x | 0, 73856093) ^ y, 19349663) ^ z, 83492791) ^ Math.imul(r, 40503); h = (h ^ h >>> 15) & table.length - 1;
+    for (let k; (k = table[h] - 1) >= 0; h = h + 1 & table.length - 1) if (at[k * 4] === x && at[k * 4 + 1] === y && at[k * 4 + 2] === z && at[k * 4 + 3] === r) return k;
+    table[h] = i + 1; return i;
+  };
   const root = (i) => { while (parent[i] !== i) i = parent[i] = parent[parent[i]]; return i; };
-  for (let i = 0; i < count; i++) { parent[i] = i; const k = key(i, .0004); if (first.has(k)) parent[i] = root(first.get(k)); else first.set(k, i); }
+  for (let i = 0; i < count; i++) { parent[i] = i; const k = spot(i, .0004, 0); if (k !== i) parent[i] = root(k); }
   for (let i = 0; i < count; i += 3) { const a = root(i); parent[root(i + 1)] = a; parent[root(i + 2)] = a; }
   const pieces = new Map(), v = new THREE.Vector3();
   for (let i = 0; i < count; i++) { const r = root(i); if (!pieces.has(r)) pieces.set(r, { box: new THREE.Box3(), n: 0 }); const o = pieces.get(r); o.box.expandByPoint(v.fromArray(p, i * 3)); o.n += 1 / 3; }
   for (const o of pieces.values()) { const size = o.box.getSize(v).length(); o.gone = size < drop; o.cell = size < .25 ? Math.max(cell, size * .22) : o.n > keep ? cell : 0; }
-  const mean = new Map(), id = new Array(count);
+  const mean = new Float64Array(count * 4), id = new Int32Array(count).fill(-1); table.fill(0);
   for (let i = 0; i < count; i++) {
     const r = root(i), o = pieces.get(r); if (!o.cell || o.gone) continue;
-    const k = key(i, o.cell) + ':' + r; id[i] = k; let m = mean.get(k); if (!m) mean.set(k, m = [0, 0, 0, 0]);
-    m[0] += p[i * 3]; m[1] += p[i * 3 + 1]; m[2] += p[i * 3 + 2]; m[3]++;
+    const k = id[i] = spot(i, o.cell, r), m = k * 4;
+    mean[m] += p[i * 3]; mean[m + 1] += p[i * 3 + 1]; mean[m + 2] += p[i * 3 + 2]; mean[m + 3]++;
   }
   const out = { p: [], n: [], c: [] }, seen = new Set();
   for (let i = 0; i < count; i += 3) {
     if (pieces.get(root(i)).gone) continue;
-    if (id[i]) {
-      if (id[i] === id[i + 1] || id[i + 1] === id[i + 2] || id[i] === id[i + 2]) continue;
-      const face = [id[i], id[i + 1], id[i + 2]], low = face.indexOf([...face].sort()[0]), name = face[low] + face[(low + 1) % 3] + face[(low + 2) % 3];
+    if (id[i] >= 0) {
+      const a = id[i], b = id[i + 1], c = id[i + 2];
+      if (a === b || b === c || a === c) continue;
+      const name = a < b && a < c ? a + ':' + b + ':' + c : b < c ? b + ':' + c + ':' + a : c + ':' + a + ':' + b;   // from its lowest corner on
       if (seen.has(name)) continue;
       seen.add(name);
     }
-    for (let j = i; j < i + 3; j++) { const m = id[j] && mean.get(id[j]); for (let a = 0; a < 3; a++) { out.p.push(m ? m[a] / m[3] : p[j * 3 + a]); out.n.push(n[j * 3 + a]); out.c.push(c[j * 3 + a]); } }
+    for (let j = i; j < i + 3; j++) { const m = id[j] * 4; for (let a = 0; a < 3; a++) { out.p.push(m >= 0 ? mean[m + a] / mean[m + 3] : p[j * 3 + a]); out.n.push(n[j * 3 + a]); out.c.push(c[j * 3 + a]); } }
   }
   return out;
 }
