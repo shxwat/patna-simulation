@@ -200,6 +200,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   W.water = water.mesh.material;
 
   await stage('Raising the city');
+  await opts.fonts;    // for the boards and signs written from here on
   // ---------- city ----------
   // Microsoft detections inside the river polygon are boats / sand-bar huts that fall in the water: drop them
   // [int] and the footprints on the river side of the road (floodplain, sand, water: real-river's region R), only
@@ -361,6 +362,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   Object.assign(stats, { signs: signs.length, tanks: tanks.length, streets: streets.length, ghats: ghatZones.length });
 
   await stage('Building flyovers and ramps');
+  await opts.assets;   // barriers, vehicles and people stand in everything from here on
   // ---------- junction ramps ----------
   // Compile bridges and road links together before placing supports.
   const RB = buildRealBridges({ osm, reserved: inYard, index, cws, terrain, land, quality, concMat, onNight, streets, wet });
