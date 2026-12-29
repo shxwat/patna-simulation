@@ -365,7 +365,13 @@ function compileForScene(object, into = scene) {
 const standIns = new Map();
 function compileAhead() {
   const standIn = (material) => {
-    if (!standIns.has(material)) standIns.set(material, Object.assign(Object.create(material), { _listeners: undefined }));
+    // A copy made like the original, property by property. An object with the material as its prototype, or one put together in
+    // any other way, has a shape of its own in the browser's eyes, and the renderer reads all materials slower from then on.
+    if (!standIns.has(material)) {
+      const copy = new material.constructor();
+      for (const key of Object.keys(material)) copy[key] = key === '_listeners' ? undefined : material[key];
+      standIns.set(material, copy);
+    }
     return standIns.get(material);
   };
   // the lamp in the player's home and the player's headlights come later (player-home.js, player.js); every lit program counts them
