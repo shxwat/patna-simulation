@@ -94,3 +94,14 @@ G.toNonIndexed = function toNonIndexed() {
   for (const { start, count: n, materialIndex } of this.groups) out.addGroup(start, n, materialIndex);
   return out;
 };
+
+// new BoxGeometry(w, h, d) already unrolled and without its uv, for pieces that are only painted and merged
+let cube = null;
+export function plainBox(w, h, d) {
+  if (!(w > 0 && h > 0 && d > 0)) { const g = new THREE.BoxGeometry(w, h, d).toNonIndexed(); g.deleteAttribute('uv'); return g; }   // a side of nothing turns its faces about
+  cube ||= new THREE.BoxGeometry(2, 2, 2).toNonIndexed();
+  const g = new BufferGeometry(), from = cube.attributes.position.array, p = new Float32Array(from.length), half = [w / 2, h / 2, d / 2];
+  for (let o = 0; o < p.length; o++) p[o] = from[o] * half[o % 3];
+  g.setAttribute('position', new BufferAttribute(p, 3)); g.setAttribute('normal', new BufferAttribute(cube.attributes.normal.array.slice(), 3));
+  return g;
+}

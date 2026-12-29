@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { merge, paint } from '../core/geo.js';
 import { stoneLook } from './road-look.js';
+import { plainBox } from './plain-loops.js';
 
 export class LandmarkKit {
   constructor() { this.solid = []; this.print = []; this.glass = []; }
@@ -11,7 +12,7 @@ export class LandmarkKit {
   add(geometry, color) { this.solid.push(paint(geometry, color)); return this; }
   // y0 is the foot of the piece
   box(w, h, d, x, y0, z, color, ry = 0) {
-    const g = new THREE.BoxGeometry(w, h, d);
+    const g = plainBox(w, h, d);
     if (ry) g.rotateY(ry);
     return this.add(g.translate(x, y0 + h / 2, z), color);
   }
