@@ -402,18 +402,26 @@ export function streetWalls(scene, W, quality) {
 }
 
 // A heap is put together from parts { p, n, u, index, hex }: two thousand of them are the same few boxes and one ball, so
-// each part takes its uv and index from a pattern and has only points and normals of its own, moved as three.js would.
+// each part takes what it can from a pattern, and only the rest is moved as three.js would.
 const step = new THREE.Matrix4(), lean = new THREE.Matrix3();
 const moved = (part, m) => { part.p.applyMatrix4(m); part.n.applyNormalMatrix(lean.getNormalMatrix(m)); return part; };
+const plain = ({ p, n, u, index, hex }) => ({ p: p.array, n: n.array, u, index, hex });
 const patterns = new Map();
 const pattern = (key, make) => {
   if (!patterns.has(key)) { const g = make(); patterns.set(key, { p: g.attributes.position, n: g.attributes.normal, u: g.attributes.uv.array, index: g.index.array }); }
   return patterns.get(key);
 };
 function brick(w, h, d, x, y, z, turn, hex) {
-  const { p, n, u, index } = pattern(w + ':' + h + ':' + d, () => new THREE.BoxGeometry(w, h, d)), part = { p: p.clone(), n: n.clone(), u, index, hex };
-  if (turn) moved(part, step.makeRotationY(turn));
-  return moved(part, step.makeTranslation(x, y, z));
+  const shape = pattern(w + ':' + h + ':' + d, () => new THREE.BoxGeometry(w, h, d));
+  if (shape.turn !== turn) {   // all the bricks of a stack lie the same way
+    const part = { p: shape.p.clone(), n: shape.n.clone() };
+    if (turn) moved(part, step.makeRotationY(turn));
+    part.n.applyNormalMatrix(lean.getNormalMatrix(step.makeTranslation(x, y, z)));
+    shape.turn = turn; shape.turned = plain(part);
+  }
+  const from = shape.turned.p, p = new Float32Array(from.length);
+  for (let o = 0; o < p.length; o += 3) { p[o] = from[o] + x; p[o + 1] = from[o + 1] + y; p[o + 2] = from[o + 2] + z; }
+  return { p, n: shape.turned.n, u: shape.u, index: shape.index, hex };
 }
 // a ball pushed out of shape, the noise in it shifted by its place
 let ball = null;
@@ -430,21 +438,23 @@ function lump(px, py, pz, rx, h, rz, turn, hex) {
   }
   g.setAttribute('position', p).deleteAttribute('normal').computeVertexNormals();
   const part = moved({ p, n: g.attributes.normal, u, index, hex }, step.makeScale(rx, h, rz));
-  return moved(moved(part, step.makeRotationY(turn)), step.makeTranslation(px, py, pz));
+  return plain(moved(moved(part, step.makeRotationY(turn)), step.makeTranslation(px, py, pz)));
 }
 const colours = new Map(), colour = (hex) => { if (!colours.has(hex)) colours.set(hex, new THREE.Color(hex).toArray()); return colours.get(hex); };
 function heaped(parts) {
-  const count = parts.reduce((n, { p }) => n + p.count, 0), g = new THREE.BufferGeometry(), index = [];
+  let count = 0, corners = 0, at = 0, k = 0;
+  for (const part of parts) { count += part.p.length / 3; corners += part.index.length; }
+  const g = new THREE.BufferGeometry(), index = new Uint32Array(corners);
   const p = new Float32Array(count * 3), n = new Float32Array(count * 3), u = new Float32Array(count * 2), c = new Float32Array(count * 3);
-  let at = 0;
   for (const part of parts) {
-    p.set(part.p.array, at * 3); n.set(part.n.array, at * 3); u.set(part.u, at * 2);
-    const [r, green, b] = colour(part.hex), end = at + part.p.count;
-    for (let i = 0; i < part.index.length; i++) index.push(part.index[i] + at);
+    p.set(part.p, at * 3); n.set(part.n, at * 3); u.set(part.u, at * 2);
+    const [r, green, b] = colour(part.hex), end = at + part.p.length / 3, own = part.index;
+    for (let i = 0; i < own.length; i++) index[k++] = own[i] + at;
     for (; at < end; at++) { c[at * 3] = r; c[at * 3 + 1] = green; c[at * 3 + 2] = b; }
   }
   g.setAttribute('position', new THREE.BufferAttribute(p, 3)).setAttribute('normal', new THREE.BufferAttribute(n, 3));
-  g.setAttribute('uv', new THREE.BufferAttribute(u, 2)).setAttribute('color', new THREE.BufferAttribute(c, 3)).setIndex(index);
+  g.setAttribute('uv', new THREE.BufferAttribute(u, 2)).setAttribute('color', new THREE.BufferAttribute(c, 3));
+  g.setIndex(new THREE.BufferAttribute(index.some((i) => i >= 65535) ? index : new Uint16Array(index), 1));
   return g;
 }
 // builders' material left against a wall: a heap of sand, a stack of bricks, or swept rubbish
@@ -461,7 +471,7 @@ function heap(W, x, z, yaw, r) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(index); g.computeVertexNormals();
     g.scale(1, .5 + r * .5, 1).rotateY(yaw).translate(x, y - .03, z);
-    out.push({ p: g.attributes.position, n: g.attributes.normal, u: new Float32Array(pos.length / 3 * 2), index: g.index.array, hex: r < .2 ? 0x8a7348 : 0x66625b });
+    out.push({ p: g.attributes.position.array, n: g.attributes.normal.array, u: new Float32Array(pos.length / 3 * 2), index: g.index.array, hex: r < .2 ? 0x8a7348 : 0x66625b });
   } else if (r < .75) {
     for (let i = 0; i < 4; i++) for (let j = 0; j < 3 - (i > 2); j++) out.push(brick(.44, .2, .5, x + Math.sin(yaw) * (j - 1) * .54, y + .1 + i * .205, z + Math.cos(yaw) * (j - 1) * .54, yaw, [0x8c4a34, 0x7d4230, 0x98553c][(i + j) % 3]));
   } else {
