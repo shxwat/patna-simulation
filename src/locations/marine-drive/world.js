@@ -97,8 +97,8 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   let R = rng(20251204);
   const baking = new URLSearchParams(location.search).has('bakeCity');
   const landmarkRequest = baking ? [] : landmarkModels();
-  groundSet(); peopleNext().then(releaseCast);   // the ground and the other pictures download while the city goes up, the people behind or beside them
-  const W = { real: true, osm, obbs: [], grid: new Map(), circles: [], parked: [], nightSet: [], tick: [], lampPos: [], stallSpots: [], vendorSteam: [] };
+  const W = { real: true, groundReady: groundSet().ready, osm, obbs: [], grid: new Map(), circles: [], parked: [], nightSet: [], tick: [], lampPos: [], stallSpots: [], vendorSteam: [] };
+  peopleNext().then(releaseCast);   // the ground and the other pictures download while the city goes up, the people behind or beside them
   W.setWetness = amount => { wet.value = W.wetness = amount; };
   const onNight = (f) => W.nightSet.push(f);
   const add = (m) => { scene.add(m); return m; };

@@ -2362,6 +2362,7 @@ await prepareSpawnTiles();
   await Promise.race([castReady, new Promise(resolve => setTimeout(() => { late = true; resolve(); }, wait))]);
 }
 await picturesIn();
+await world.groundReady;   // however long it takes: without its pictures all the ground is a plain grey
 if (warming) {
   loadProgress(.97, 'Preparing the city');
   const interrupted = lost.then(() => true);
