@@ -43,8 +43,17 @@ export function deckClearance(strips) {
       grid.get(k).push(q);
     }
   }
+  // nearly every footprint of the city stands in a cell without a deck: a bitmap of the cells says so at once
+  let i0=Infinity,j0=Infinity,i1=-Infinity,j1=-Infinity;
+  for(const k of grid.keys()){
+    const i=Math.round(k/100003),j=k-i*100003;
+    i0=Math.min(i0,i);j0=Math.min(j0,j);i1=Math.max(i1,i);j1=Math.max(j1,j);
+  }
+  const wide=j1-j0+1,taken=new Uint8Array(grid.size?(i1-i0+1)*wide:0);
+  for(const k of grid.keys()){const i=Math.round(k/100003);taken[(i-i0)*wide+k-i*100003-j0]=1;}
   function blocked(x0,z0,x1=x0,z1=z0) {
-    for(let i=cell(x0);i<=cell(x1);i++)for(let j=cell(z0);j<=cell(z1);j++){
+    for(let i=Math.max(i0,cell(x0)),n=Math.min(i1,cell(x1));i<=n;i++)for(let j=Math.max(j0,cell(z0)),m=Math.min(j1,cell(z1));j<=m;j++){
+      if(!taken[(i-i0)*wide+j-j0])continue;
       const list=grid.get(key(i,j));
       if(list)for(const q of list)if(overlaps(q,x0,z0,x1,z1))return true;
     }
