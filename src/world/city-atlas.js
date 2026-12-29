@@ -643,7 +643,8 @@ export function buildAtlas({ low = false } = {}) {
     let m = mask.canvas;
     if (m.width !== n) { const up = document.createElement('canvas'); up.width = up.height = n; const ug = up.getContext('2d', { willReadFrequently: true }); ug.drawImage(m, 0, 0, n, n); m = up; }
     const md = m.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, n, n).data;
-    for (let i = 3; i < c.length; i += 4) c[i] = md[i - 3];
+    const to = new Uint32Array(c.buffer, c.byteOffset, n * n), from = new Uint32Array(md.buffer, md.byteOffset, n * n);
+    for (let i = 0; i < to.length; i++) to[i] = to[i] & 0xffffff | from[i] << 24;   // alpha = the red of the mask
     const t = new THREE.DataTexture(new Uint8Array(c.buffer, c.byteOffset, c.byteLength), n, n, THREE.RGBAFormat);
     t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
     t.anisotropy = low ? 4 : 8; t.needsUpdate = true;
