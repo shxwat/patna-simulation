@@ -1,6 +1,8 @@
 // Offline synthesis of every ambience sample: noise beds, rain drop textures, birds, insects, frogs,
 // dogs, water lapping and oars. Rendered once into AudioBuffers when sound is first enabled
 // (no recordings, nothing downloaded). Event buffers use a low sample rate to keep init cheap.
+import { beside } from '../core/beside.js';
+
 const TAU = Math.PI * 2;
 
 // small deterministic PRNG so a session sounds the same each load (mulberry32)
@@ -197,4 +199,24 @@ export function cabinIR(ctx) {
   const R = rng(3), rate = ctx.sampleRate, b = buf(ctx, 0.12, rate, 2);
   for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] = (R() * 2 - 1) * Math.exp(-i / (rate * 0.018)) * (i < 30 ? 2 : 1); }
   return b;
+}
+
+// ---------------------------------------------------------------- all of it, as ambience.js takes it
+export function ambienceSamples(ctx) {
+  return { noise: noiseBeds(ctx), room: cabinIR(ctx),
+    roadS: rainDrops(ctx, 'road', 12, 1), roadD: rainDrops(ctx, 'road', 70, 2), water: rainDrops(ctx, 'water', 40, 3), leaf: rainDrops(ctx, 'leaf', 35, 4),
+    roofS: rainDrops(ctx, 'roof', 14, 5), roofD: rainDrops(ctx, 'roof', 90, 6),
+    calls: birdCalls(ctx), insects: insectLoops(ctx), waves: waterLoops(ctx) };
+}
+// A quarter of a second of sums: a worker does them while the page goes on. Without one the page does them itself.
+export async function synthesize(ctx) {
+  const filled = (it) => {
+    if (it.getChannelData) return it;   // made here
+    if (Array.isArray(it)) return it.map(filled);
+    if (!it.data) return Object.fromEntries(Object.entries(it).map(([k, v]) => [k, filled(v)]));
+    const buffer = ctx.createBuffer(it.data.length, it.data[0].length, it.sampleRate);
+    it.data.forEach((d, i) => buffer.getChannelData(i).set(d));
+    return buffer;
+  };
+  return filled(await beside(new URL('./synth-worker.js', import.meta.url), ctx.sampleRate, () => ambienceSamples(ctx)));
 }

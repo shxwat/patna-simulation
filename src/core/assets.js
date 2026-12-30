@@ -75,7 +75,12 @@ function progress(msg) {
 const _cv = document.createElement('canvas'); _cv.width = _cv.height = 64;
 const _cx = _cv.getContext('2d', { willReadFrequently: true });
 // average colour of a (tiny, flat) texture image
+const averages = new WeakMap();   // the models of a pack share their pictures
 function avgColor(img) {
+  if (!averages.has(img)) averages.set(img, average(img));
+  return averages.get(img);
+}
+function average(img) {
   // Shrinking straight to 1×1 samples a handful of texels (a tyre could come out white from its lettering):
   // shrink to 64×64 and average every pixel instead.
   try {
@@ -211,6 +216,7 @@ function prepVehicle(node, fix = {}) {
     g.applyMatrix4(m);
     const baked = o.material.vertexColors ? g.attributes.color : null;
     for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
+    const ids = o.geometry.index && g.attributes.normal && g.attributes.uv ? o.geometry.index.array : null;   // what is made up below differs between the faces at a vertex
     if (!g.attributes.normal) g.computeVertexNormals();
     if (!g.attributes.uv) ensureBoxUV(g);
     const nm = vehiclePartName(o, node);
@@ -238,7 +244,7 @@ function prepVehicle(node, fix = {}) {
     const isW = isWheel, isRider = bike && nm === 'rider';
     const key = mat.uuid + (isW ? ':w' : isRider ? ':r' : '');
     if (!byMat.has(key)) byMat.set(key, { mat, gs: [], wheel: isW, isRider });
-    byMat.get(key).gs.push({ g, nm });
+    byMat.get(key).gs.push({ g, nm, ids });
   });
   const parts = [...byMat.values()].map(({ mat, gs, wheel, isRider }) => ({
     mat, wheel, gs, rider: isRider || (bike && !wheel && /component|^Motor/.test(mat.name)),
@@ -268,7 +274,7 @@ function prepVehicle(node, fix = {}) {
     }
     // the parts were flattened to triangle soup above; weld them back into an indexed mesh (identical
     // position, normal, uv, colour and wheel attributes only): 3-4x fewer vertices on the GPU for every variant
-    pt.geo = weldVehicle(mergeGeometries(pt.gs.map(({ g }) => g)));
+    pt.geo = weldVehicle(mergeGeometries(pt.gs.map(({ g }) => g)), pt.gs.map(({ g, ids }) => ({ count: g.attributes.position.count, ids })));
     delete pt.gs;
   }
   for (const g of [...head, ...tail]) for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);

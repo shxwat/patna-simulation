@@ -2201,8 +2201,14 @@ async function warmCast(list) {
 // Everything a first frame needs goes to the graphics card in small helpings with a breath between them. In one go it
 // froze the page for seconds, and Safari takes a card that is busy for that long away from the page.
 const breath = () => new Promise(resolve => { const { port1, port2 } = new MessageChannel(); port1.onmessage = () => { port1.close(); resolve(); }; port2.postMessage(0); });
-let since = 0;
-const pause = async () => { renderer.getContext().getError(); await breath(); since = performance.now(); return contextLost; };   // the question makes the card catch up
+let since = 0, wait = 0;
+// The question makes the card catch up. A card that other pages keep busy answers late, and every helping waits that long
+// again: the next ones are then as long as the wait was, or a start of a hundred helpings would take minutes.
+const pause = async () => {
+  const asked = performance.now();
+  renderer.getContext().getError(); await breath(); since = performance.now(); wait = Math.min(since - asked, 400);
+  return contextLost;
+};
 async function uploadTextures(progress) {
   const maps = new Set();
   scene.traverseVisible((o) => {
@@ -2214,7 +2220,7 @@ async function uploadTextures(progress) {
   since = performance.now();
   for (const texture of maps) {
     renderer.initTexture(texture); done++;
-    if (performance.now() - since > (progress ? 50 : 12)) { progress?.(done / maps.size); if (await pause()) return; }
+    if (performance.now() - since > Math.max(progress ? 50 : 12, wait)) { progress?.(done / maps.size); if (await pause()) return; }
   }
 }
 // three.js asks the card for four reports on every program at its first use, and each question stops the page. Behind the

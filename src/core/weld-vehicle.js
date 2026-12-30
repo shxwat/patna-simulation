@@ -4,7 +4,9 @@ import { mergeVertices } from '../../lib/addons/BufferGeometryUtils.js';
 // The traffic builder owns these freshly merged triangle lists. Match Three's
 // 1e-5 quantization and first occurrence order, without string keys or a clone
 // of every attribute. Never apply this to shared, indexed or animated geometry.
-export function weldVehicle(g) {
+// pieces: what the list was merged from, in order: { count, ids }, with ids the index each piece had before it was
+// unrolled, if any. A vertex met before by its number needs no second look at its values.
+export function weldVehicle(g, pieces = null) {
   if (!g || g.index) return g;
   const attributes = Object.values(g.attributes);
   const n = g.attributes.position.count;
@@ -21,8 +23,15 @@ export function weldVehicle(g) {
   const keys = new Int32Array(n * width);
   const first = new Uint32Array(n);
   const index = new Uint32Array(n);
-  let unique = 0;
+  let unique = 0, piece = -1, till = 0, from = 0, ids = null, met = null;
   for (let i = 0; i < n; i++) {
+    if (pieces) {
+      while (i === till) {
+        from = till; till += pieces[++piece].count; ids = pieces[piece].ids; met = null;
+        if (ids) { let top = 0; for (let k = 0; k < ids.length; k++) if (ids[k] > top) top = ids[k]; met = new Uint32Array(top + 1); }
+      }
+      if (met && met[ids[i - from]]) { index[i] = met[ids[i - from]] - 1; continue; }
+    }
     const start = unique * width;
     let at = start, hash = 2166136261;
     for (let j = 0; j < attributes.length; j++) {
@@ -46,6 +55,7 @@ export function weldVehicle(g) {
       table[slot] = unique;
     }
     index[i] = table[slot] - 1;
+    if (met) met[ids[i - from]] = table[slot];
   }
   if (unique >= n * .9) return g;
   for (const [name, attr] of Object.entries(g.attributes)) {

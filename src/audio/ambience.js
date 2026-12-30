@@ -11,7 +11,7 @@
 import { ENV } from '../env/env.js';
 import { powertrain } from './powertrains.js';
 import { shoreAt } from '../core/config.js';
-import { noiseBeds, rainDrops, birdCalls, insectLoops, waterLoops, cabinIR } from './synth.js';
+import { ambienceSamples } from './synth.js';
 
 const clamp01 = (v) => v < 0 ? 0 : v > 1 ? 1 : v;
 const smooth = (a, b, v) => { const t = clamp01((v - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -33,17 +33,17 @@ const HORN = {   // [beep length s, level] Indian traffic: lots of short double 
 
 const GATE_S = 2.5;   // sim14: seconds of silence before a looping voice leaves the graph
 export class Ambience {
-  constructor(ctx, out) {
+  constructor(ctx, out, samples = ambienceSamples(ctx)) {
     this.ctx = ctx; this.stats = { persistent: 0, live: 0, created: 0, events: { birds: 0, horns: 0, thunder: 0, dogs: 0 } };
     const c = ctx;
-    this.noise = noiseBeds(c);
+    this.noise = samples.noise;
     // ---- buses ----
     this.out = this.gain(1); this.out.connect(out);
     this.outside = this.gain(1);
     this.outLP = this.filter('lowpass', 18000, 0.5);
     this.outside.connect(this.outLP).connect(this.out);
     this.inside = this.gain(1); this.inside.connect(this.out);
-    this.room = c.createConvolver(); this.room.normalize = true; this.room.buffer = cabinIR(c); this.stats.persistent++;
+    this.room = c.createConvolver(); this.room.normalize = true; this.room.buffer = samples.room; this.stats.persistent++;
     this.roomSend = this.gain(0); this.outLP.connect(this.roomSend); this.inside.connect(this.roomSend);
     this.roomSend.connect(this.room).connect(this.out);
     const bus = (dest = this.outside) => { const g = this.gain(1); g.connect(dest); return g; };
@@ -58,11 +58,10 @@ export class Ambience {
     this.loop(this.noise.brown, R.lowLP, 1, 1.3); R.lowLP.connect(R.low).connect(this.bus.rain);
     const drops = (buffers, dest) => buffers.forEach((b, i) => { const p = c.createStereoPanner(); this.stats.persistent++; p.pan.value = i % 2 ? 0.65 : -0.65; this.loop(b, p, i % 2 ? 1.04 : 0.97, i * 1.7); p.connect(dest); });
     R.roadS = this.gain(0); R.roadD = this.gain(0); R.water = this.gain(0); R.leaf = this.gain(0);
-    const roadS = rainDrops(c, 'road', 12, 1), roadD = rainDrops(c, 'road', 70, 2), water = rainDrops(c, 'water', 40, 3), leaf = rainDrops(c, 'leaf', 35, 4);
+    const { roadS, roadD, water, leaf, roofS, roofD } = samples;
     drops([roadS, roadS], R.roadS); drops([roadD, roadD], R.roadD); drops([water, water], R.water); drops([leaf, leaf], R.leaf);
     for (const g of [R.roadS, R.roadD, R.water, R.leaf]) g.connect(this.bus.rain);
     R.roofS = this.gain(0); R.roofD = this.gain(0);
-    const roofS = rainDrops(c, 'roof', 14, 5), roofD = rainDrops(c, 'roof', 90, 6);
     drops([roofS, roofS], R.roofS); drops([roofD, roofD], R.roofD);
     R.roofLP = this.filter('lowpass', 2600, 0.7); R.roofS.connect(R.roofLP); R.roofD.connect(R.roofLP); R.roofLP.connect(this.bus.roof);
     this.rain = R;
@@ -88,8 +87,8 @@ export class Ambience {
     this.cabinLP = this.filter('lowpass', 110, 0.7); this.cabin = this.gain(0); this.loop(this.noise.brown, this.cabinLP, 0.7, 3.3); this.cabinLP.connect(this.cabin).connect(this.bus.cabin);
 
     // ---- birds and night life ----
-    this.calls = birdCalls(c);
-    const ins = insectLoops(c);
+    this.calls = samples.calls;
+    const ins = samples.insects;
     this.birdV = [0, 1, 2, 3].map(() => { const v = { g: this.gain(1), pan: this.panner(8, 1, 400), busy: 0 }; v.g.connect(v.pan).connect(this.bus.birds); return v; });
     this.crickets = [0, 1].map((i) => { const v = { g: this.gain(0), pan: this.panner(6, 1, 300), ox: i ? 14 : -11, oz: i ? -9 : 13 }; this.loop(ins.crickets, v.g, i ? 1.03 : 0.98, i * 2.3); v.g.connect(v.pan).connect(this.bus.night); return v; });
     this.frogs = { g: this.gain(0), pan: this.panner(10, 1, 500) }; this.loop(ins.frogs, this.frogs.g); this.frogs.g.connect(this.frogs.pan).connect(this.bus.night);
@@ -97,7 +96,7 @@ export class Ambience {
     this.dog = { lp: this.filter('lowpass', 1400, 0.7), g: this.gain(1), pan: this.panner(30, 1, 2000), busy: 0 }; this.dog.lp.connect(this.dog.g).connect(this.dog.pan).connect(this.bus.night);
 
     // ---- river: lapping + low wash at the nearest waterline, oars of the nearest rowing boat ----
-    const wl = waterLoops(c);
+    const wl = samples.waves;
     this.river = { g: this.gain(0), pan: this.panner(6, 1.2, 600), lp: this.filter('lowpass', 320, 0.7), wash: this.gain(0.5) };
     this.loop(wl.lapping, this.river.g); this.loop(wl.lapping, this.river.g, 0.83, 3.1);
     this.loop(this.noise.brown, this.river.lp, 0.6, 1.1); this.river.lp.connect(this.river.wash).connect(this.river.g);
