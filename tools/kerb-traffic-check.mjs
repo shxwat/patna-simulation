@@ -203,7 +203,7 @@ const all = [], started = Date.now();
 const { browser, context } = await launch({ width: 640, height: 360 });
 try {
   for (const seed of seeds) {
-    const { page, errors } = await openPage(context, `index.html?capture&intro=0&mode=custom&q=balanced&weather=clear&hour=17&loc=marine-drive&start=drive&car=Fortuner&simSeed=${seed}`, { sourceRoot: flags.base });
+    const { page, errors } = await openPage(context, `index.html?capture&mode=custom&q=balanced&weather=clear&hour=17&loc=marine-drive&start=drive&car=Fortuner&simSeed=${seed}`, { sourceRoot: flags.base });
     await page.evaluate((n) => { Math.random = () => ((n = (Math.imul(n, 1664525) + 1013904223) >>> 0) / 4294967296); }, seed);
     await page.waitForFunction(() => window.__step && window.__game, null, { timeout: 120000 });
     for (const run of await page.evaluate(watch, { sites: chosen.map((n) => [n, SITES[n]]), seconds })) all.push({ seed, ...run });

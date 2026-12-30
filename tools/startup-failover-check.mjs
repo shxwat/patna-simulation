@@ -54,7 +54,7 @@ try {
   const page = await context.newPage(), errors = [];
   page.on('pageerror', e => errors.push(e.message));
   await page.route(/open-meteo\.com/, route => route.abort());
-  await page.goto(site + '/?debug&intro=0&autostart&q=balanced&traffic=8', {waitUntil:'commit'});
+  await page.goto(site + '/?debug&autostart&q=balanced&traffic=8', {waitUntil:'commit'});
   await page.waitForFunction(() => window.__nearHost, null, {timeout: 10000});
   const result = await page.evaluate(async () => {
     const controller = new AbortController();

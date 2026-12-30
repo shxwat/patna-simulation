@@ -13,7 +13,7 @@ try {
   for(const [variant,sourceRoot] of [['A',base],['B',ROOT]]){
     const context=await browser.newContext({viewport:{width:1280,height:720},deviceScaleFactor:1});
     await context.addInitScript(()=>{let n=77;Math.random=()=>((n=(Math.imul(n,1664525)+1013904223)>>>0)/4294967296);});
-    const {page,errors}=await openPage(context,'?capture&debug&intro=0&mode=custom&hour=15&weather=clear&loc=marine-drive&q=balanced&traffic=48&simSeed=77',{sourceRoot});
+    const {page,errors}=await openPage(context,'?capture&debug&mode=custom&hour=15&weather=clear&loc=marine-drive&q=balanced&traffic=48&simSeed=77',{sourceRoot});
     await page.waitForFunction(()=>window.__step,null,{timeout:180000});
     for(const name of ['drive','Maidan tricolour','chowpati selfie']){
       const result=await page.evaluate(async name=>{

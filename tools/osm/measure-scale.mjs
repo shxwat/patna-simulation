@@ -3,7 +3,7 @@ import {launch, openPage} from '../headless.mjs';
 import {writeFileSync} from 'node:fs';
 const {browser, context} = await launch({width: 960, height: 540});
 try {
-  const {page, errors} = await openPage(context, '?capture&intro=0&loc=marine-drive&mode=custom&simSeed=77&q=balanced');
+  const {page, errors} = await openPage(context, '?capture&loc=marine-drive&mode=custom&simSeed=77&q=balanced');
   await page.waitForFunction(() => window.__step, null, {timeout: 180000});
   const paths = await page.evaluate(() => {
     const graph = __game.living.dispatch.nav;

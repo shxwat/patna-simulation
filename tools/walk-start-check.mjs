@@ -4,7 +4,7 @@ import {launch,openPage} from './headless.mjs';
 const {browser,context}=await launch({width:800,height:450});
 try {
   for(const id of ['marine-drive','patna-junction','compact']){
-    const {page,errors}=await openPage(context,'?capture&start=foot&intro=0&simSeed=193&q=low&mode=custom&hour=15&traffic=48&'+(id==='compact'?'map=compact':'loc='+id));
+    const {page,errors}=await openPage(context,'?capture&start=foot&simSeed=193&q=low&mode=custom&hour=15&traffic=48&'+(id==='compact'?'map=compact':'loc='+id));
     await page.waitForFunction(()=>window.__step,null,{timeout:120000});
     await page.evaluate(()=>{for(let i=0;i<30;i++) __step(1/60,[],i%6===5)});
     if(process.env.SCREENSHOTS) await page.screenshot({path:'walk-'+id+'.png'});

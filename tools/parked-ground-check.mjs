@@ -177,7 +177,7 @@ const started = Date.now(), report = {};
 const { browser, context } = await launch({ width: 640, height: 360 });
 let bad = 0, met = 0, late = 0;
 try {
-  const { page, errors } = await openPage(context, '?capture&debug&intro=0&mode=custom&weather=clear&simSeed=77&q=balanced&hour=11&loc=marine-drive&start=foot', { transform(file, code) {
+  const { page, errors } = await openPage(context, '?capture&debug&mode=custom&weather=clear&simSeed=77&q=balanced&hour=11&loc=marine-drive&start=foot', { transform(file, code) {
     if (file !== 'src/realmap/promenade.js') return code;
     if (!code.includes('rows.push(row);')) throw Error('promenade.js no longer keeps its rows this way: update this check');
     return code.replace('rows.push(row);', 'rows.push(row); W.__rows = rows;');

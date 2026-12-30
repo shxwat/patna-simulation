@@ -593,47 +593,6 @@ export function buildStuds(pts, onNight) {
   return [ib, ir];
 }
 
-// ---------------------------------------------------------------- clipped median shrubs
-// leaf clusters from a 3D-ish cell pattern in world space: per-cluster tone and normal tilt, dark gaps between
-// clusters, darker and browner toward the base and inside, dusty on top (instance colour = species tint)
-export function shrubLook(base = {}) {
-  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0, ...base });
-  return inject(mat, 'shrub', {
-    uniforms: {},
-    color: /* glsl */`
-      vec3 sn = normalize(rxWN);
-      float rxDist = length(vViewPosition);
-      float near = 1. - smoothstep(25., 80., rxDist);
-      vec2 sp = abs(sn.y) > .6 ? rxPW.xz : abs(sn.x) > abs(sn.z) ? rxPW.zy : rxPW.xy;
-      vec2 lid = vec2(0.); float lh = .5, lh2 = .5, gap = 0.;
-      if (rxDist < 130.) {
-        float le = rxCell(sp * 34. + (rxN(sp * 6.) - .5) * 2., lid);
-        lh = rxH(lid);
-        gap = (1. - smoothstep(.0, .12, le)) * (.5 + .5 * rxN(sp * 9.));
-        if (near > .001) {
-          vec2 lid2; rxCell(sp * 47. + 4.1, lid2);
-          lh2 = rxH(lid2);
-        }
-      }
-      vec3 col = diffuseColor.rgb * mix(.7, 1.22, lh) * mix(.88, 1.1, lh2 * near + (1. - near) * .5);
-      if (near > .001) col = mix(col, col * vec3(1.15, 1.08, .7), smoothstep(.75, .95, lh2) * .5 * near);   // a few yellowed leaves
-      col *= 1. - gap * .45 * near - gap * .2 * (1. - near);
-      col *= mix(.7, 1.12, rxF(sp * 2.2));                                                  // clumps in and out of the light
-      float hb = smoothstep(.2, 1.1, rxPW.y);
-      col *= mix(.45, 1., hb);
-      col = mix(col, vec3(.3, .27, .2), smoothstep(.5, .95, sn.y) * .25);                 // dust on the top
-      diffuseColor.rgb = col;
-    `,
-    normal: /* glsl */`
-      if (near > .001) {
-        vec3 tilt = (vec3(rxH(lid + 1.), rxH(lid + 2.), rxH(lid + 3.)) - .5) * .9 * near;
-        normal = normalize(normal + (viewMatrix * vec4(tilt, 0.)).xyz);
-      }
-    `,
-    ao: 'reflectedLight.indirectDiffuse *= mix(.35, 1., hb) * (1. - gap * .5);',
-  });
-}
-
 // ---------------------------------------------------------------- urban street & footpath tarmac
 // Applies crisp anisotropic asphalt micro-grain on dark road layers and stone concrete grain on footpaths,
 // replacing the flat featureless dark street strips around Station Road & city blocks (0 extra draw calls).

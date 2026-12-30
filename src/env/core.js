@@ -4,7 +4,7 @@
 //   timelapse x60..x3600 from now or a chosen date; Open-Meteo hourly where it covers, else the
 //             Patna climate model (labelled per value)
 // Everything written to ENV is damped; nothing here allocates per frame.
-import { ENV, listeners } from './env.js';
+import { ENV } from './env.js';
 import { sunPosition, moonPosition, moonIllumination, sunTimes, toDir, istParts, istToMs, fmtIST, phaseName, IST_OFFSET } from './astro.js';
 import { createLive, sampleHourly } from './live.js';
 
@@ -396,7 +396,6 @@ export function createEnvCore(opts = {}) {
     ENV.timelapse.rate = lapse.rate; ENV.timelapse.paused = lapse.paused; ENV.timelapse.startMs = lapse.startMs;
     guard();
     ENV.driven = true;   // env-life: city systems follow ENV once the core is filling it (field declared on env-life)
-    if (!cinema) for (const f of listeners) f(ENV);
     return ENV;
   }
 

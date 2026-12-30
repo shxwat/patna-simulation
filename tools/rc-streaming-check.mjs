@@ -21,7 +21,7 @@ async function visit(fault, query = '') {
   const page = await context.newPage(), errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.route(/open-meteo/, (route) => route.abort());
-  await page.goto(server.origin + '?debug&autostart&intro=0&start=drive&q=low&traffic=10&loc=marine-drive&mode=custom&weather=clear&hour=14' + query);
+  await page.goto(server.origin + '?debug&autostart&start=drive&q=low&traffic=10&loc=marine-drive&mode=custom&weather=clear&hour=14' + query);
   const settled = async () => {
     await page.waitForFunction(() => document.querySelector('.fail') || (window.__boot?.ready && !document.getElementById('loading')), null, { timeout: 100000 });
     return page.evaluate(() => document.querySelector('.fail')?.innerText ?? '');

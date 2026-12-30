@@ -16,7 +16,7 @@ const PAINT_TRIS = 720, REST_TRIS = 560, WHEEL_TRIS = 360;
 const { browser, context } = await launch({ width: 320, height: 240 });
 const cars = [];
 try {
-  const { page } = await openPage(context, 'index.html?capture&debug&intro=0&mode=custom&q=balanced&live=0&map=compact&start=drive&traffic=0');
+  const { page } = await openPage(context, 'index.html?capture&debug&mode=custom&q=balanced&live=0&map=compact&start=drive&traffic=0');
   await page.waitForFunction(() => window.__step && window.__game, null, { timeout: 90000 });
   await page.evaluate(async (only) => {
     const THREE = await import('three'), { A, VARIANTS } = await import('/src/core/assets.js');

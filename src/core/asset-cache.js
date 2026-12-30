@@ -75,7 +75,6 @@ function ktx2Twin(url) {
   const entry = manifest[href.slice(ASSETS.length)];
   return entry ? href.replace(/[^/]+$/, entry.ktx2) : null;
 }
-export const hasKTX2 = (url) => !!ktx2Twin(url);
 
 // ---------------------------------------------------------------- GPU memory estimates
 export function textureBytes(t) {

@@ -3,7 +3,7 @@ import { launch, openPage } from './headless.mjs';
 
 const {browser, context} = await launch({width:800, height:480});
 try {
-  const {page, errors} = await openPage(context, '?capture&intro=0&loc=patna-junction&q=low&hour=10&traffic=8');
+  const {page, errors} = await openPage(context, '?capture&loc=patna-junction&q=low&hour=10&traffic=8');
   await page.waitForFunction(() => window.__step, null, {timeout:150000});
   const stats = await page.evaluate(async () => {
     const {WET, LEVEL_MAX} = await import('/src/env/wet.js');

@@ -12,7 +12,7 @@ for (const [i, a] of SPRAY_LOTS.entries()) {
 const VEHICLES = [['ScorpioS11', 'suv'], ['Thar', 'suv'], ['Swift', 'hatch'], ['Auto', 'auto'], ['Pulsar150', 'bike'], ['Swift', 'hatch', 0x9c1016], ['Bolero', 'suv', 0xe9e8e2]];
 const { browser, context } = await launch({ width: 640, height: 360 });
 try {
-  const { page, errors } = await openPage(context, '?capture&intro=0&mode=custom&hour=12&weather=clear&start=drive&traffic=0&q=balanced&loc=boring-road&simSeed=3&car=Fortuner',
+  const { page, errors } = await openPage(context, '?capture&mode=custom&hour=12&weather=clear&start=drive&traffic=0&q=balanced&loc=boring-road&simSeed=3&car=Fortuner',
     { transform: (name, text) => name === 'src/main.js' ? text + '\nwindow.__take = (v) => { car.group.visible = false; parked.splice(parked.indexOf(car), 1, v); car = v; v.group.visible = true; v.setDriven(true); };' : text });
   page.on('console', (m) => { if (/shader|WebGLProgram/i.test(m.text()) && m.type() === 'error') errors.push(m.text()); });
   for (let k = 0; !(await page.evaluate(() => !!window.__step)); k++) {

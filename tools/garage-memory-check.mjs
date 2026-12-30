@@ -4,7 +4,7 @@ const { browser, context } = await launch({ width: 800, height: 360, mobile: tru
 try {
   const { page, errors } = await openPage(
     context,
-    '?capture&start=drive&loc=marine-drive&q=low&traffic=44&intro=0&mode=custom&hour=15',
+    '?capture&start=drive&loc=marine-drive&q=low&traffic=44&mode=custom&hour=15',
   );
   await page.waitForFunction(() => window.__game?.career, null, { timeout: 150000 });
   const report = await page.evaluate(() => {

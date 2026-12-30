@@ -108,7 +108,7 @@ function install() {
 const started = Date.now(), { browser, context } = await launch({ width: 1100, height: 620 });
 let bad = 0, total = 0, late = 0;
 try {
-  const { page, errors } = await openPage(context, `?capture&debug&intro=0&mode=custom&weather=clear&simSeed=${option('seed', 77)}&q=balanced&hour=11&loc=marine-drive&start=walk`);
+  const { page, errors } = await openPage(context, `?capture&debug&mode=custom&weather=clear&simSeed=${option('seed', 77)}&q=balanced&hour=11&loc=marine-drive&start=walk`);
   await page.waitForFunction(() => window.__step && window.__game, null, { timeout: 100000 });
   await page.addStyleTag({ content: '#hud{display:none!important}' });
   await page.evaluate(async () => { const { cityTransform } = await import('/src/locations/patna-junction/geo.js'), o = cityTransform.origin; __game.world.__forecourt = { x: o.x + 20, z: o.z - 20 }; });

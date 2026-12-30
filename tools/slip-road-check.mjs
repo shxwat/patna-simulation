@@ -5,7 +5,7 @@ import { launch, openPage } from './headless.mjs';
 
 const { browser, context } = await launch({ width: 320, height: 200 });
 try {
-  const { page, errors } = await openPage(context, '?capture&debug&intro=0&live=0&loc=marine-drive&q=low&mode=custom&hour=12&traffic=0&start=drive');
+  const { page, errors } = await openPage(context, '?capture&debug&live=0&loc=marine-drive&q=low&mode=custom&hour=12&traffic=0&start=drive');
   await page.waitForFunction(() => window.__game, null, { timeout: 120000 });
   const roads = await page.evaluate(() => {
     const W = __game.world, out = [];

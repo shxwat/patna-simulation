@@ -1,8 +1,6 @@
 assets/
 lib/
 maintenance/
-ref/
 unreal/
-tools/results/
 tools/osm/cache/
 *.lock

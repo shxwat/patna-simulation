@@ -88,7 +88,7 @@ const report = { hardware, browser: browser.version(), quality, screen: [width, 
   })), scenarios: {} };
 try {
   for (const site of sites) {
-    const query = 'capture&loc=marine-drive&mode=custom&intro=0&npc=standard&live=0&time=day&warm=0&car=Fortuner&q=' + quality + (site === 'ganga' ? '&start=drive' : '&start=home');
+    const query = 'capture&loc=marine-drive&mode=custom&npc=standard&live=0&time=day&warm=0&car=Fortuner&q=' + quality + (site === 'ganga' ? '&start=drive' : '&start=home');
     const { page, errors, net } = await openPage(context, 'index.html?' + query);
     await page.waitForFunction('window.__step', null, { timeout: 120_000 });
     const client = await context.newCDPSession(page);

@@ -9,7 +9,7 @@ const points=fs.readFileSync(file,'utf8').trim().split('\n').flatMap(line=>JSON.
 fs.mkdirSync(out);
 const {browser,context}=await launch({width:1000,height:600});
 try {
-  const {page,errors}=await openPage(context,'?capture&intro=0&loc=marine-drive&mode=custom&traffic=0&hour=14&q=balanced');
+  const {page,errors}=await openPage(context,'?capture&loc=marine-drive&mode=custom&traffic=0&hour=14&q=balanced');
   await page.waitForFunction(()=>window.__step,null,{timeout:150000});
   for(const [i,point] of points.entries()){
     const {img,...details}=await page.evaluate(async ([x,z])=>{

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {launch,openPage} from './headless.mjs';
 const {browser,context}=await launch({width:960,height:540});
 try {
-  const {page,errors}=await openPage(context,'?capture&intro=0&loc=marine-drive&q=balanced&hour=15&mode=custom&traffic=48');
+  const {page,errors}=await openPage(context,'?capture&loc=marine-drive&q=balanced&hour=15&mode=custom&traffic=48');
   await page.waitForFunction(()=>window.__step,null,{timeout:180000});
   const result=await page.evaluate(async()=>{
     const {traffic:t,living:sim}=__game;

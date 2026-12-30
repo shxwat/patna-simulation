@@ -4,7 +4,7 @@ const { browser, context } = await launch({ width: 1000, height: 620 });
 try {
   const { page, errors } = await openPage(
     context,
-    '?capture&start=drive&intro=0&loc=marine-drive&q=balanced&car=Fortuner&hour=13'
+    '?capture&start=drive&loc=marine-drive&q=balanced&car=Fortuner&hour=13'
   );
   page.on('pageerror', console.error);
   await page.waitForFunction(() => window.__step, null, { timeout: 90000 });

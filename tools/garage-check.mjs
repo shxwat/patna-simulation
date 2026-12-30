@@ -22,7 +22,7 @@ const { browser, context } = await launch(
 try {
   const { page, errors } = await openPage(
     context,
-    '?capture&start=drive&traffic=0&intro=0&hour=15&q=balanced&loc=marine-drive'
+    '?capture&start=drive&traffic=0&hour=15&q=balanced&loc=marine-drive'
   );
   page.on('console', (m) => {
     if (m.type() === 'error' && /shader|WebGLProgram/i.test(m.text())) errors.push(m.text());

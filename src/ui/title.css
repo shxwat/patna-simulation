@@ -9,9 +9,6 @@
 /* a slow line has something to say and a button (index.html): it gets the place of the legal line */
 #loading:has(.slow) ~ #start #legal { display: none }
 #start:has(#modes:not([hidden])) h1 { display: none }
-/* over the opening cinematic's last picture there is no loading screen, so the title brings its own name */
-#cinematic:not([hidden]) ~ #start:has(#modes:not([hidden])) { background: linear-gradient(90deg, #050c12e0, transparent 66%) }
-#cinematic:not([hidden]) ~ #start:has(#modes:not([hidden])) h1 { display: block; position: absolute; left: var(--edge); bottom: 53%; margin: 0; font: 700 clamp(84px, min(19vw, 24vh), 220px)/.72 var(--disp); letter-spacing: -.015em }
 #start:has(#modes:not([hidden])) .menu { position: absolute; left: 0; top: 52%; margin: 0; padding: 0; width: auto }
 #modes:not([hidden]) { display: flex; flex-direction: column; align-items: flex-start }
 #modes button[hidden] { display: none }

@@ -63,24 +63,6 @@ export function tintPatch(mat, key = 'tint') {
   return mat;
 }
 
-// Lights material: instanceColor.r = tail brightness, .g = head brightness.
-export function lightPatch(mat) {
-  mat.onBeforeCompile = (sh) => {
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float isTail;')
-      .replace('#include <color_vertex>', `
-        vColor = vec3(1.0);
-        #ifdef USE_COLOR
-          vColor *= color;
-        #endif
-        #ifdef USE_INSTANCING_COLOR
-          vColor *= mix(instanceColor.g, instanceColor.r, isTail);
-        #endif`);
-  };
-  mat.customProgramCacheKey = () => 'lights';
-  return mat;
-}
-
 // Quad on the ground (XZ), with explicit UVs.
 export function groundQuad(x0, z0, x1, z1, y, u0 = 0, u1 = 1, v0 = 0, v1 = 1) {
   const g = new THREE.BufferGeometry();

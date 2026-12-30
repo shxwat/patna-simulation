@@ -1,54 +1,5 @@
 import * as THREE from 'three';
-import { box, merge, paint, rng } from '../core/geo.js';
-
-// Break up close building silhouettes with real geometry. Distant blocks keep the window atlas.
-export function detailFacades(scene, world, front, cityOffset) {
-  const random = rng(2708), along = (a,b) => a+(b-a)*random();
-  const groups = new Map();
-  const material = new THREE.MeshStandardMaterial({ vertexColors:true,roughness:.86 });
-  for (const {x,z,w,d,h,color} of front) {
-    const tile = Math.floor(z / 170);
-    if (!groups.has(tile)) groups.set(tile,[]);
-    const parts = groups.get(tile), facade = x + w/2 + cityOffset.x;
-    const base = cityOffset.y, dark = new THREE.Color(color).multiplyScalar(.64);
-    const warm = new THREE.Color(color).lerp(new THREE.Color(0xc2a289),.35);
-    const bayCount = Math.max(2,Math.floor(d/4.5)), bay = d/bayCount;
-    const add = (geo,col)=>parts.push(paint(geo,col));
-    // Low roof parapets and buttresses break the long, perfectly straight roof line.
-    for (const side of [-1,1]) {
-      add(box(.17,.55,d,facade-(side<0?w:0),base+h+.275,z),dark);
-      add(box(w,.55,.17,facade-w*.5,base+h+.275,z+side*(d*.5-.09)),warm);
-    }
-    const style = Math.floor(random()*3);
-    for (let f=1; f<Math.floor(h/3.12); f++) {
-      const y=base+f*3.12+.04;
-      for (let b=0; b<bayCount; b++) {
-        const mid=z-d*.5+bay*(b+.5);
-        const recess = Math.min(2.25,bay*.72);
-        if ((b+style)%3!==2 && (style!==0 || f%2)) {
-          const projection=style===1 ? 1.12 : .83;
-          add(box(.045,1.95,recess,facade+.035,y+1.02,mid),0x2c302f);
-          add(box(projection+.12,.17,recess+.32,facade+projection/2,y,mid),warm);
-          add(box(projection+.07,.075,.04,facade+projection/2,y+.72,mid-recess*.5),0x49504f);
-          add(box(projection+.07,.075,.04,facade+projection/2,y+.72,mid+recess*.5),0x49504f);
-          add(box(.055,.07,recess,facade+projection,y+.75,mid),0x424747);
-          for (let j=0;j<5;j++) add(box(.035,.70,.032,facade+projection,y+.37,mid+recess*(j/4-.5)),0x4c5554);
-        }
-        if (random()<.36) {
-          const acZ=mid+Math.min(bay*.32,1.55), acY=y+along(.79,1.42);
-          add(box(.34,.42,.72,facade+.18,acY,acZ),0xbfc1b6);
-          add(box(.015,.28,.30,facade+.355,acY,acZ-.11),0x545b57);
-          add(box(.36,.045,.66,facade+.19,acY-.245,acZ),0x6c665c);
-        }
-      }
-    }
-  }
-  for (const geometry of groups.values()) {
-    const mesh = new THREE.Mesh(merge(geometry),material);
-    mesh.name='Balconies, parapets and AC units';
-    mesh.receiveShadow=true; scene.add(mesh); world.sceneryPatch(mesh,285);
-  }
-}
+import { box, merge, paint } from '../core/geo.js';
 
 const shape = (x,z) => 1 - THREE.MathUtils.smoothstep(Math.hypot(x,z),.15,1);
 function contactTexture(alpha = 124) {

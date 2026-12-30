@@ -1,7 +1,7 @@
 // Story camera director and colour grades. A shot is a camera path (Catmull-Rom through `pose` marks) aimed
 // along `look` marks or at a followed actor / vehicle, optionally expressed in the local frame of a moving
 // anchor (the train coach), with a focal length, an ease and an optional blend from the previous camera.
-// Like the opening cinematic (src/intro/director.js) a shot does not start its clock until the streamed
+// A shot does not start its clock until the streamed
 // street tiles under its first frame are ready, and it keeps the tiles along its path warm while it plays.
 import * as THREE from 'three';
 import { resolvePoint } from './actors.js';

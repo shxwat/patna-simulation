@@ -255,13 +255,6 @@ export function atalDriveLane(world) {
     lane.name === 'Atal Path' && lane.len > 4000 && lane.x[0] < lane.x.at(-1)).at(-1) ?? null;
 }
 
-export function sampleAtalDrive(lane, s, out = {}) {
-  const pose = lane.sample(s, out);
-  const back = lane.sample(s - 4, {}), front = lane.sample(s + 4, {});
-  pose.yaw = Math.atan2(front.x - back.x, front.z - back.z);
-  return pose;
-}
-
 const Bailey = /^Bailey Road/i;
 
 // A general city-street lane laid over a road another route already drives (the Bailey Road joins, the station

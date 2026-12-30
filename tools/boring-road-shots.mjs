@@ -33,7 +33,7 @@ const browser = await chromium.launch({ executablePath: chrome, headless: true,
 const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
 await seedCompletedIntro(context);
 try {
-  const { page, errors } = await openPage(context, `?debug&live=0&q=balanced&intro=0&mode=custom&hour=${hour}&loc=boring-road`);
+  const { page, errors } = await openPage(context, `?debug&live=0&q=balanced&mode=custom&hour=${hour}&loc=boring-road`);
   await page.locator('#playCity').waitFor({ state: 'visible', timeout: 240000 });
   await page.locator('#playCity').click();
   await page.waitForFunction(() => window.__game && !document.getElementById('loading'), null, { timeout: 240000 });

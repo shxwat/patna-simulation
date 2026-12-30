@@ -191,17 +191,6 @@ export function dotTexture() {
   g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
   return tex(c, { repeat: false, srgb: false });
 }
-// Headlight beam on the ground: origin at bottom (v=0), spreading toward v=1.
-export function beamTexture() {
-  const [c, g] = cv(128, 256);
-  for (let y = 0; y < 256; y++) {
-    const t = y / 255, half = 10 + t * 54, a = Math.pow(1 - t, 1.4) * Math.min(1, t * 6);
-    const gr = g.createLinearGradient(64 - half, 0, 64 + half, 0);
-    gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.5, `rgba(255,255,255,${a})`); gr.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = gr; g.fillRect(0, 255 - y, 128, 1);
-  }
-  return tex(c, { repeat: false, srgb: false });
-}
 // Vertical light streak reflected on water
 export function streakTexture() {
   const [c, g] = cv(32, 256);

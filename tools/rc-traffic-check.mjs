@@ -46,7 +46,7 @@ const { browser, context } = await launch({ width: 640, height: 360 });
 try {
   for (const name of chosen) for (const seed of seeds) {
     const [query, act, road] = SCENARIOS[name];
-    const { page, errors } = await openPage(context, `?capture&intro=0&mode=custom&q=balanced&simSeed=${seed}&${query}`, { sourceRoot: flags.base });
+    const { page, errors } = await openPage(context, `?capture&mode=custom&q=balanced&simSeed=${seed}&${query}`, { sourceRoot: flags.base });
     await page.evaluate((n) => { Math.random = () => ((n = (Math.imul(n, 1664525) + 1013904223) >>> 0) / 4294967296); }, seed);
     await page.waitForFunction(() => window.__step, null, { timeout: 500000 });
     const result = await page.evaluate(async ({ seconds, act, road }) => {

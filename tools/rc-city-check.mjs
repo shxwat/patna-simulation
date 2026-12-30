@@ -7,7 +7,7 @@ const sourceRoot = process.argv[2], { browser, context } = await launch({ width:
 let failed = 0;
 const say = (ok, name, detail) => { if (!ok) failed++; console.log(`${ok ? 'PASS' : 'FAIL'} ${name} ${detail}`); };
 try {
-  const { page, errors } = await openPage(context, '?capture&intro=0&mode=custom&weather=clear&q=balanced&loc=marine-drive&start=foot&hour=11&simSeed=5', sourceRoot ? { sourceRoot } : {});
+  const { page, errors } = await openPage(context, '?capture&mode=custom&weather=clear&q=balanced&loc=marine-drive&start=foot&hour=11&simSeed=5', sourceRoot ? { sourceRoot } : {});
   await page.waitForFunction(() => window.__game?.walker && window.__advance, null, { timeout: 200000 });
   const r = await page.evaluate(async () => {
     const g = window.__game, W = g.world, wait = (ms) => new Promise((done) => setTimeout(done, ms)), out = { spots: [] };

@@ -1,8 +1,8 @@
 import { A } from '../core/assets.js';
 
-// THE SOUND IS SWITCHED OFF at the owner's wish: people still react and turn, but nobody is heard, and the recording is
-// not downloaded. To bring it back, take the comment marks off the bank, load() and the end of say().
-//
+// Off at the owner's wish: people still react and turn, but nobody is heard, and the recording is not downloaded.
+const HEARD = false;
+
 // Short Hindi lines called out in the street. One recording holds them all: [start, seconds, spoken by a woman].
 const LINES = {
   fear: [[0, .93, 0], [1.05, 1.013, 0], [2.183, .981, 1], [3.284, .972, 1], [4.376, .668, 0], [5.164, 1.012, 1]],
@@ -24,20 +24,20 @@ const LINES = {
 const REST = { fear: .9, side: 6, vendor: 9, stare: 3, calm: 3, hello: 4, cop: 3.5 };
 const FAR = 26;
 
-// let loading = null;
-// const bank = new Map();
+let loading = null;
+const bank = new Map();
 let turn = 0;
-// function load(ctx) {
-//   return (loading ||= fetch('assets/audio/street/voices.ogg').then((r) => r.ok ? r.arrayBuffer() : Promise.reject(new Error(`street voices ${r.status}`)))
-//     .then((data) => ctx.decodeAudioData(data)).then((all) => {
-//       const from = all.getChannelData(0), rate = all.sampleRate;
-//       for (const key in LINES) bank.set(key, LINES[key].map(([start, length]) => {
-//         const n = Math.floor(length * rate), clip = ctx.createBuffer(1, n, rate), at = Math.floor(start * rate);
-//         clip.copyToChannel(from.subarray(at, at + n), 0);
-//         return clip;
-//       }));
-//     }).catch((error) => console.warn('Street voices unavailable:', error)));
-// }
+function load(ctx) {
+  return (loading ||= fetch('assets/audio/street/voices.ogg').then((r) => r.ok ? r.arrayBuffer() : Promise.reject(new Error(`street voices ${r.status}`)))
+    .then((data) => ctx.decodeAudioData(data)).then((all) => {
+      const from = all.getChannelData(0), rate = all.sampleRate;
+      for (const key in LINES) bank.set(key, LINES[key].map(([start, length]) => {
+        const n = Math.floor(length * rate), clip = ctx.createBuffer(1, n, rate), at = Math.floor(start * rate);
+        clip.copyToChannel(from.subarray(at, at + n), 0);
+        return clip;
+      }));
+    }).catch((error) => console.warn('Street voices unavailable:', error)));
+}
 
 const women = new Map();
 export function isWoman(who) {
@@ -61,11 +61,11 @@ export function say(crowd, who, key, strength = .7, urgent = false) {
   if (pick < 0) return false;
   turn++;
   v.at = t + .45; v.rest[key] = t + (REST[key] || 1.6); v.count++; v.last = key;
-  // if (!sound?.ctx) return true;
-  // const clip = bank.get(key)?.[pick];
-  // if (!clip) { load(sound.ctx); return true; }
-  // const at = (v.point ||= { x: 0, y: 0, z: 0 });
-  // at.x = who.x; at.y = (who.y || 0) + 1.5; at.z = who.z;
-  // sound.play('voice', at, strength * 1.5, clip);
+  if (!HEARD || !sound?.ctx) return true;
+  const clip = bank.get(key)?.[pick];
+  if (!clip) { load(sound.ctx); return true; }
+  const at = (v.point ||= { x: 0, y: 0, z: 0 });
+  at.x = who.x; at.y = (who.y || 0) + 1.5; at.z = who.z;
+  sound.play('voice', at, strength * 1.5, clip);
   return true;
 }

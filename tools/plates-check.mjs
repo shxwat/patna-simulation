@@ -6,7 +6,7 @@ try {
   const junction = process.argv.includes('--junction');
   const { page, errors } = await openPage(
     context,
-    '?capture&start=drive&intro=0&traffic=48&q=low' + (junction ? '&loc=patna-junction' : '')
+    '?capture&start=drive&traffic=48&q=low' + (junction ? '&loc=patna-junction' : '')
   );
   await page.waitForFunction(() => window.__step, null, { timeout: 120000 });
   const report = await page.evaluate(async (high) => {

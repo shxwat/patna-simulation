@@ -7,7 +7,7 @@ const {browser, context} = await launch({width:1280, height:720});
 try {
   const place = process.argv.includes('--station') ? 'loc=patna-junction' : 'at=hathwa-market';
   const {page, errors} = await openPage(context,
-    '?capture&intro=0&mode=custom&hour=15&weather=clear&q=balanced&laptop=1&'+place);
+    '?capture&mode=custom&hour=15&weather=clear&q=balanced&laptop=1&'+place);
   await page.waitForFunction(() => window.__step, null, {timeout:150000});
   const results = await page.evaluate(async () => {
     const THREE = await import('three');

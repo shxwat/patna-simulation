@@ -11,7 +11,7 @@ const VIEWS = {
   dusk: ['?loc=marine-drive&start=drive&hour=20&weather=rain', [['drive', 3603, -4900, 3570, -4740], ['boring road', -432, -2572, -388, -2628]]],
   station: ['?loc=patna-junction&start=foot&hour=15', [['forecourt', -1792, -226, -1890, -300], ['flyover', -1700, -300, -1880, -200, 40]]],
 };
-const common = '&capture&debug&intro=0&mode=custom&simSeed=77&q=balanced&traffic=48' ;
+const common = '&capture&debug&mode=custom&simSeed=77&q=balanced&traffic=48' ;
 
 async function open(query) {
   const { browser, context } = await launch({ width: 1280, height: 720 });

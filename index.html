@@ -396,26 +396,6 @@ body.touch :is(.envModes,.envLapse) button{min-height:44px}
 body.touch .envSlider input{height:40px;margin:0}
 @media (pointer:coarse){#start .keys{display:none}}
 
-#cinematic{position:fixed;inset:0;z-index:21;isolation:isolate;color:#fff;overflow:hidden}
-#cinematic[hidden],#cinematic [hidden]{display:none!important}
-#cineBlack{position:absolute;inset:0;background:#05080b;z-index:-1;pointer-events:none}
-#cinematic[data-mode="play"]::before,#cinematic[data-mode="play"]::after{content:"";position:absolute;left:0;right:0;height:clamp(12px,5.5vh,62px);background:#040609;pointer-events:none}
-#cinematic::before{top:0}#cinematic::after{bottom:0}
-#cineTitle{position:absolute;inset:0;display:grid;align-content:center;justify-items:center;text-align:center}
-#cineTitle>div{font:900 clamp(50px,13vw,158px)/.78 var(--disp);letter-spacing:-.071em;text-transform:uppercase;margin:0}
-#cineTitle div span{display:block;font-size:.34em;line-height:1.55;letter-spacing:.19em;color:var(--acc);text-indent:.19em}
-#cineTitle small{margin-top:18px;font:600 11px/1.5 var(--body);letter-spacing:.14em;text-transform:uppercase;color:#d6dedb}
-#cineSkip{border:1px solid var(--rim);color:#fff;background:var(--glass);border-radius:10px;font:600 14px var(--body);cursor:pointer}
-#cineSkip{position:absolute;bottom:calc(var(--safe-bottom) + 4vh + 35px);right:calc(var(--safe-right) + 24px);padding:10px;z-index:1}
-#cineSkip kbd{font:inherit;color:var(--mute);margin-left:9px}
-#cinePlace{position:absolute;top:calc(var(--safe-top) + 5.5vh + 12px);left:calc(var(--safe-left) + 4vw);font:700 11px var(--body);letter-spacing:.16em;text-transform:uppercase;text-shadow:0 1px 10px #000}
-#cineTitle{background:radial-gradient(ellipse,#050d15a6,transparent 70%);--reveal:0;pointer-events:none;transition:opacity .38s ease}
-#cineTitle>div{opacity:var(--reveal);letter-spacing:calc(.05em - .12em * var(--reveal));filter:blur(calc(6px - 6px * var(--reveal)));text-shadow:0 0 34px #bfe9ff50}
-#cineGrid{position:absolute;z-index:-1;width:min(75%,850px);opacity:calc(.47 * var(--reveal));mask-image:radial-gradient(ellipse,#000 18%,transparent 72%)}
-#cinematic[data-mode="menu"] #cineBlack{transition:opacity .18s ease}
-body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:spawnReveal .42s ease-out both}
-@keyframes spawnReveal{from{opacity:0}to{opacity:1}}
-@media(prefers-reduced-motion:reduce){#cineTitle>div{filter:none;letter-spacing:-.07em}#cineTitle{transition:none}body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:none}}
 </style>
 <link rel="preload" href="./assets/fonts/teko.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="./assets/fonts/hind-semibold.woff2" as="font" type="font/woff2" crossorigin>
@@ -427,20 +407,6 @@ body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:spawnRevea
 </head>
 <body>
 <canvas id="c"></canvas>
-<section id="cinematic" aria-label="Patna Simulation opening" data-mode="gate" hidden>
-  <div id="cineBlack" aria-hidden="true"></div>
-  <div id="cineGate">
-    <button type="button" id="cineBegin"><svg width="14" height="16" viewBox="0 0 14 16" aria-hidden="true"><path fill="currentColor" d="M1 0l13 8-13 8z"/></svg>Begin</button>
-    <button type="button" id="gateSkip">Skip intro <kbd>Esc</kbd></button>
-  </div>
-  <p id="cinePlace" aria-hidden="true"></p>
-  <div id="cineTitle" hidden aria-hidden="true">
-    <canvas id="cineGrid" width="600" height="260"></canvas>
-    <div>Patna <span>Simulation</span></div>
-    <small>Press Enter</small>
-  </div>
-  <button type="button" id="cineSkip" hidden>Skip intro <kbd>Esc</kbd></button>
-</section>
 <div id="loading">
   <div class="loadHero">
     <img src="./assets/ui/loading/title.webp" alt="" fetchpriority="high">
@@ -531,7 +497,6 @@ body:has(#cinematic[data-mode="menu"]:not([hidden])) #start{animation:spawnRevea
   };
   const title = !has('autostart', 'story', 'legacyLocations', 'bakeCity') && Q.get('map') !== 'compact' && Q.get('loc') !== 'compact';
   if (!title) { enter(); return; }
-  if (Q.has('debug') && /^(1|full)$/.test(Q.get('intro'))) return;
   loading.dataset.landing = 'true';
   // First the name alone. A key, a click or a button of the gamepad opens the menu, and with it the sound: no browser
   // lets a page be heard before that (src/ui/opening.js). ?debug goes straight to the menu, ?debug&press does not.

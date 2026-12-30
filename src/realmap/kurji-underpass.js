@@ -42,7 +42,6 @@ function findCuts(c) {
 }
 // Is segment i..i+1 of this carriageway opened by an underpass? Its slope is then drawn by slopeAround().
 export const underpassCut = (c, i) => cutsOf(c).some((k) => i >= k.from && i < k.to);
-export const nearUnderpass = (c, i, reach = 4) => cutsOf(c).some((k) => Math.abs(i - k.at) <= reach);
 
 // What is left of the embankment's face round one opening, as quads [a, b, c, d] of [x, y, z, t, f] with t the chainage
 // and f the way down the face (0 shoulder, 1 toe). `apron` adds the strip below the toe, down to depth y at offset u.

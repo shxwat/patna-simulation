@@ -25,7 +25,7 @@ function transform(path,s){
 }
 try {
   await context.addInitScript(n=>{Math.random=()=>((n=(Math.imul(n,1664525)+1013904223)>>>0)/4294967296);},seed);
-  const {page,errors}=await openPage(context,'?capture&debug&intro=0&loc=marine-drive&mode=custom&simSeed='+seed+'&q=balanced&traffic=48&weather=clear&hour=15',{transform,sourceRoot:process.env.PATNA_BASE});
+  const {page,errors}=await openPage(context,'?capture&debug&loc=marine-drive&mode=custom&simSeed='+seed+'&q=balanced&traffic=48&weather=clear&hour=15',{transform,sourceRoot:process.env.PATNA_BASE});
   await page.waitForFunction(()=>window.__step,null,{timeout:150000});
   if(process.env.CHECK_PROGRAMS)await page.evaluate(identifyPrograms);
   const result=await page.evaluate(async({frames,off,route})=>{

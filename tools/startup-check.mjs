@@ -16,7 +16,7 @@ try {
       return request(...args);
     };
   });
-  const {page,errors,net}=await openPage(context,'?debug&autostart&intro=0&q=balanced&traffic=40');
+  const {page,errors,net}=await openPage(context,'?debug&autostart&q=balanced&traffic=40');
   await page.waitForFunction(()=>window.__boot?.ready,null,{timeout:120000});
   const result=await page.evaluate(async()=>{
     const {A}=await import('/src/core/assets.js');

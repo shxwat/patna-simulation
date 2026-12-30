@@ -1,12 +1,9 @@
 /* Behind the title: a still, the film's first frame, and then the film. After Play: the slides. */
-#loading,
-#cineGate {
+#loading {
   --gold: #fff;
   --edge: calc(var(--safe-left) + var(--game-width) * 0.063);
   --end: calc(var(--safe-right) + var(--game-width) * 0.063);
   --base: calc(var(--safe-bottom) + var(--game-height) * 0.068);
-}
-#loading {
   position: fixed;
   inset: 0;
   z-index: 30;
@@ -267,72 +264,7 @@
   padding: 6%;
   z-index: 40;
 }
-#cinematic[data-mode='gate']:not([hidden]) {
-  z-index: 31;
-}
-#cinematic[data-mode='gate'] #cineBlack {
-  display: none;
-}
-#cinematic:not([data-mode='gate'], [hidden]) ~ #loading:not([data-entering], [data-failed]) {
-  display: none;
-}
-#cinematic[data-mode='gate']:not([hidden]) ~ #loading .load {
-  display: none;
-}
-#cineGate {
-  position: absolute;
-  left: var(--edge);
-  right: var(--end);
-  bottom: var(--base);
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  animation: spawnReveal 0.35s ease-out;
-}
-#cineGate button {
-  cursor: pointer;
-  color: #11151b;
-  border: 0;
-  padding: 16px 32px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 16px;
-  background: var(--gold);
-  font: 700 17px/1 var(--body);
-  border-radius: 14px;
-}
-#cineGate button:hover {
-  background: #d9f2ff;
-}
-#cineGate button:focus-visible {
-  outline: 2px solid white;
-  outline-offset: 4px;
-}
-#cineGate #gateSkip {
-  background: none;
-  color: #fff;
-  font-size: 15px;
-  padding: 14px 0;
-  text-shadow: 0 1px 4px #000;
-}
-#gateSkip kbd {
-  padding: 3px 5px;
-  border: 1px solid #ffffff70;
-  border-radius: 3px;
-  font: inherit;
-}
-@media (pointer: coarse) {
-  #gateSkip kbd {
-    display: none;
-  }
-}
 @media (max-height: 510px), (pointer: coarse) and (orientation: portrait) {
-  #cineGate button {
-    padding: 12px 24px;
-    font-size: 12px;
-  }
   .loadHindi {
     margin-bottom: 2%;
   }
@@ -353,8 +285,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .loadBrand,
-  #cineGate {
+  .loadBrand {
     animation: none;
   }
   #loadFill,

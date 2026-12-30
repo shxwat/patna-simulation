@@ -266,7 +266,7 @@ async function play({ names, x, z }) {
 const { browser, context } = await launch({ width: 640, height: 360 });
 let failed = 0;
 try {
-  const { page, errors } = await openPage(context, `?capture&intro=0&mode=custom&q=balanced&loc=marine-drive&weather=clear&hour=17&simSeed=${seed}`, { sourceRoot: flags.base });
+  const { page, errors } = await openPage(context, `?capture&mode=custom&q=balanced&loc=marine-drive&weather=clear&hour=17&simSeed=${seed}`, { sourceRoot: flags.base });
   await page.evaluate((n) => { Math.random = () => ((n = (Math.imul(n, 1664525) + 1013904223) >>> 0) / 4294967296); }, seed);
   await page.waitForFunction(() => window.__step && window.__game, null, { timeout: 500000 });
   const { installMonitor } = await import('./rc-gameplay-monitor.mjs');

@@ -42,7 +42,6 @@ const dbg = Q.get('wetfx')?.split(',').map(Number) ?? null;
 
 const waters = [];   // { obj, baseY }: obj.position.y = baseY + level
 export function registerWater(obj, baseY = 0) { waters.push({ obj, baseY }); obj.position.y = baseY + WET.level; return obj; }
-export function unregisterWater(obj) { const i = waters.findIndex((w) => w.obj === obj); if (i >= 0) waters.splice(i, 1); }
 // the river surface height (m) right now, for boats and flotsam
 export const waterY = (base) => base + WET.level;
 
@@ -75,7 +74,6 @@ export function updateWet(dt) {
   WU.uWetFlow.value = (WU.uWetFlow.value + dt * (0.75 + 0.2 * Math.max(0, WET.abs))) % 20000;
   for (const w of waters) w.obj.position.y = w.baseY + WET.level;
 }
-export function resetWet() { first = true; waters.length = 0; }
 
 // ------------------------------------------------------------------ shared GLSL
 export const WET_DECL = 'uniform float uWetW, uWetP, uWetR, uWetT, uWetN, uWetLvl, uWetAbs, uWetFlow; uniform vec2 uWetOff; uniform vec3 uWetWind;';

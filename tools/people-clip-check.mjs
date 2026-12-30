@@ -5,7 +5,7 @@
 import {launch,openPage} from './headless.mjs';
 const S={exhibfoot:[-656,402],ashokfoot:[-106,1165],boards:[-2262,8549],jamal:[-1180,-5],ganga:[3600,-4870],ganga2:[3608,-4930],ganga3:[2100,-3200],golghar:[452,-100],kargil:[640,-1040],boring:/^Boring Road/,fraser:/^Fraser Road/,bailey:/^Bailey Road/,ashok:/^Ashok Raj/,ashok2:[-114,1134],exhib:/^Exhibition/,kanti:/^Kankarbagh/,dak:/^Dak Bung/,kurji:/Kurji/,digha:/Digha/,station:[-2050,330],gandhi:[-420,130],rajen:/Rajendra Nagar/,saguna:/Khagaul|Saguna/,city:[-3000,9800]};
 const fright=process.argv.includes('--fright'),[names='ganga,ganga2,boring,ashokfoot,exhibfoot,jamal,kurji',secs='12',hour='17']=process.argv.slice(2).filter(a=>!a.startsWith('--'));let bad=0;const {browser,context}=await launch({width:320,height:200});
-try{const {page}=await openPage(context,`?capture&debug&intro=0&live=0&mode=custom&q=balanced&simSeed=7&traffic=30&loc=marine-drive&start=walk&hour=${hour}&weather=clear`);await page.waitForFunction(()=>window.__game&&window.__step,null,{timeout:200000});
+try{const {page}=await openPage(context,`?capture&debug&live=0&mode=custom&q=balanced&simSeed=7&traffic=30&loc=marine-drive&start=walk&hour=${hour}&weather=clear`);await page.waitForFunction(()=>window.__game&&window.__step,null,{timeout:200000});
 for(const name of names.split(',')){const at=S[name];
  const r=await page.evaluate(async({at,re,secs,fright})=>{const g=__game,W=g.world,w=g.walker,THREE=await import('three');
   if(re){const p=g.traffic.paths.filter(q=>new RegExp(re,'i').test(q.name)).sort((a,b)=>b.len-a.len)[0];if(!p)return {none:re};const s=p.sample(p.len*.4,{});at=[s.x+Math.cos(s.yaw)*7,s.z-Math.sin(s.yaw)*7];}

@@ -7,7 +7,7 @@ const [out,route='eastbound',traffic='0',laneIndex='0',passing='']=process.argv.
 fs.mkdirSync(out,{recursive:true});
 const {browser,context}=await launch({width:1100,height:640});
 try {
-  const {page,errors}=await openPage(context,'?capture&scale=short&intro=0&loc=marine-drive&mode=custom&hour=14&weather=clear&simSeed=77&q=balanced&traffic='+Number(traffic));
+  const {page,errors}=await openPage(context,'?capture&scale=short&loc=marine-drive&mode=custom&hour=14&weather=clear&simSeed=77&q=balanced&traffic='+Number(traffic));
   page.on('console',m=>{if(m.text().startsWith('contact '))console.error(m.text());});
   page.on('pageerror',e=>console.error(e.message));
   await page.waitForFunction(()=>window.__step,null,{timeout:150000});

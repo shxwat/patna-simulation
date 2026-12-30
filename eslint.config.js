@@ -12,7 +12,7 @@ const correctness = {
 };
 
 export default [
-  { ignores: ['tools/results/**', 'tools/osm/cache/**', '**/node_modules/**'] },
+  { ignores: ['tools/osm/cache/**', '**/node_modules/**'] },
   {
     files: ['src/**/*.js'],
     languageOptions: { globals: { ...globals.browser, ...globals.worker } },

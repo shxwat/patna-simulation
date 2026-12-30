@@ -66,5 +66,3 @@ export const ENV = {
   live: { status: 'idle', error: null, nextAt: 0, storage: true },   // env-core: Open-Meteo client state
   timelapse: { rate: 600, paused: false, startMs: 0 },               // env-core: time-lapse settings
 };
-export const listeners = new Set();     // f(ENV) called after each core update
-export const onEnv = (f) => { listeners.add(f); return () => listeners.delete(f); };

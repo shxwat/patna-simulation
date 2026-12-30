@@ -3,7 +3,7 @@ import { launch, openPage } from './headless.mjs';
 
 const {browser, context} = await launch({width: 800, height: 450});
 try {
-  const {page, errors} = await openPage(context, '?capture&intro=0&loc=patna-junction&q=low&hour=10&traffic=8');
+  const {page, errors} = await openPage(context, '?capture&loc=patna-junction&q=low&hour=10&traffic=8');
   await page.waitForFunction(() => window.__step, null, {timeout: 120000});
   const result = await page.evaluate(async () => {
     const {circleOBB} = await import('/src/core/collision.js');

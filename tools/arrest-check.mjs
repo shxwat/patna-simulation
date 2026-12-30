@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { launch,openPage } from './headless.mjs';
 const {browser,context}=await launch({width:960,height:540});
 try {
-  const {page,errors}=await openPage(context,'?capture&intro=0&loc=marine-drive&q=low&traffic=0&car=Fortuner');
+  const {page,errors}=await openPage(context,'?capture&loc=marine-drive&q=low&traffic=0&car=Fortuner');
   await page.waitForFunction(()=>window.__step,null,{timeout:120000});
   const result=await page.evaluate(async()=>{
     const {shoeGap}=await import('/src/people/shoe-contact.js');

@@ -9,7 +9,7 @@ import { launch, openPage } from './headless.mjs';
 const args = process.argv.slice(2), strict = args.includes('--strict'), file = args.find((a) => !a.startsWith('--'));
 const { browser, context } = await launch({ width: 320, height: 200 });
 try {
-  const { page, errors } = await openPage(context, 'index.html?capture&debug&intro=0&mode=custom&weather=clear&q=balanced&hour=10&loc=marine-drive&start=drive&car=Fortuner&traffic=0&simSeed=7');
+  const { page, errors } = await openPage(context, 'index.html?capture&debug&mode=custom&weather=clear&q=balanced&hour=10&loc=marine-drive&start=drive&car=Fortuner&traffic=0&simSeed=7');
   await page.waitForFunction(() => window.__step && window.__game, null, { timeout: 90000 });
   const result = await page.evaluate(async () => {
     const THREE = await import('three'), { BOTANY } = await import('/src/realmap/botany.js'), { TREE_KINDS } = await import('/src/realmap/tree-impostor.js');

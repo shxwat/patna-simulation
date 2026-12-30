@@ -3,7 +3,7 @@
 export async function installMonitor() {
   const { circleOBB, vehicleBox, sameLevel, boxesOverlap } = await import('/src/core/collision.js');
   const { TYPES } = await import('/src/vehicles/vehicles.js');
-  const { locations } = await import('/src/gameplay/career.js');
+  const { locations } = await import('/tools/fixtures/places.js');
   const { AI_TAKE_SPEED } = await import('/src/gameplay/interactions.js');
   const g = window.__game, { world, walker, interactions: jobs, traffic, camera, camS } = g;
   const failures = [], seen = {}, modes = {}, timers = {}, recent = [];

@@ -4,7 +4,7 @@ import {writeFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 const {browser,context}=await launch({width:960,height:540});
 try {
-  const query='?capture&intro=0&mode=custom&hour=20.6&weather=clear&q=balanced&traffic=0&s=2460';
+  const query='?capture&mode=custom&hour=20.6&weather=clear&q=balanced&traffic=0&s=2460';
   const {page,errors}=await openPage(context,query);
   await page.waitForFunction(()=>window.__step,null,{timeout:150000});
   const report=await page.evaluate(async()=>{

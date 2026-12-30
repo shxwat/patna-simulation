@@ -3,7 +3,7 @@ import { launch, openPage } from './headless.mjs';
 
 const { browser, context } = await launch({width: 960, height: 640});
 try {
-  const { page, errors } = await openPage(context, '?capture&intro=0&q=low&loc=patna-junction&mode=custom&hour=10&weather=clear&traffic=75');
+  const { page, errors } = await openPage(context, '?capture&q=low&loc=patna-junction&mode=custom&hour=10&weather=clear&traffic=75');
   await page.waitForFunction(() => window.__step, null, {timeout: 150000});
   const visits = await page.evaluate(async () => {
     const g = window.__game, w = g.world;

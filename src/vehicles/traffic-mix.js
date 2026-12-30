@@ -40,9 +40,6 @@ export const HOURS = [
   { until: 22,   m: {}, speed: .85 },
   { until: 24,   m: { bike: 2.4, car: .65, auto: .25, erick: .1, goods: 2.2 }, speed: 1.15 },
 ];
-// Free speeds in km/h, for tuning. FRA: Fraser Road means of 2015. The e-rickshaw's 25 km/h is the legal top speed.
-export const SPEEDS = { bike: 37.8, car: 39.9, auto: 31, erick: 21, goods: 31.5, erickTop: 25 };
-export const ROAD_SPEEDS = { exhibitionPeak: 7, commercial: 18.3, institutional: 21.6, residential: 23.6 };   // PUB, km/h
 
 // The mapped street name, with a place (game metres) where one name covers two different roads.
 export function roadOf(name = '', x = 0, z = 0) {

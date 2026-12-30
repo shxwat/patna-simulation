@@ -7,7 +7,7 @@ const { browser, context } = await launch({ width: 800, height: 450 });
 try {
   const { page, errors } = await openPage(
     context,
-    '?capture&intro=0&loc=marine-drive&q=balanced&traffic=0&car=Fortuner&hour=14',
+    '?capture&loc=marine-drive&q=balanced&traffic=0&car=Fortuner&hour=14',
     {
       transform: (file, src) =>
         file === 'src/main.js'

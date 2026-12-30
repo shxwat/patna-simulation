@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { launch, openPage } from './headless.mjs';
 const {browser,context}=await launch({width:960,height:540});
 try {
-  const {page,errors}=await openPage(context,'?capture&ai&intro=0&loc=patna-junction&mode=custom&q=balanced&hour=15&traffic=48');
+  const {page,errors}=await openPage(context,'?capture&ai&loc=patna-junction&mode=custom&q=balanced&hour=15&traffic=48');
   await page.waitForFunction(()=>window.__step,null,{timeout:120000});
   const result=await page.evaluate(async()=>{
     const {living:l,traffic,crowd,police,car}=__game;

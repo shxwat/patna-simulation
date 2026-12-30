@@ -4,7 +4,7 @@ import { launch, openPage } from './headless.mjs';
 
 const { browser, context } = await launch({ width: 960, height: 540 });
 try {
-  const { page, errors } = await openPage(context, '?debug&autostart&intro=0&live=0&loc=marine-drive&q=balanced&mode=custom&hour=15&start=drive&weather=clear');
+  const { page, errors } = await openPage(context, '?debug&autostart&live=0&loc=marine-drive&q=balanced&mode=custom&hour=15&start=drive&weather=clear');
   await page.waitForFunction(() => window.__game?.world?.policeStations && !document.getElementById('loading'), null, { timeout: 120000 });
   await page.waitForTimeout(1000);
   // Each station: a free gateway on dry ground beside its street, and no two in one place.

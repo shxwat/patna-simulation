@@ -19,7 +19,7 @@ try {
         const data = await fetch('/assets/osm/city/routes.json').then(r=>r.json());
         const driving = mode==='drive';
         if(g.mode!==(driving?'car':'foot')) throw Error('Unexpected player mode');
-        const {driver}=await import('/tools/career-driver.js');
+        const {driver}=await import('/tools/fixtures/career-driver.js');
         const actor = driving ? g.car : g.walker;
         const results = [];
         for(const leg of (driving?['out','back']:['back','out'])){

@@ -4,7 +4,7 @@ const { browser, context } = await launch({ width: 800, height: 450 });
 try {
   const { page, errors } = await openPage(
     context,
-    '?capture&start=drive&loc=marine-drive&q=low&traffic=44&mode=custom&hour=15&intro=0',
+    '?capture&start=drive&loc=marine-drive&q=low&traffic=44&mode=custom&hour=15',
   );
   await page.waitForFunction(() => window.__game?.world?.streets, null, { timeout: 120000 });
   const fleet = await page.evaluate(async () => {
@@ -68,7 +68,7 @@ try {
   });
   console.log(JSON.stringify(fleet));
   const resets = await page.evaluate(async () => {
-    const { locations } = await import('/src/gameplay/career.js');
+    const { locations } = await import('/tools/fixtures/places.js');
     const g = __game,
       points = locations(g.world),
       result = [];

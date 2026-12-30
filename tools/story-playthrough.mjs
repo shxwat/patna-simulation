@@ -15,7 +15,7 @@ const resume = process.argv.includes('--resume-bike');
 const night = process.argv.includes('--night');
 const chai = process.argv.includes('--after-chai') || night;
 if (chai) {
-  const { fresh, saveKey } = await import('../src/gameplay/career.js');
+  const { fresh, saveKey } = await import('../src/gameplay/career-save.js');
   await context.addInitScript(
     ([key, value]) => localStorage.setItem(key, value),
     [
@@ -29,7 +29,7 @@ if (chai) {
     ]
   );
 } else if (resume) {
-  const { fresh, saveKey } = await import('../src/gameplay/career.js');
+  const { fresh, saveKey } = await import('../src/gameplay/career-save.js');
   const run = { id: 'arrival', i: 0, left: 0, elapsed: 0, hits: 0, alerted: false, scene: 'bulletRide' };
   await context.addInitScript(
     ([key, save]) => localStorage.setItem(key, save),

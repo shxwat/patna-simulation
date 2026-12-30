@@ -9,7 +9,7 @@ import { launch, openPage } from './headless.mjs';
 const { browser, context } = await launch({ width: 960, height: 540 });
 try {
   const { page, errors } = await openPage(context,
-    '?capture&start=foot&loc=marine-drive&mode=custom&hour=15&weather=clear&q=balanced&traffic=20&intro=0&simSeed=5',
+    '?capture&start=foot&loc=marine-drive&mode=custom&hour=15&weather=clear&q=balanced&traffic=20&simSeed=5',
     process.argv[2] ? { sourceRoot: path.resolve(process.argv[2]) } : {});
   page.on('console', (m) => { if (/shader|WebGLProgram/i.test(m.text()) && m.type() === 'error') errors.push(m.text()); });
   await page.waitForFunction(() => window.__step && window.__game, null, { timeout: 180000 });

@@ -7,7 +7,7 @@ try {
     const vehicle = scenario === 'bike' ? 'SplendorPlus' : 'Fortuner';
     const { page, errors } = await openPage(
       context,
-      '?capture&intro=0&loc=marine-drive&q=low&traffic=0&car=' + vehicle
+      '?capture&loc=marine-drive&q=low&traffic=0&car=' + vehicle
     );
     await page.waitForFunction(() => window.__step, null, { timeout: 120000 });
     const result = await page.evaluate(async (scenario) => {

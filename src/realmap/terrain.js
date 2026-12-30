@@ -134,19 +134,6 @@ export class Terrain {
   }
 }
 
-export function landTexture(land) {
-  const { w, h, data } = land; // png: row 0 = north (x1), column = z
-  const rgba = new Uint8Array(w * h * 4);
-  for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
-    const cls = data[r * w + c], o = ((h - 1 - r) * w + c) * 4, col = LAND_RGB[cls] || LAND_RGB[0];
-    rgba[o] = col[0]; rgba[o + 1] = col[1]; rgba[o + 2] = col[2]; rgba[o + 3] = 255;
-  }
-  const t = new THREE.DataTexture(rgba, w, h, THREE.RGBAFormat);
-  t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
-  t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true;
-  return t;
-}
-
 // [rx-ground] Photo-real ground on the land raster: each land class gives weights for the eight PBR
 // layers of ground-pbr.js (dirt, cracked silt, damp mud, sand | wet sand, grass, field soil, straw),
 // broken up by noise so patches of grass, cracked pans and damp hollows have height-blended edges.
@@ -316,60 +303,4 @@ export function buildWater(land, waterNormal, sky, model = null, classAt = null)
     }
   }
   return { mesh, ponds, flow };
-}
-
-// A ghat: stone steps from the bank down into the water at the real location, with a small shrine,
-// a saffron flag and a blue name board. Returns step zones for groundAt.
-export function buildGhats(ghats, land, terrain, T) {
-  const zones = [];
-  const stone = new THREE.Color(0xc9b99a), stoneDark = new THREE.Color(0xa89a80), shrine = new THREE.Color(0xf2e8d6), saffron = new THREE.Color(0xf08a1c);
-  for (const g of ghats) {
-    // nearest water within 260 m (16 directions)
-    let best = null;
-    for (let a = 0; a < 16; a++) {
-      const dx = Math.cos(a / 16 * Math.PI * 2), dz = Math.sin(a / 16 * Math.PI * 2);
-      for (let r = 0; r < 260; r += 6) if (land.classAt(g.x + dx * r, g.z + dz * r) === 1) { if (!best || r < best.r) best = { r, dx, dz }; break; }
-    }
-    if (!best) continue;
-    // stand the top step a little back from the water edge
-    const ex = g.x + best.dx * Math.max(0, best.r - 14), ez = g.z + best.dz * Math.max(0, best.r - 14);
-    const fx = best.dx, fz = best.dz, ux = -fz, uz = fx, W = 34, STEPS = 9, RUN = 1.4;
-    const top = terrain.at(ex, ez) + 0.25;
-    const B = T.get(ex, ez, 'ghat');
-    for (let s = 0; s < STEPS; s++) {
-      const y = top - s * 0.42, d0 = s * RUN, d1 = d0 + RUN;
-      const P = (d, w, yy) => [ex + fx * d + ux * w, yy, ez + fz * d + uz * w];
-      B.quad(P(d0, -W / 2, y), P(d0, W / 2, y), P(d1, W / 2, y), P(d1, -W / 2, y), [0, 1, 0], null, s % 2 ? stone : stoneDark);
-      B.quad(P(d1, -W / 2, y), P(d1, W / 2, y), P(d1, W / 2, y - 0.42), P(d1, -W / 2, y - 0.42), [fx, 0, fz], null, stoneDark);
-      for (const side of [-1, 1]) B.quad(P(d0, side * W / 2, y), P(d1, side * W / 2, y), P(d1, side * W / 2, WATER_Y - 2), P(d0, side * W / 2, WATER_Y - 2), [ux * side, 0, uz * side], null, stoneDark);
-    }
-    // landing behind the steps
-    const P0 = (d, w, yy) => [ex + fx * d + ux * w, yy, ez + fz * d + uz * w];
-    B.quad(P0(-10, -W / 2, top), P0(-10, W / 2, top), P0(0, W / 2, top), P0(0, -W / 2, top), [0, 1, 0], null, stone);
-    // shrine (small white box + saffron flag pole) at one end of the landing
-    const sx = ex - fx * 6 + ux * (W / 2 - 3), sz = ez - fz * 6 + uz * (W / 2 - 3);
-    boxAt(B, sx, top, sz, 2.6, 3.2, 2.6, shrine);
-    boxAt(B, sx, top + 3.2, sz, 1.2, 1.6, 1.2, saffron);
-    boxAt(B, sx + ux * 2, top, sz + uz * 2, 0.08, 7, 0.08, stoneDark);
-    boxAt(B, sx + ux * 2 + fx * 0.6, top + 6.2, sz + uz * 2 + fz * 0.6, 0.05, 0.7, 1.2, saffron);
-    zones.push({ ...g, ex, ez, fx, fz, ux, uz, W, top, RUN, STEPS });
-  }
-  return zones;
-}
-function boxAt(B, x, y, z, w, h, d, col) {
-  const a = [x - w / 2, z - d / 2], b = [x + w / 2, z + d / 2];
-  B.quad([a[0], y + h, a[1]], [b[0], y + h, a[1]], [b[0], y + h, b[1]], [a[0], y + h, b[1]], [0, 1, 0], null, col);
-  B.quad([a[0], y, a[1]], [b[0], y, a[1]], [b[0], y + h, a[1]], [a[0], y + h, a[1]], [0, 0, -1], null, col);
-  B.quad([a[0], y, b[1]], [b[0], y, b[1]], [b[0], y + h, b[1]], [a[0], y + h, b[1]], [0, 0, 1], null, col);
-  B.quad([a[0], y, a[1]], [a[0], y, b[1]], [a[0], y + h, b[1]], [a[0], y + h, a[1]], [-1, 0, 0], null, col);
-  B.quad([b[0], y, a[1]], [b[0], y, b[1]], [b[0], y + h, b[1]], [b[0], y + h, a[1]], [1, 0, 0], null, col);
-}
-export function ghatHeight(zones, x, z) {
-  for (const g of zones) {
-    const dx = x - g.ex, dz = z - g.ez, d = dx * g.fx + dz * g.fz, w = dx * g.ux + dz * g.uz;
-    if (Math.abs(w) > g.W / 2 || d < -10 || d > g.RUN * g.STEPS) continue;
-    if (d < 0) return g.top;
-    return g.top - Math.floor(d / g.RUN) * 0.42;
-  }
-  return null;
 }

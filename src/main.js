@@ -100,10 +100,8 @@ const LOC = unified && spawnId !== 'boring-road' ? chooseLocation(new URLSearchP
 const REAL = LOC !== COMPACT;
 const rememberSpawn = id => { settings.location = id; saveSettings(); };
 const showTitle = unified && !Q.has('capture') && !Q.has('autostart') && !Q.has('story');
-const showCinematic = showTitle && Q.has('debug') && ['1', 'full'].includes(Q.get('intro'));
 if (!unified) createLocationPicker({ current: selected, query: Q, remember: rememberSpawn });
 
-let cinematicActive = false;
 let arrival = null;   // the camera on its way down from the sky, see arrive()
 installAtmosphericDepth();
 installLamplight();
@@ -588,7 +586,7 @@ function applyNight(cinemaTime) {
   // Distant geometry is the dominant cost on the long open riverfront.
   // Keep the transition stable as pressure fluctuates. The far plane follows
   // the atmospheric extinction distance, well behind the visible skyline.
-  if (limited && !cinematicActive) scene.fog.density = Math.max(.0023, scene.fog.density);
+  if (limited) scene.fog.density = Math.max(.0023, scene.fog.density);
   skyU.uHaze.value.copy(scene.fog.color);
   skyU.uHazeAmount.value = THREE.MathUtils.lerp(DAY.haze*(.75+.5*ENV.haze)*(1-n*.6), .97, winter); skyU.uHazeFall.value = 7.5 + g*4.5*(1-winter) - winter*6.3;   // the golden-hour dust sits low: colour above it
   // IBL crossfade, quantised so the 384x512 blend only re-renders when the mix visibly changes
@@ -2164,13 +2162,13 @@ if ((unified || Q.has('autostart')) && !Q.has('capture')) {
   // browsers with sticky activation, so sound starts with the drive. WebKit only resumes a context inside a
   // gesture, so every click or key press (keyboard-only players too) tries again until the context runs.
   const unlock = (event) => {
-    if (cinematicActive || (event && !event.isTrusted) || !settings.sound) return;   // sound off by choice: N turns it on
+    if ((event && !event.isTrusted) || !settings.sound) return;   // sound off by choice: N turns it on
     if (!sound.on) sound.toggle(); else sound.wake();
     if (sound.ctx?.state === 'running') { removeEventListener('pointerdown', unlock); removeEventListener('keydown', unlock); }
   };
   addEventListener('pointerdown', unlock);
   addEventListener('keydown', unlock);
-  if (!showCinematic && navigator.userActivation?.hasBeenActive) unlock();
+  if (navigator.userActivation?.hasBeenActive) unlock();
 }
 
 applySettings(settings);
@@ -2471,7 +2469,7 @@ async function settle(limit, play = false) {
 let storySelected = false;
 // From the title into the drive: down from the sky to the player (src/render/arrival.js). ?debug does without, ?debug&arrive does not.
 function arrive() {
-  if (!showTitle || showCinematic || storySelected || reducedMotion || Q.has('capture') || (Q.has('debug') && !Q.has('arrive'))) return;
+  if (!showTitle || storySelected || reducedMotion || Q.has('capture') || (Q.has('debug') && !Q.has('arrive'))) return;
   const card = document.getElementById('arrive'), actor = () => mode === 'foot' ? walker : car, skip = () => arrival?.skip(), signs = ['keydown', 'pointerdown', 'wheel'];
   const [place, clock] = card.children;
   place.textContent = document.getElementById('zone').textContent || LOC.name;
@@ -2489,164 +2487,6 @@ function arrive() {
 async function runOpening() {
   if (!showTitle) return;
   const loading = document.getElementById('loading');
-  const previousScale = renderScale, previousFov = camera.fov, previousAO = post?.ao;
-  const flarePosition = new THREE.Vector3(), flareAt = new THREE.Vector2(), direction = new THREE.Vector3();
-  const cinemaObstacles = [], cinemaThreats = [];
-  let time = t, age = 0, lastScale, shotId, cinema, bus, openingCar, cityClock = 0;
-  cinematicActive = showCinematic;
-  if (showCinematic) {
-    startEl.classList.add('hidden');
-    car.group.visible = false;
-    walker.group.visible = false;
-    try {
-      const [{ createIntro }, { openingBus, openingAtalCar }] = await Promise.all([
-        import('./intro/director.js'), import('./intro/street-traffic.js'),
-      ]);
-      openingCar = openingAtalCar(scene, world, car);
-      cinema = await createIntro({
-        camera, world, quality, query: Q, sound: settings.sound, traffic, driveLane: openingCar?.lane,
-        async onPrepare(shots, prepareStation) {
-          if (!quality.low) {
-            bus = openingBus(scene, world, traffic, shots.find(shot => shot.bus)?.bus);
-            if (bus) traffic.warmModel(bus.group).catch(error => console.warn('[cinematic bus]', error));
-          }
-          let prepared = false;
-          const connection = navigator.connection;
-          if (prepareStation && !connection?.saveData && !/2g/.test(connection?.effectiveType ?? '') && world.prepareStationSpawn) {
-            // Station construction contains a few CPU-heavy batches. Give it a bounded
-            // head start behind the loader so those batches need not coincide with a cut.
-            loadProgress(.978, 'Preparing the opening scene');
-            let deadline;
-            try {
-              await Promise.race([world.prepareStationSpawn(), new Promise(resolve => { deadline = setTimeout(resolve, 5500); })]);
-              prepared = Boolean(world.cinematicPlatform?.());
-            } catch (error) { console.warn('[cinematic station]', error); }
-            finally { clearTimeout(deadline); }
-          }
-          return prepared;
-        },
-        onWarm({ focus, shot, progress }) {
-          if (!post || contextLost) return;
-          openingCar?.update(shot.drive, progress, shot.duration);
-          // Draw the two expensive cuts into the small HDR target before the
-          // gate appears. This compiles the same scene programs used by post.
-          world.updateScenery(camera, 0, focus);
-          sky.position.copy(camera.position);
-          updateSunShadow(camera.position.x, world.terrainAt(camera.position.x, camera.position.z), camera.position.z);
-          renderer.shadowMap.needsUpdate = true;
-          const previous = renderer.getRenderTarget();
-          try {
-            renderer.setRenderTarget(sceneTarget);
-            renderer.render(scene, camera);
-          } finally {
-            renderer.setRenderTarget(previous);
-          }
-        },
-        onFrame(lens, dt) {
-          if (contextLost) return;
-          const { shot, focus } = lens;
-          const pictureCar = openingCar?.update(shot.drive, lens.progress, shot.duration);
-          if (shot.id !== shotId) {
-            if (pictureCar) {
-              // Leave room around the tracking car at the cut. Normal traffic
-              // respects it as a moving obstacle for the duration of the shot.
-              for (const v of traffic.near(pictureCar.x, pictureCar.z, 24)) {
-                if (!v.parked && Math.abs(v.y - pictureCar.y) < 2 &&
-                    Math.abs((v.x - pictureCar.x) * Math.cos(pictureCar.yaw) -
-                      (v.z - pictureCar.z) * Math.sin(pictureCar.yaw)) < 2.3) traffic.hide(v);
-              }
-            }
-            shotId = shot.id;
-            world.river?.cinemaLantern?.(shot.id === 'river');
-            post?.setAO(quality.high && shot.ambientOcclusion !== false ? previousAO : false);
-          }
-          if (lastScale !== lens.scale) {
-            renderScale = Math.min(previousScale, pixelLimit() * lens.scale);
-            applyRenderScale(false);
-            lastScale = lens.scale;
-          }
-          cityClock = Math.min(cityClock + lens.sim, 3 * tick);
-          age += dt;
-          envCore.updateEnv(dt, { ...lens, wind: shot.act === 5 ? 7.5 : 2.1, temp: 27 });
-          applyNight(lens.elapsed);
-          renderer.toneMappingExposure *= lens.exposure;
-          sky.position.copy(camera.position);
-          weather.update(dt, time, camera, rainTint);
-          city.update(lens.sim, { night, gold, lampN }, []);
-          // Fixed simulation ticks keep traffic, animations and spray on the
-          // same clock even when the display refresh rate changes.
-          while (cityClock >= tick - 1e-5) {
-            time += tick;
-            cityClock -= tick;
-            cinemaObstacles.length = 0;
-            cinemaObstacles.push(...world.parked);
-            if (pictureCar) cinemaObstacles.push(pictureCar);
-            bus?.update(Boolean(shot.bus), tick, cinemaObstacles, traffic.lights ?? traffic.night);
-            traffic.update(tick, cinemaObstacles, focus);
-            crowd.update(time, tick, cinemaThreats, focus, null, traffic, cinemaObstacles, camera);
-            life.update(time, tick, lampN, focus, null);
-            if (shot.act === 5) weather.splash(tick, { car, carActive: false, walker, traffic, renderer });
-            world.update(time, tick, shot.id === 'river');
-          }
-          // The pole, hull and ripples share the camera's fractional frame time.
-          // A fixed-tick pose would freeze or double-step when capture speed varies.
-          if (shot.id === 'river') world.updateRiver?.(time + cityClock, camera);
-          traffic.writeMatrices(THREE.MathUtils.clamp(cityClock / tick, 0, 1));
-          if (lampN > .05 || lampSlots.some(slot => slot.gain > 0)) updateLampLights(focus.x, focus.z, dt);
-          world.treeFocus(camera.position.x, camera.position.z);
-          world.updateScenery(camera, dt, focus);
-          if (streaming) {
-            chunks.update(camera, dt);
-            world.streetTiles?.update(chunks.focus, focus);
-          }
-          if (pictureCar || age >= 1 / 28 || renderer.shadowMap.needsUpdate) {
-            updateSunShadow(camera.position.x, world.terrainAt(camera.position.x, camera.position.z), camera.position.z);
-            renderer.shadowMap.needsUpdate = true;
-            age = 0;
-          }
-          if (post) {
-            flarePosition.copy(camera.position).addScaledVector(sunDir, 200);
-            const inFront = sunDir.dot(camera.getWorldDirection(direction)) > 0;
-            flarePosition.project(camera);
-            flareAt.set(flarePosition.x * .5 + .5, flarePosition.y * .5 + .5);
-            lens.flareAt = flareAt;
-            lens.flare = inFront && Math.abs(flarePosition.x) < 1.6 && Math.abs(flarePosition.y) < 1.6 ? shot.grade.flare : 0;
-            post.cinematic(lens, camera);
-            post(scene, camera, weather.wetness, 1);
-          } else renderer.render(scene, camera);
-          renderer.shadowMap.needsUpdate = false;
-        },
-        onClose() {
-          t = time;
-          bus?.dispose();
-          openingCar?.dispose();
-          world.river?.cinemaLantern?.(false);
-          world.streetTiles?.setCinematicLookahead([]);
-          post?.cinematic(null);
-          if (post) post.setAO(previousAO);
-          renderScale = previousScale;
-          applyRenderScale(false);
-          camera.fov = previousFov;
-          camera.updateProjectionMatrix();
-          car.group.visible = true;
-          walker.group.visible = mode === 'foot';
-          camS.init = false;
-          envCore.updateEnv(.6);
-          applyNight();
-          weather.update(0, t, camera, rainTint);
-        },
-      });
-    } catch (error) {
-      console.warn('[cinematic] unavailable', error);
-      bus?.dispose();
-      openingCar?.dispose();
-      document.getElementById('cinematic').hidden = true;
-      car.group.visible = true;
-      walker.group.visible = mode === 'foot';
-      if (post) post.setAO(previousAO);
-    }
-  }
-
   loading.dataset.choosing = 'true';
   startEl.classList.remove('hidden');
   const modes = document.getElementById('modes');
@@ -2686,8 +2526,6 @@ async function runOpening() {
     if (window.__playAsked) resumeButton.click();   // Play was pressed while the game was loading (index.html)
     else if (!modes.contains(document.activeElement) && !document.querySelector('dialog[open]')) (resumeButton.hidden ? storyButton : resumeButton).focus({ preventScroll: true });
   }).then(async () => {
-    cinema?.end();
-    cinematicActive = false;
     startEl.classList.add('hidden');
     delete loading.dataset.choosing;
     bootMark('chosen');

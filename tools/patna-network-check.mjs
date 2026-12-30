@@ -8,7 +8,7 @@ const spans = additions.bridges.filter(b=>b.atGrade?.every(e=>e==='ground') &&
 assert.ok(spans.includes(1391749711));
 const {browser,context}=await launch({width:800,height:480});
 try {
-  const {page,errors}=await openPage(context,'?capture&loc=patna-junction&intro=0&q=low&traffic=12');
+  const {page,errors}=await openPage(context,'?capture&loc=patna-junction&q=low&traffic=12');
   await page.waitForFunction(()=>window.__step,null,{timeout:150000});
   const result=await page.evaluate(async ids=>{
     const game=window.__game,w=game.world;

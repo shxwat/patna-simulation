@@ -5,7 +5,7 @@ const { browser, context } = await launch({ width: 800, height: 360, scale: 2, m
 try {
   const { page, errors } = await openPage(
     context,
-    '?capture&intro=0&loc=marine-drive&q=low&traffic=44&mode=custom&hour=15&weather=monsoon',
+    '?capture&loc=marine-drive&q=low&traffic=44&mode=custom&hour=15&weather=monsoon',
   );
   await page.waitForFunction(() => window.__game?.world?.streetTiles, null, { timeout: 150000 });
   const client = await context.newCDPSession(page);

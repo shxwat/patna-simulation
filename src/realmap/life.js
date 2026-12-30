@@ -5,7 +5,7 @@ import { streetBoards } from './street-boards.js';
 // People and riverfront life on the real-scale map (agent real-life).
 // realLife(scene, world, quality) -> { crowd, life } replaces realmap.noCrowd / noLife in main.js.
 //  - the promenade (promenade.js) along the river-side carriageway, at grade from Digha to the Collectorate
-//  - thela rows with Hindi boards: the Digha stretch (ref/1.png), Kurji, LCT, the Digha river bank,
+//  - thela rows with Hindi boards: the Digha stretch (docs/reference/1.png), Kurji, LCT, the Digha river bank,
 //    the Gandhi Ghat / NIT bank beside the viaduct, and any ghat zones the terrain exposes (world.ghatZones)
 //  - Bihar Police checkpoints, Thar / Fortuner donuts on the Digha bank, parked cars and bikes
 //  - the crowd (src/people/crowd.js with a layout provider): people are spawned in 100 m chunks along the road

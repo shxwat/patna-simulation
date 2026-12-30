@@ -12,7 +12,7 @@ try {
     let state=seed>>>0;
     Math.random=()=>((state=(Math.imul(state,1664525)+1013904223)>>>0)/4294967296);
   },seed);
-  const {page,errors}=await openPage(context,'?capture&ai&intro=0&loc='+loc+'&mode=custom&q=balanced&traffic=48&simSeed='+seed+'&weather='+weather+'&hour='+hour,{sourceRoot:process.env.PATNA_BASE});
+  const {page,errors}=await openPage(context,'?capture&ai&loc='+loc+'&mode=custom&q=balanced&traffic=48&simSeed='+seed+'&weather='+weather+'&hour='+hour,{sourceRoot:process.env.PATNA_BASE});
   page.on('console',message=>{if (message.text().startsWith('soak ')) console.error(message.text());});
   await page.waitForFunction(()=>window.__step,null,{timeout:120000});
   const result=await page.evaluate(async ({seconds,trace})=>{

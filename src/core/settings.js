@@ -56,4 +56,3 @@ export function autoQuality() {
   // with a Retina backing buffer. Explicit High and Ultra remain available.
   return 'balanced';
 }
-export const isTouch = () => matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;

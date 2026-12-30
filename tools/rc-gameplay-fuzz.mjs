@@ -33,7 +33,7 @@ await context.addInitScript((s) => {
 }, seed);
 const opened = await openPage(
   context,
-  `?${live ? 'debug&autostart' : 'capture'}&start=drive&loc=${loc}&q=low&traffic=${arg('traffic', '44')}&simSeed=${seed}&mode=custom&hour=${arg('hour', '15')}&intro=0`,
+  `?${live ? 'debug&autostart' : 'capture'}&start=drive&loc=${loc}&q=low&traffic=${arg('traffic', '44')}&simSeed=${seed}&mode=custom&hour=${arg('hour', '15')}`,
   arg('base') ? { sourceRoot: path.resolve(arg('base')) } : {},
 );
 const { page, errors } = opened;

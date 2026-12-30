@@ -101,18 +101,6 @@ for (const [width, height, mobile] of [
     });
     assert.deepEqual(slides, { asked: true, start: false, pictures: 6, small: mobile, seen: 1, tip: true });
     await shot('slides');
-    // the opening cinematic's gate (?intro=1) stands over the still
-    await page.evaluate(() => {
-      const loading = document.querySelector('#loading');
-      delete loading.dataset.entering;
-      loading.dataset.choosing = 'true';
-      document.querySelector('#cinematic').hidden = false;
-    });
-    await page.waitForTimeout(450);
-    await shot('gate');
-    await page.locator('#gateSkip').click({ trial: true, timeout: 2500 });
-    assert(await page.locator('#cineBegin').isVisible());
-    assert(!(await page.locator('#loadStage').isVisible()));
     // the one retry by itself is behind us (crash-screen-check covers it): the message comes now
     await page.evaluate(() => { sessionStorage.setItem('patna.retry', Date.now() + ' 4'); window.__gpFatal(null, 'load'); });
     await shot('error');

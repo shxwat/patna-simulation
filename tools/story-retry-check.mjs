@@ -8,7 +8,7 @@ try {
   const { page, errors } = await openPage(context, '?debug', { shellOnly: true });
   const result = await page.evaluate(async () => {
     const { createCareer } = await import('/src/ui/career.js');
-    const { fresh, saveKey } = await import('/src/gameplay/career.js');
+    const { fresh, saveKey } = await import('/src/gameplay/career-save.js');
     const zero = [0];
     const world = {
       spawn: () => ({ x: 0, z: 0 }),

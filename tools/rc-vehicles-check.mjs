@@ -19,7 +19,7 @@ if (shots) fs.mkdirSync(shots, { recursive: true });
 const failures = [];
 const { browser, context } = await launch({ width: 960, height: 540 });
 try {
-  const { page, errors } = await openPage(context, '?capture&debug&intro=0&mode=custom&weather=clear&q=balanced&loc=marine-drive&start=drive&hour=20&simSeed=5&traffic=0');
+  const { page, errors } = await openPage(context, '?capture&debug&mode=custom&weather=clear&q=balanced&loc=marine-drive&start=drive&hour=20&simSeed=5&traffic=0');
   await page.waitForFunction(() => window.__step, null, { timeout: 150000 });
   await page.addStyleTag({ content: '#hud,#hpBar,#help{display:none!important}' });
   await page.evaluate(() => {

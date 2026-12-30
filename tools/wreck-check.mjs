@@ -8,7 +8,7 @@ const { browser, context } = await launch({ width: 480, height: 300 });
 const check = (ok, text) => { console.log(ok ? 'ok   ' : 'FAIL ', text); if (!ok) bad.push(text); };
 try {
   await Promise.all(cars.map(async (model) => {
-    const { page, errors } = await openPage(context, `index.html?capture&debug&intro=0&mode=custom&weather=clear&q=low&hour=15&live=0&loc=marine-drive&start=drive&car=${model}&traffic=0&simSeed=7`);
+    const { page, errors } = await openPage(context, `index.html?capture&debug&mode=custom&weather=clear&q=low&hour=15&live=0&loc=marine-drive&start=drive&car=${model}&traffic=0&simSeed=7`);
     await page.waitForFunction(() => window.__step && window.__game, null, { timeout: 120000 });
     const r = await page.evaluate(async () => {
       const g = __game, THREE = await import('three'), out = { exit: {} };

@@ -83,19 +83,3 @@ export const LOD_TIERS = [150, 450, 1200];   // metres: tier 0 < 150 m < tier 1 
  * @property {(url:string) => any|null} peek                the asset if loaded, without a reference
  * @property {() => { textures:number, geometries:number, gpuMB:number, refs:number }} stats
  */
-
-// The stand-in used until src/core/asset-cache.js lands (and by worlds that do not stream): counts references,
-// loads nothing itself, never disposes. Keeps callers working with one code path.
-export function nullAssetCache(loader = async () => null) {
-  const refs = new Map(), values = new Map();
-  return {
-    async acquire(url, opts) {
-      refs.set(url, (refs.get(url) || 0) + 1);
-      if (!values.has(url)) values.set(url, loader(url, opts));
-      return values.get(url);
-    },
-    release(url) { const n = (refs.get(url) || 0) - 1; if (n > 0) refs.set(url, n); else refs.delete(url); },
-    peek: (url) => values.get(url) ?? null,
-    stats: () => ({ textures: 0, geometries: 0, gpuMB: 0, refs: [...refs.values()].reduce((a, b) => a + b, 0) }),
-  };
-}

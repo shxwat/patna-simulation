@@ -5,7 +5,7 @@ import { launch, openPage } from '../headless.mjs';
 
 const {browser,context} = await launch({width:800,height:450});
 try {
-  const {page,errors} = await openPage(context,'?capture&intro=0&mode=custom&q=balanced&npc=standard&traffic=8');
+  const {page,errors} = await openPage(context,'?capture&mode=custom&q=balanced&npc=standard&traffic=8');
   await page.waitForFunction(()=>window.__step,null,{timeout:150000});
   const result = await page.evaluate(async()=>{
     const {A,seatedPerson} = await import('/src/core/assets.js');

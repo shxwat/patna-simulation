@@ -8,7 +8,7 @@ try {
     Object.defineProperty(navigator, 'deviceMemory', {value:8});
     Object.defineProperty(navigator, 'hardwareConcurrency', {value:8});
   });
-  const {page,errors} = await openPage(context,'?autostart&intro=0&debug&q=balanced&mode=custom&hour=15&weather=clear');
+  const {page,errors} = await openPage(context,'?autostart&debug&q=balanced&mode=custom&hour=15&weather=clear');
   const ready = () => page.waitForFunction(
     () => window.__game && !document.getElementById('loading'), null, {timeout:120000});
   await ready();

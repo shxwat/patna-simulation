@@ -41,7 +41,7 @@ try {
       }
     });
     const started=performance.now();
-    const url='?capture&debug&intro=0&simSeed='+seed+'&q=balanced&mode=custom&hour=15&month=7&weather=monsoon&traffic=48&loc='+loc;
+    const url='?capture&debug&simSeed='+seed+'&q=balanced&mode=custom&hour=15&month=7&weather=monsoon&traffic=48&loc='+loc;
     const {page,errors,net}=await openPage(context,url+(process.env.PANEL==='1'?'&ai':''),{sourceRoot:variant==='A'?base:ROOT,transform:instrument});
     await page.waitForFunction(()=>window.__step,null,{timeout:180000});
     const loaded=performance.now()-started;

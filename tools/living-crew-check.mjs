@@ -7,7 +7,7 @@ const { browser, context } = await launch({ width: 960, height: 540 });
 try {
   const { page, errors } = await openPage(
     context,
-    '?capture&start=drive&intro=0&loc=marine-drive&mode=custom&hour=11&weather=clear&traffic=24&q=balanced'
+    '?capture&start=drive&loc=marine-drive&mode=custom&hour=11&weather=clear&traffic=24&q=balanced'
   );
   await page.waitForFunction(() => window.__step, null, { timeout: 180000 });
   const data = await page.evaluate(

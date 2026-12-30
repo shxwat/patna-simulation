@@ -21,9 +21,8 @@ export function createLoadingBar() {
   const panel = document.getElementById('loading');
   const film = document.getElementById('loadFilm');
   // index.html starts the film before this module is there. It runs behind the title and ends when Play brings the
-  // slides, when the opening cinematic begins, or with an error.
+  // slides, or with an error.
   if (film?.hasAttribute('src')) {
-    const cine = document.getElementById('cinematic');
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
     const stop = () => {
       if (!film.hasAttribute('src')) return;
@@ -35,12 +34,11 @@ export function createLoadingBar() {
       film.remove();
     };
     const look = () => {
-      if (panel.dataset.failed || (!cine.hidden && cine.dataset.mode !== 'gate')) stop();
+      if (panel.dataset.failed) stop();
       else if (panel.dataset.entering || panel.dataset.leaving) { observer.disconnect(); setTimeout(stop, 1200); }   // under the first slide
     };
     const observer = new MutationObserver(look);
     observer.observe(panel, { attributes: true });
-    observer.observe(cine, { attributes: true });
     reduced.addEventListener('change', stop, { once: true });
     film.addEventListener('error', () => { if (film.error) stop(); });   // no error is left when the page has moved on to its other file
     if (film.error) stop(); else look();

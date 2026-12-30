@@ -24,7 +24,7 @@ const transform = (name, text) => {
   return text + '\nwindow.__in = (code) => eval(code);\n';
 };
 const { browser, context } = await launch({ width: W, height: H });
-const { page, errors } = await openPage(context, '?capture&debug&intro=0&mode=custom&weather=clear&q=' + Q + '&loc=marine-drive&start=foot&hour=16&simSeed=5&traffic=76' + extra, { transform });
+const { page, errors } = await openPage(context, '?capture&debug&mode=custom&weather=clear&q=' + Q + '&loc=marine-drive&start=foot&hour=16&simSeed=5&traffic=76' + extra, { transform });
 page.on('console', (m) => { if (m.type() === 'log' && m.text().startsWith('film')) console.log(m.text()); });
 await page.waitForFunction(() => window.__step && window.__in, null, { timeout: 300000 });
 let encoder = null;

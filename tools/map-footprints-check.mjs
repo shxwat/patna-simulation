@@ -10,7 +10,7 @@ const total = manifest.tiles.reduce((count,tile)=>tile.buildings
   ? count + JSON.parse(gunzipSync(fs.readFileSync(dir+tile.buildings))).length : count, 0);
 const {browser,context} = await launch({width:960,height:540});
 try {
-  const {page,errors}=await openPage(context,'?capture&intro=0&loc=patna-junction&q=low&traffic=8');
+  const {page,errors}=await openPage(context,'?capture&loc=patna-junction&q=low&traffic=8');
   page.on('console',m=>{if(m.text().includes('[fullmap]'))console.log(m.text());});
   await page.waitForFunction(()=>window.__step,null,{timeout:150000});
   const count=await page.evaluate(async()=>{

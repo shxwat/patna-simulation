@@ -18,7 +18,7 @@ const sites = {
 const { browser, context } = await launch({ width: 960, height: 540 });
 try {
   for (const [name, nodes] of Object.entries(sites)) {
-    const { page, errors } = await openPage(context, '?capture&intro=0&loc=patna-junction&mode=custom&q=low&hour=12&weather=clear&traffic=8&at='+name);
+    const { page, errors } = await openPage(context, '?capture&loc=patna-junction&mode=custom&q=low&hour=12&weather=clear&traffic=8&at='+name);
     await page.waitForFunction(() => window.__step, null, { timeout: 120000 });
     const result = await page.evaluate(async name => {
       const { scene, walker, camera, mode } = __game;

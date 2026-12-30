@@ -9,7 +9,7 @@ const film = process.env.OFFICER_FRAMES;
 const { browser, context } = await launch({ width:1536, height:864 });
 try {
   const { page, errors, info } = await openPage(context,
-    '?capture&intro=0&mode=custom&hour=15&weather=clear&q=balanced&traffic=40');
+    '?capture&mode=custom&hour=15&weather=clear&q=balanced&traffic=40');
   await page.waitForFunction(()=>window.__step, null, { timeout:120000 });
   if (film) {
     await mkdir(film,{recursive:true});

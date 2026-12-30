@@ -1,7 +1,6 @@
 // World layout. The road runs along Z. +X is the river (Ganga) side, -X is the city side.
 // India drives on the left: +Z traffic uses the river-side carriageway (x > 0), -Z traffic the city side.
 export const ZEND = 1500;                 // roundabout centres at z = ±ZEND
-export const MED = 1.5;                   // half median width
 export const CW_IN = 1.5, CW_OUT = 12.5;  // carriageway spans |x| 1.5 .. 12.5
 export const LANE_X = [3.55, 7.25];       // lane centres (0 = fast lane by the median); 2 lanes + paved shoulder each way
 export const RING_IN = 22, RING_OUT = 34; // roundabout carriageway radii
@@ -9,8 +8,6 @@ export const RING_R = [24.5, 29.0];
 export const ROAD_END = ZEND - 28;        // straight carriageway ends (overlaps ring)
 export const MEDIAN_END = ZEND - 36;
 export const PROM_OUT = 22;               // river-side promenade railing
-export const CITY_FP = -16;               // city footpath outer edge
-export const CITY_WALL = -25;             // low boundary wall on city side
 export const EAST_STUB = 530;
 export const STUB_LEN = 260;              // road stub beyond each roundabout
 export const stubLength = (z) => z > 0 ? EAST_STUB : STUB_LEN;

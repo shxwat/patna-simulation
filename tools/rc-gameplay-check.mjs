@@ -9,7 +9,7 @@ const base = process.argv.find((a) => a.startsWith('--base='))?.slice(7);
 const { browser, context } = await launch({ width: 640, height: 360 });
 const failures = [];
 try {
-  const { page, errors } = await openPage(context, '?capture&start=drive&loc=marine-drive&q=low&traffic=0&simSeed=1&mode=custom&hour=15&intro=0',
+  const { page, errors } = await openPage(context, '?capture&start=drive&loc=marine-drive&q=low&traffic=0&simSeed=1&mode=custom&hour=15',
     base ? { sourceRoot: path.resolve(base) } : {});
   await page.waitForFunction(() => window.__advance && window.__game, null, { timeout: 300000 });
   await page.evaluate(installMonitor);

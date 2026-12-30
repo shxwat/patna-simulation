@@ -83,4 +83,4 @@ export async function visit({ width = 1280, height = 720 } = {}) {
   return context;
 }
 
-export const QUERY = 'debug&autostart&intro=0&q=balanced&live=0&simSeed=3&hour=12&weather=clear&mode=custom';
+export const QUERY = 'debug&autostart&q=balanced&live=0&simSeed=3&hour=12&weather=clear&mode=custom';

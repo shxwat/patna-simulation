@@ -6,7 +6,7 @@ const {browser,context}=await launch();
 await seedCompletedIntro(context);
 try{
   for(const id of ['marine-drive','patna-junction']){
-    const {page,errors}=await openPage(context,'?debug&q=low&mode=custom&hour=15&weather=monsoon&intro=0'+(id==='marine-drive'?'':'&loc='+id));
+    const {page,errors}=await openPage(context,'?debug&q=low&mode=custom&hour=15&weather=monsoon'+(id==='marine-drive'?'':'&loc='+id));
     let delayed=0,navigations=0;
     page.on('framenavigated',frame=>{if(frame===page.mainFrame())navigations++});
     if(slow)await page.route(/-?\d+_-?\d+_[0-9a-f]+\.bin\.gz/,async route=>{
