@@ -46,6 +46,7 @@ try {
       reindex() {},
       living: {
         env: {},
+        dispatch: { police: {} },
         contact() {
           count++;
         },

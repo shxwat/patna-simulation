@@ -628,7 +628,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     return h;
   };
   W.walkAt = (x, z, y, ground) => {
-    const h = footing(x, z, y, ground), step = y === undefined ? null : W.doorStepAt?.(x, z) ?? null;
+    const h = footing(x, z, y, ground), step = y === undefined ? null : W.stationStepAt?.(x, z) ?? W.doorStepAt?.(x, z) ?? null;
     return step !== null && step > h && step < h + .8 && step < y + .55 ? step : h;
   };
   // env-life: height of a deck / flyover passing over (x, z) at least 3.2 m above the ground, or null (rain shelter)

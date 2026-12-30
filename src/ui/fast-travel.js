@@ -6,6 +6,7 @@ import { streetWidth } from '../realmap/network.js';
 
 const FADE = 380;          // ms
 const NEAR = 60;           // m: closer than this there is nothing to travel
+const LEVEL = 3;           // m: further up or down is another road
 const PATIENCE = 25000;    // ms without the streets before the player is put back
 const STATION = 1250;      // m from Patna Junction: its quarter is built from here on (junction-district.js)
 const CELL = 24;           // samples between two looks at a lane while searching, 12 m
@@ -15,18 +16,20 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 export const driveMinutes = (metres) => Math.max(1, Math.round(metres / (7 + Math.min(12, metres / 1700)) / 60));
 
 // Places on the traffic lanes around a pin, nearest first: { path, s, d }. A lane that is no use to this vehicle, is
-// about to end or is turning a corner is left out.
-export function lanesNear(paths, pin, { bike = false, wide = false } = {}, count = 40) {
+// about to end or is turning a corner is left out. `level` keeps to the lanes at that height: a garage under a flyover
+// is not reached from the deck.
+export function lanesNear(paths, pin, { bike = false, wide = false, level } = {}, count = 40) {
   const found = [];
   for (const path of paths) {
     if (!path.nearest || path.n < 60 || path.autoStand || path.connector) continue;
     if ((path.bikesOnly && !bike) || (path.residential && wide)) continue;
     let best = Infinity, at = 0;
     for (let i = 0; i < path.n; i += CELL) {
+      if (level !== undefined && Math.abs(path.y[i] - level) > LEVEL) continue;
       const d = (path.x[i] - pin.x) ** 2 + (path.z[i] - pin.z) ** 2;
       if (d < best) { best = d; at = i; }
     }
-    found.push({ path, i: at, d: Math.sqrt(best) });
+    if (best < Infinity) found.push({ path, i: at, d: Math.sqrt(best) });
   }
   found.sort((a, b) => a.d - b.d);
   const spots = [];
@@ -40,6 +43,7 @@ export function lanesNear(paths, pin, { bike = false, wide = false } = {}, count
       const t = s + step;
       if (t < end || t > last || (path.straight && !path.straight(t))) continue;
       const p = path.sample(t, {});
+      if (level !== undefined && Math.abs(p.y - level) > LEVEL) continue;
       spots.push({ path, s: t, d: Math.hypot(p.x - pin.x, p.z - pin.z) });
     }
   }
@@ -84,11 +88,13 @@ export function createFastTravel(game) {
   const T = { busy: false, hold: false, last: null };
 
   const actor = () => (game.mode === 'car' ? game.car : walker);
+  // Beside a place, and not on the deck over it. Only a garage tells the height it stands at.
+  const beside = (p, at, level) => Math.hypot(p.x - at.x, p.z - at.z) < NEAR && (level === undefined || Math.abs(p.y - level) < LEVEL);
 
   // Where a vehicle like the player's could come out near the pin, nearest first.
   function spotsFor(pin) {
     const { mode, car } = game;
-    const shape = { bike: mode !== 'car' || car.type === 'bike', wide: mode === 'car' && (car.type === 'bus' || car.type === 'truck') };
+    const shape = { bike: mode !== 'car' || car.type === 'bike', wide: mode === 'car' && (car.type === 'bus' || car.type === 'truck'), level: pin.level };
     const spots = lanesNear(traffic.paths, pin, shape), far = spots[0]?.d ?? Infinity;
     // A pin deep in a quarter without traffic: its own street is nearer than any lane.
     if (far > 50) spots.push(...streetsNear(world.streets, pin, shape).filter((spot) => spot.d < far - 25));
@@ -105,11 +111,11 @@ export function createFastTravel(game) {
     if (game.occupied) return 'Finish what you are doing first';
     if (game.mode === 'car' && game.wrecked) return 'This vehicle cannot be driven';
     const p = actor();
-    if (Math.hypot(p.x - pin.x, p.z - pin.z) < NEAR) return 'Too close to travel, go there on ' + (game.mode === 'car' ? 'wheels' : 'foot');
+    if (beside(p, pin, pin.level)) return 'Too close to travel, go there on ' + (game.mode === 'car' ? 'wheels' : 'foot');
     const [road] = spotsFor(pin);
     if (!road) return 'No road near this pin';
     const at = road.p || road.path.sample(road.s, {});
-    if (Math.hypot(p.x - at.x, p.z - at.z) < NEAR) return 'No road goes closer to this pin than where you are';
+    if (beside(p, at, pin.level)) return 'No road goes closer to this pin than where you are';
     return '';
   };
   T.minutes = (pin, metres) => driveMinutes(metres > 0 ? metres : Math.hypot(actor().x - pin.x, actor().z - pin.z) * 1.35);

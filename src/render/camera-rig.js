@@ -50,6 +50,17 @@ export function createCameraRig({
     const b = world.buildingAt(p.x, p.z);
     return !!b && p.y < world.terrainAt(p.x, p.z) + b.h + 0.3;
   };
+  // How far the lens can rise from p, up to `want` metres, before a roof, a deck, an arch or a wall.
+  function headroom(p, want, props) {
+    if (!want || camS.boxed || world.sprayGarages?.roofed(p) || world.playerHome?.indoors(p.x, p.z, p.y)) return 0;
+    const deck = world.overheadAt?.(p.x, p.z);
+    if (deck != null && deck > p.y) want = Math.min(want, Math.max(0, deck - 2.2 - p.y));   // the girders hang below the road
+    for (let up = 0.3; up < want + 0.3; up += 0.3) {
+      const y = p.y + up;
+      for (const w of props) if ((w.top ?? 3) > y - 0.2 && (!Number.isFinite(w.bottom) || y > w.bottom - 0.4) && circleOBB(p.x, p.z, 0.22, w, cameraPush, y - 0.2, 0.4)) return Math.max(0, up - 0.3);
+    }
+    return want;
+  }
   function easeCameraObstruction(subject, focus, desired, dt) {
     let usable = 1, housed = false;
     const length = focus.distanceTo(desired);
@@ -100,7 +111,10 @@ export function createCameraRig({
     camS.arm = THREE.MathUtils.damp(arm, usable, usable < arm ? (camS.boxed ? 60 : 26) : 7, dt);
     desired.lerp(focus, 1 - camS.arm);
     // Drawn in close over a car the lens would look along its roof: it stands a little above it, under the shop's awning.
-    const over = housed && subject.dims ? THREE.MathUtils.clamp((0.6 - usable) * 2.5, 0, 1) * Math.max(0, 0.75 - (desired.y - focus.y)) : 0;
+    // Parked against a wall under the open sky it goes up further, until the road shows beyond the bonnet. Not at speed:
+    // a lamp post going by would make the view bob.
+    const close = subject.dims ? THREE.MathUtils.clamp((0.6 - usable) * 2.5, 0, 1) : 0;
+    const over = !close ? 0 : housed ? close * Math.max(0, 0.75 - (desired.y - focus.y)) : close * (1 - THREE.MathUtils.smoothstep(Math.abs(subject.speed || 0), 2, 6)) * headroom(desired, Math.max(0, 2.3 - (desired.y - focus.y)), props);
     camS.over = THREE.MathUtils.damp(camS.over || 0, over, 5, dt);
     desired.y += camS.over;
   }

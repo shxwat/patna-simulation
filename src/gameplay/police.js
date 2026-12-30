@@ -599,12 +599,15 @@ export class Police {
     // Whoever is out on foot already makes the stop, wherever their patrol stands and even if it has burnt out.
     if (stopSpeed && this.arrest?.out && this.officerNear(focus)) contact = deployed;
     let atPost = postInRange && !contact ? post : null;
+    // Inside the walls of a station whose constable is on his feet nobody is lost from sight, and he comes over from the gate.
+    const yard = this.world?.policeStations?.find(s => s.holds(focus))?.post;
+    const guarded = !!yard?.agent && !yard.agent.away && yard.agent.hp > 0;
     if(stopSpeed && !contact && !atPost) {
       for(const post of this.world?.cityPosts || []) {
         const agent=post.agent;
         if(!agent || agent.away || agent.hp<=0 || agent.mode!=='stand' ||
-           Math.abs(agent.x-focus.x)>10 || Math.abs(agent.z-focus.z)>10) continue;
-        if(Math.hypot(agent.x-focus.x,agent.z-focus.z)<(carMode?9:4) && this.canReach(agent,focus)) {
+           Math.abs(agent.x-focus.x)>DISMOUNT || Math.abs(agent.z-focus.z)>DISMOUNT) continue;
+        if(Math.hypot(agent.x-focus.x,agent.z-focus.z)<(carMode?(post===yard?DISMOUNT:9):4) && this.canReach(agent,focus)) {
           atPost=agent; break;
         }
       }
@@ -624,7 +627,7 @@ export class Police {
       }
     } else this.contactGap = 0;
     const chased = !carMode && !stopSpeed && !this.citation && this.footChase(dt, focus, near, nearest);
-    const inContact = atPost || seen || chased;
+    const inContact = atPost || seen || chased || guarded;
     if (inContact && carMode && focus.speed > 8 && this.level < 5) {
       this.chaseTime += dt;
       if (this.chaseTime >= 18 + this.level * 6) this.report('pursuit');

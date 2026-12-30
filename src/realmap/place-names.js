@@ -6,4 +6,5 @@ const SPELLED = {
   'Sahid Kargil Chowk': 'Kargil Chowk', 'RAM KRISHNA DWARIKA COLLEGE': 'Ram Krishna Dwarika College', 'RBI staff quarter': 'RBI Staff Quarters',
 };
 export const capitals = (t) => t.replace(/(^|\s)([a-z])/g, (m) => m.toUpperCase());
-export const placeName = (n) => (n ? SPELLED[n] ?? capitals(n) : n);
+// The banner joins a street and the landmark beside it: each part has its own spelling.
+export const placeName = (n) => (n ? SPELLED[n] ?? n.split(' · ').map((part) => SPELLED[part] ?? capitals(part)).join(' · ') : n);

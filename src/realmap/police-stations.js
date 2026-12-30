@@ -13,7 +13,9 @@ const CREAM = 0xe9dcb8, WHITE = 0xf1ede2, RED = 0xa3201f, BLUE = 0x1c3f7e, GREY 
 const HINDI = '"Kohinoor Devanagari","Noto Sans Devanagari",sans-serif';
 export const GATE = 2.6;          // half the width of the gateway
 const DEEP = 8.4, TOP = 6.9;      // the building: depth, height of its roof
+const VERANDAH = 2.3;             // depth of the verandah before it
 const COLS = 2, CELL = [1024, 136];
+const CELL_M = 40, cellOf = (x, z) => Math.floor(x / CELL_M) * 1e5 + Math.floor(z / CELL_M);
 
 function boards() {
   const rows = Math.ceil(POLICE_PLOTS.length / COLS), extra = 260;
@@ -52,7 +54,7 @@ function plan(w, d, S) {
   for (const [y, h, out, c] of [[.45, .55, .06, RED], [3.42, .22, .1, WHITE], [3.64, .26, .07, RED], [3.9, .26, .07, BLUE], [TOP - .02, .16, .5, WHITE]]) k.box(bw + out * 2, h, DEEP + out * 2, 0, y, cz, c);
   for (const [bx, z, a, b] of [[0, front - .07, bw, .14], [0, back + .07, bw, .14], [half - .07, cz, .14, DEEP], [-half + .07, cz, .14, DEEP]]) k.box(a, .85, b, bx, TOP + .14, z, CREAM).box(a + .1, .1, b + .1, bx, TOP + .98, z, RED);
   // the verandah
-  const vw = Math.min(8.4, bw * .56), vd = 2.3, vz = front + vd / 2;
+  const vw = Math.min(8.4, bw * .56), vd = VERANDAH, vz = front + vd / 2;
   k.box(vw, .42, vd, 0, 0, vz, GREY).box(vw * .5, .28, .42, 0, 0, front + vd + .2, GREY).box(vw * .5, .14, .42, 0, 0, front + vd + .6, GREY);
   k.box(vw + .5, .26, vd + .35, 0, 3.4, vz + .1, WHITE).box(vw + .56, .62, .12, 0, 3.3, front + vd + .3, CREAM);
   for (const x of [-vw / 2 + .22, -vw / 6 - .1, vw / 6 + .1, vw / 2 - .22]) k.box(.32, 2.98, .32, x, .42, front + vd - .22, CREAM).box(.42, .5, .42, x, .42, front + vd - .22, RED);
@@ -142,6 +144,14 @@ export function policeStations(scene, W, terrain) {
   // the light bar on the roof of a patrol jeep, in the car's own metres
   const vd = A.veh.Bolero, bar = vd && { geometry: merge([[1.2, .05, .26, 0, 0, 0x22252a], [.5, .12, .22, -.3, .05, 0xc01c1c], [.5, .12, .22, .3, .05, 0x2348c8]].map(([w, h, d, x, y, c]) => paint(new THREE.BoxGeometry(w, h, d).translate(x, vd.H + .02 + y + h / 2, -.1), c))),
     material: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .35 }) };
+  W.policeBar = bar;   // stays on the jeep when it is driven away (main.js)
+  const porches = new Map();
+  // What a foot stands on at the entrance (world.js walkAt). The wheels keep to the yard.
+  W.stationStepAt = (x, z) => {
+    const near = porches.get(cellOf(x, z));
+    if (near) for (const porch of near) { const h = porch(x, z); if (h !== null) return h; }
+    return null;
+  };
   const board = POLICE_PLOTS.map((P) => new LandmarkKit().face(S.regions[P.id], GATE * 2 + 1.2, 1, 0, 3.65, .06));
   W.policeStations = POLICE_PLOTS.map((P, i) => {
     const F = frame(P.x, P.z, Math.sin(P.yaw), Math.cos(P.yaw)), y = F.y = terrain.at(P.x, P.z);
@@ -168,7 +178,20 @@ export function policeStations(scene, W, terrain) {
       cars.push(v); v.obb = W.addOBB(x, z, vd.W / 2, vd.L / 2, v.yaw, v.y - .2, vd.H + .2); v.obb.parkedCar = true;
     }
     const [gx, gz] = F.at(-1.75, -1.15), nx = -Math.sin(F.yaw), nz = -Math.cos(F.yaw);
+    // the verandah with its two steps, and the sill of the entrance: [half width, how far out from the front, height]
+    const floors = [[vw / 2, VERANDAH + .01, .42], [vw / 4, VERANDAH + .41, .28], [vw / 4, VERANDAH + .81, .14], [bw / 2 + .25, .25, .45]];
+    const c = Math.cos(F.yaw), s = Math.sin(F.yaw), local = (x, z) => [(x - P.x) * c - (z - P.z) * s, (x - P.x) * s + (z - P.z) * c];
+    const porch = (x, z) => {
+      const [a, v] = local(x, z); let top = null;
+      if (v > front) for (const [half, out, h] of floors) if (Math.abs(a) < half && v < front + out && h > (top ?? 0)) top = h;
+      return top === null ? null : y + top;
+    };
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      const key = cellOf(P.x + i * CELL_M, P.z + j * CELL_M); if (!porches.has(key)) porches.set(key, []); porches.get(key).push(porch);
+    }
     return { id: P.id, name: P.n + ' Police Station', x: P.x, y, z: P.z, yaw: F.yaw, at: F.at, w: P.w, d: P.d,
+      // within its walls, up to the gate
+      holds: (p) => { const [a, v] = local(p.x, p.z); return Math.abs(p.y - y) < 3 && Math.abs(a) < P.w / 2 && v > -P.d && v < .3; },
       // in the form of a check post (checkpoints.js): the constable at the gate is one of the city's posted officers
       post: { x: P.x, z: P.z, y: y + .045, tx: nz, tz: -nx, nx, nz, half: 0, name: P.n + ' Police Station', city: true, station: true, lanes: 0, officer: { x: gx, z: gz } } };
   });

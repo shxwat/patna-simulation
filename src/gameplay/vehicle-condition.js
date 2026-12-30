@@ -85,6 +85,13 @@ export function engineState(car, t) {
   return c.health <= 25 ? 'heavy' : 'smoke';
 }
 
+// Flames on it: the engine fire, then the wreck for as long as it burns after the tank has gone (emitCondition).
+export const ABLAZE = 22;   // seconds
+export function ablaze(car, t) {
+  const c = car.condition;
+  return engineState(car, t) === 'fire' || !!(c?.blown && c.burnUntil && t - c.burnUntil < ABLAZE);
+}
+
 export function inRepairBay(car, bay) {
   if (!bay || Math.abs(car.y - bay.y) > 1.6) return false;
   const x = car.x - bay.x,
