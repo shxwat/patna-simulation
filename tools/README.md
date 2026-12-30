@@ -12,9 +12,9 @@ Start at the repository root. Install [development dependencies](../PROJECT.md#i
 | A specific interaction | `node tools/checks.mjs door` | One scenario from the [scenario list](interaction-test.html) |
 | All interaction scenarios | `npm run test:interactions` | One result per scenario |
 | Rendering and camera | `node tools/motion-test.mjs` | Frame interpolation at different display rates |
-| Delivery and fallback | [Build recipe](../docs/benchmarks/downloads/README.md) | Cold and repeat payloads, missing assets, delayed patrol load |
+| A release build | `node tools/build-game.mjs <new folder>`, then `node tools/rc-build-check.mjs <folder>` and `node tools/release-reload-check.mjs <folder>` | Complete packs, versioned names, a clean reload |
 
-Keep frame pacing measurements separate from functional tests. Other Chromium sessions can affect the results. See the [profiling notes](../docs/benchmarks/driving-stalls/README.md).
+Keep frame pacing measurements separate from functional tests. Other Chromium sessions can affect the results. See the [engineering notes](../docs/engineering-notes.md#smooth-motion).
 
 ## Directory map
 

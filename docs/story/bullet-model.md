@@ -43,7 +43,7 @@ Metres, `+Y` up, `+Z` forward, `+X` left, origin on the ground centered between 
 ## Node Tree & Triangle Counts
 
 Totals reported by `node tools/assets/build-bullet.mjs`:
-- **Detailed (near)**: **15,130 triangles** (14,934 rendered in preview without duplicate shared counting; well within the 30,000-triangle check in `tools/commuter-check.mjs` and ~15k `ASSET-PROMPTS.md` budget)
+- **Detailed (near)**: **15,130 triangles** (14,934 rendered in preview without duplicate shared counting; well within a budget of 30,000 and ~15k `ASSET-PROMPTS.md` budget)
 - **Traffic (`far_`)**: **8,022 triangles**
 
 Top-level GLTF scene children:
@@ -75,7 +75,6 @@ Do **not** modify `src/` until ready to wire Story Chapter 1 / `Classic350`:
 3. **`src/core/assets.js`**:
    - `VARIANTS.bike` (`line 40`) already includes `...Object.keys(bikes)` (`Classic350`).
    - `prepVehicle` (`line 194`) already matches `Bullet` via `/Motorbike|Activa|Bullet/.test(node.name)` and `Object.hasOwn(bikes, ...)`.
-   - `commuter-check.mjs` (`tools/commuter-check.mjs` lines 106–109): add `'Classic350'` alongside `'SplendorPlus', 'Pulsar150', 'YBR125'` once `model: 'Bullet350'` is enabled.
 
 ## Suggested `CREDITS.md` Line
 

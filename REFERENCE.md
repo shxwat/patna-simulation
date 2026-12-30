@@ -14,7 +14,7 @@
 | Understand an NPC decision or a police dispatch | [src/sim/living-world.js](src/sim/living-world.js) |
 | Trace an impact from contact to recovery | [Simulation guide](docs/simulation-guide.md) |
 | Change a district or its streaming boundaries | [Location registry](src/locations/index.js) and [streaming API](src/stream/api.js) |
-| Build a playable release and measure downloads | [Delivery checks](docs/benchmarks/downloads/README.md) |
+| See what was hard and why it is built this way | [Engineering notes](docs/engineering-notes.md) |
 
 ## Contents
 
@@ -89,7 +89,6 @@ For longer driving regressions, run these from the repository root after install
 | Command | Test coverage |
 |---|---|
 | `node tools/road-sweep.mjs roads.jsonl` | Samples loaded ground-level street centrelines in classes 0–4 at intervals up to 10 or 20 m. Fails on building or prop contacts and unpublished tiles. Reports water and median contacts separately. Checks recovery in each tile and at flooded samples. |
-| `node tools/career-approach-check.mjs` | The last 22 metres of each city stop in a Fortuner, using separate starting positions. |
 
 ### Environment and settings
 
@@ -309,7 +308,7 @@ The browser suites serve the checkout to Chromium. The module check reads the br
 | `node tools/netlog.mjs [query] [--files]` | Everything downloaded before the game is playable |
 | `node tools/stream-profile.mjs` | Streaming behaviour along a route |
 
-Results from the city tools are written to `tools/results/`.
+The city tools print their results as JSON lines.
 
 ---
 
@@ -352,10 +351,10 @@ The optimized build below is separate and is not what the workflow deploys. Buil
 out=$(mktemp -d)
 node tools/build-game.mjs "$out/game"
 node tools/check-motion-delivery.mjs "$out/game"
-BUILD="$out/game" PATROL=1 node tools/download-check.mjs
+node tools/rc-build-check.mjs "$out/game"
 ```
 
-The builder needs the dependencies in `tools/`, FFmpeg, cwebp and Python FontTools with Brotli support. It writes a versioned code directory and keeps the original assets for fallback. See the [download report](docs/benchmarks/downloads/README.md) for the cache and failure tests.
+The builder needs the dependencies in `tools/`, FFmpeg, cwebp and Python FontTools with Brotli support. It writes a versioned code directory and keeps the original assets for fallback.
 
 ---
 
@@ -367,7 +366,7 @@ The builder needs the dependencies in `tools/`, FFmpeg, cwebp and Python FontToo
 | `?q=low\|balanced\|high\|ultra` | Force a graphics preset for this visit |
 | `?mode=custom&hour=15&weather=monsoon` | Fixed time and weather |
 | `?map=compact` | The small authored 3 km drive instead of the city |
-| `?legacyLocations` | The old separate Marine Drive and Patna Junction maps |
+| `?legacyLocations` | Used by the building bake (`tools/osm/city-buildings.mjs`). Not a playable mode |
 | `?stream=0\|1`, `?streamMB=<n>` | Force chunk streaming off or on, or set its memory budget |
 | `?debug` | Exposes `window.__game` for inspection |
 | `?autostart`, `?capture` | Used by the test tools: skip the title screen, or drive frames manually |

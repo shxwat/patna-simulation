@@ -13,7 +13,7 @@ Use the same stretch of road to judge art, controls and sound. On the proposed [
 
 ## Screen flow and controls
 
-The current flow runs from the starting-place picker through loading to driving or walking. Esc or the touch pause button opens settings. The map and camera controls support exploration. The [control table](../README.md#playing) is the reference for existing bindings.
+The current flow runs from the starting-place picker through loading to driving or walking. Esc or the touch pause button opens settings. The map and camera controls support exploration. The [control table](../README.md#controls) is the reference for existing bindings.
 
 For the prototype, show the invitation after first movement. While approaching, show one destination cue. When parked, replace it with the existing exit control for the active input device. At the stall, offer the postcard and a clear return to play. Keep directions readable over both bright water and dark streets. Pair color with text or shape. Respect the player's camera-motion and volume preferences across transitions.
 

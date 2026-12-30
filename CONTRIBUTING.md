@@ -6,7 +6,7 @@ The most useful report gives another person a route they can follow. “The road
 
 ## Start with an issue
 
-Search [existing reports](https://github.com/shxwat/patna-simulation/issues) first. If someone has reported the same problem, add your route, device or second camera angle there. You can help by reproducing a [first issue](https://github.com/shxwat/patna-simulation/labels/good%20first%20issue) or checking a [request for help](https://github.com/shxwat/patna-simulation/labels/help%20wanted) on the [stage build](https://ganga-path-stage.vercel.app).
+Search [existing reports](https://github.com/shxwat/patna-simulation/issues) first. If someone has reported the same problem, add your route, device or second camera angle there. You can help by reproducing a [first issue](https://github.com/shxwat/patna-simulation/labels/good%20first%20issue) or checking a [request for help](https://github.com/shxwat/patna-simulation/labels/help%20wanted) on the [stage build](https://stage.patnasimulation.site).
 
 **Before working on source or assets**, read the [proprietary license](LICENSE). Ask [@shxwat](https://github.com/shxwat) for written permission in the relevant issue. Describe the files, proposed change and access you need. Wait for explicit permission before copying, forking, running locally or modifying the project. An issue label or assignment alone does not grant permission. Keep personal details out of public threads.
 

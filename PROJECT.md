@@ -78,6 +78,6 @@ The browser harness serves checkout files to Chromium itself. Its current launch
 | Motion or camera | `node tools/motion-test.mjs` checks interpolation across synthetic display rates. Play the same scene normally to assess visible stalls. |
 | Districts or chunk lifecycle | `node tools/district-stress.mjs` separates camera and player positions and injects a slow or failed district request. |
 | Startup or render performance | `node tools/netlog.mjs 'q=low&live=0&time=day' --files` groups requested file bytes. `node tools/stream-profile.mjs . /tmp/patna-route high` writes route captures and a profile. Use a fresh output directory for each comparison. |
-| Art, level of detail or materials | Use `node tools/capture.mjs /tmp/patna-shots` and inspect the same camera before and after. For animation and rigs, also see the avatar, rider and GLB viewer pages in `tools/`. |
+| Art, level of detail or materials | Use `node tools/capture.mjs /tmp/patna-shots` and inspect the same camera before and after. |
 
 For a useful bug report, include the commit, local edits affecting the test, URL, location, quality, browser/device, input sequence and first error. For speed or memory results, include route, viewport, cache state and whether the page was loading, driving, paused or hidden. Browser-process memory, JS heap and estimated GPU bytes describe different things.

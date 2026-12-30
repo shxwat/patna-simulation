@@ -1,7 +1,7 @@
 # Act 1, Part 1 · Naya Shehar — production contract
 
 This is one part of Act 1 of *Apna Shehar, Apna Raaj*, not a complete chapter. It occupies the current `welcome` chapter (index 0 of `story` in
-`src/gameplay/career.js`, so saved chapter indexes do not shift). It starts **only** when the player opens
+`src/gameplay/career-save.js`, so saved chapter indexes do not shift). It starts **only** when the player opens
 Story (J) and selects **Enter story** / starts chapter 1. Free roam is unchanged.
 
 Every agent works against this file. If you must change an interface here, change it in this file in the same
@@ -51,7 +51,7 @@ Chapter ends over chai.
   `src/realmap/chowpati.js`, `src/locations/patna-junction/rail-trains.js`), canvas-painted signage, CC0 textures
   already in `assets/tex`. No new third-party downloads. Blender is NOT installed on this machine.
 - Bullet: `tools/sources/generated/Bullet.glb` (procedural, considered toy-like) or the `YBR125` bike as stand-in.
-- Audio: synthesized in WebAudio (see `src/audio/synth.js`, `src/intro/cues.js`). No recordings.
+- Audio: synthesized in WebAudio (see `src/audio/synth.js`). No recordings.
 - Dialogue: subtitles only; every line has a `voice` id slot so recorded audio can be dropped in later at
   `assets/audio/story/<voice>.ogg` (load if present, silently skip if 404).
 - Credits: add any new derived asset to `CREDITS.md` in the existing style.
@@ -76,8 +76,8 @@ Only the owner edits a file. Others import it through the interface below.
 | `src/story/audio.js` | AUDIO | Synthesized story cues and ambiences |
 | `src/story/places.js` | SCOUT | All world coordinates and route polylines for the chapter |
 | `src/story/chapter1.js` | DIRECTOR | The chapter script (beats) |
-| `src/gameplay/career.js`, `src/ui/career.js` | DIRECTOR | Hook chapter 1 into the story mode |
-| `tools/story-check.mjs` | VERIFY | Headless run of the chapter (Chrome at `C:/Program Files/Google/Chrome/Application/chrome.exe`) |
+| `src/gameplay/career-save.js`, `src/ui/career.js` | DIRECTOR | Hook chapter 1 into the story mode |
+| `tools/story-playthrough.mjs` | VERIFY | Headless run of the chapter (Chrome at `C:/Program Files/Google/Chrome/Application/chrome.exe`) |
 
 ## Interfaces
 
