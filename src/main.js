@@ -1,7 +1,7 @@
 import { lyingAt } from './vehicles/fallen-bike.js';
 import { fitAmbulance } from './vehicles/ambulance.js';
 import { engineFire } from './render/engine-fire.js';
-import { leak, burst, engineState, inRepairBay, recordImpact, wear } from './gameplay/vehicle-condition.js';
+import { ablaze, leak, burst, engineState, inRepairBay, recordImpact, wear } from './gameplay/vehicle-condition.js';
 import { issuePlate, vehiclePlate } from './vehicles/registration.js';
 import { createCameraRig, angleDelta as ad } from './render/camera-rig.js';
 import { frameBudget } from './core/frame-budget.js';
@@ -899,7 +899,8 @@ function nearestEnterable() {
   let best = null, bs = Infinity;
   const check = (kind, v) => {
     if (!supportsInteraction(v) || !sameLevel(walker.y, 1.6, v) || v.interaction || v.gone || (kind === 'ai' && v.speed > AI_TAKE_SPEED)) return;
-    const score = enterScore(v);
+    // One that burns is only named when nothing else stands within reach.
+    const score = enterScore(v) + (ablaze(v, t) ? 10 : 0);
     if (score < bs) { bs = score; best = { kind, v }; }
   };
   for (const v of parked) check('own', v);
@@ -916,6 +917,7 @@ function nearestEnterable() {
 const MODEL_NAMES = { Motorbike_02: 'scooter', Motorbike_03: 'motorbike', Auto: 'auto', Erick: 'e-rickshaw' };
 const takeLabel = (n) => {
   const name = MODEL_NAMES[n.v.variant] || vehicleName(n.v.variant) || (n.v.type === 'bike' ? 'bike' : n.v.type === 'auto' ? 'auto' : n.v.variant);
+  if (ablaze(n.v, t)) return name[0].toUpperCase() + name.slice(1) + ' on fire · Stay clear';
   if (overturned(n.v)) return 'Overturned ' + name;
   if (n.v.locked) return name[0].toUpperCase() + name.slice(1) + ' is locked';
   const hint = interactions.approachHint(n);
@@ -925,6 +927,12 @@ const takeLabel = (n) => {
 };
 // An empty parked car becomes a vehicle you can drive: the static copy (traffic batch on the compact
 // map, a scenery row slot on the real map) and its collision box go, a PlayerVehicle takes its place.
+function fitPoliceBar(pv) {
+  const bar = world.policeBar; if (!bar) return;
+  const mesh = new THREE.Mesh(bar.geometry, bar.material);   // shared with the jeeps still in their yards
+  mesh.name = 'Police light bar'; mesh.castShadow = mesh.receiveShadow = true;
+  pv.body.add(mesh); pv.policeBar = true;
+}
 function adoptParked(v) {
   v.gone = true;
   if (v.key) world.state?.set(v.key, { gone: true }, v);   // sim14: stays taken across chunk unload / reload
@@ -937,6 +945,7 @@ function adoptParked(v) {
   const pv = new PlayerVehicle(scene, v.type, v.variant, { plateId: vehiclePlate(v), paint: v.pcol, detailed: !quality.low });
   Object.assign(pv, { x: v.x, z: v.z, y: v.y, yaw: v.yaw });
   pv.panelHits = v.panelHits; pv.crush = v.crush; pv.wear = v.wear; pv.condition = v.condition;
+  if (v.dress) fitPoliceBar(pv);
   pv.taken = true;   // somebody else's car: stealing it is reported like a carjacking
   parked.push(pv);
   pv.render(0, traffic.night);
@@ -960,7 +969,7 @@ const VEH_RESTORE = 140;
 let vehSeq = 0, vehScan = 0;
 function rememberVehicle(v) {
   if (!world.state || v.npc || !v.variant || v.wrecked) return;
-  world.state.set('veh:' + (vehSeq++), { type: v.type, variant: v.variant, plateId: v.plateId, x: v.x, y: v.y, z: v.z, yaw: v.yaw, paint: v.paintColor?.getHex?.() ?? null, taken: !!v.taken, panelHits: v.panelHits, crush: v.crush, wear: v.wear, condition: v.condition }, v);
+  world.state.set('veh:' + (vehSeq++), { type: v.type, variant: v.variant, plateId: v.plateId, x: v.x, y: v.y, z: v.z, yaw: v.yaw, paint: v.paintColor?.getHex?.() ?? null, taken: !!v.taken, policeBar: !!v.policeBar, panelHits: v.panelHits, crush: v.crush, wear: v.wear, condition: v.condition }, v);
 }
 function restoreVehicles(focus) {
   if (!world.state || (vehScan -= 1) > 0) return;
@@ -973,6 +982,7 @@ function restoreVehicles(focus) {
     world.state.delete(key);
     const pv = new PlayerVehicle(scene, s.type, s.variant, { plateId: s.plateId, paint: s.paint == null ? undefined : new THREE.Color(s.paint), detailed: !quality.low });
     Object.assign(pv, { x: s.x, y: s.y, z: s.z, yaw: s.yaw, taken: s.taken, panelHits: s.panelHits, crush: s.crush, wear: s.wear, condition: s.condition });
+    if (s.policeBar) fitPoliceBar(pv);
     parked.push(pv); pv.render(0, traffic.night);
   }
 }
@@ -1722,7 +1732,8 @@ function step(dt, draw = true, present = true) {
       else hud.toast('Slow down to get out');
     } else {
       const nearby = nearestEnterable();
-      if (nearby) {
+      if (nearby && ablaze(nearby.v, t)) hud.toast('It is on fire · Stay clear');
+      else if (nearby) {
         if (!quality.low && nearby.kind !== 'own') loadHi(nearby.v.variant);
         interactions.start(nearby);
       }

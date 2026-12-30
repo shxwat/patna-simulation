@@ -433,6 +433,10 @@ export function createEnvCore(opts = {}) {
     setRate(r) { lapse.rate = Math.min(3600, Math.max(60, r)); },
     lapseFrom(ms) { displayMs = ms; mode = 'custom'; setMode('timelapse'); lapse.startMs = lapse.simMs = ms; },
     get displayMs() { return displayMs; },
+    // ms the live clock stands ahead of the real one after travel or custody
+    get ahead() { return mode === 'live' ? ahead : 0; },
+    // back to the real time without leaving live mode
+    resync() { ahead = 0; },
     // Time that passes in one go. The sun does not sweep there: nobody is looking.
     advance(ms) {
       if (mode === 'live') ahead += ms;

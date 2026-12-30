@@ -7,6 +7,12 @@ import { fmtIST, istParts, istToMs } from './astro.js';
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const compass = (rad) => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(((rad / (Math.PI / 4)) % 8 + 8) % 8) % 8];
 
+// Travel and custody move the clock on (core.advance).
+const AHEAD = (ms) => {
+  const min = Math.round(ms / 60000), h = Math.floor(min / 60);
+  return `Clock +${h ? h + ' h ' : ''}${min % 60 || !h ? min % 60 + ' min ' : ''}after travel, Live resets it`;
+};
+
 // the provenance badge text, shared by the HUD and the panel
 export function badge(core) {
   const st = ENV.live.status, d = ENV.data, fetched = d ? fmtIST(d.fetchedAt) + ' IST' : '';
@@ -38,7 +44,7 @@ export function createEnvPanel(core, hud) {
   const modeBtn = {};
   for (const [m, label] of [['live', 'Live'], ['custom', 'Custom'], ['timelapse', 'Time-lapse']]) {
     const b = el('button', null, label); b.dataset.mode = m; modes.append(b); modeBtn[m] = b;
-    b.addEventListener('click', () => { if (m === 'timelapse') core.lapseFrom(core.displayMs); else core.setMode(m); refresh(true); });
+    b.addEventListener('click', () => { if (m === 'timelapse') core.lapseFrom(core.displayMs); else { core.setMode(m); if (m === 'live') core.resync(); } refresh(true); });
   }
   root.append(modes);
   const prov = el('div', 'envProv'), provTag = el('span', 'envTag'), provText = el('span');
@@ -116,9 +122,10 @@ export function createEnvPanel(core, hud) {
     const b = badge(core);
     if (open || force) {
       for (const m in modeBtn) modeBtn[m].classList.toggle('on', ENV.mode === m);
-      provTag.className = 'envTag ' + b.cls; provTag.textContent = b.text; provText.textContent = b.detail;
+      provTag.className = 'envTag ' + b.cls; provTag.textContent = b.text; provText.textContent = b.detail + (core.ahead ? ' · ' + AHEAD(core.ahead) : '');
       const s = ENV.sun, mo = ENV.moon, p = ENV.time.ist;
-      set('time', `${ENV.time.label} · ${p.day}/${p.month}/${p.year}`); tag('time', ENV.mode === 'live' ? 'real clock' : ENV.mode);
+      set('time', `${ENV.time.label} · ${p.day}/${p.month}/${p.year}`); tag('time', ENV.mode !== 'live' ? ENV.mode : core.ahead ? 'game time' : 'real clock');
+      cells.time.v.title = core.ahead ? AHEAD(core.ahead) : '';
       set('sun', `Rise ${s.sunrise ? fmtIST(s.sunrise) : '–'} · Set ${s.sunset ? fmtIST(s.sunset) : '–'}`); tag('sun', 'astronomy');
       set('moon', `${mo.name} ${pct(mo.illumination)}`); tag('moon', 'astronomy');
       set('cond', `${ENV.condition}${ENV.storm > .2 ? ' · lightning' : ''}`);

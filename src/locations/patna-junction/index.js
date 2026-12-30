@@ -25,6 +25,7 @@ import { STREET_WIDTHS, clearOfRoads, clearLanes, roadFrame } from '../../realma
 import { OpenLane } from '../../realmap/lanes.js';
 import { asphaltLook, concreteLook, streetLook } from '../../realmap/road-look.js';
 import { buildFlyovers } from './flyovers.js';
+import { placeName } from '../../realmap/place-names.js';
 import { segDist, stationContacts, stationEntrance } from './contacts.js';
 import { toLocal, LAT0, LON0 } from './geo.js';
 import { buildForecourt, forecourtPoly, forecourtAt, FC_FRONT, landmarkStart, stationParkingPose, plazaHeight } from './forecourt.js';
@@ -328,7 +329,7 @@ export async function build(scene, ctx = {}) {
     if (Math.hypot(x - 170, z - 2) < 45) return 'Patna Junction Golambar';
     let lb = null, ld = 220;
     for (const p of named) { const d = Math.hypot(p.x - x, p.z - z); if (d < ld) { ld = d; lb = p; } }
-    if (lb) return lb.n;
+    if (lb) return placeName(lb.n);
     let sb = null, sd = 60;
     for (const s of all) if (s.name) for (const [px, pz] of s.pts) { const d = Math.hypot(px - x, pz - z); if (d < sd) { sd = d; sb = s.name; } }
     return sb || 'Patna';

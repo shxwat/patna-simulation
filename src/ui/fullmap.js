@@ -726,6 +726,7 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
       g.strokeStyle='#fb765f'; g.lineWidth=Math.max(3,view.k*3); g.stroke(); g.restore();
     }
     if (M.waypoint && M.route) drawRoute(g, sx, sy);   // under the names: it runs along the roads that carry them
+    nameMarkers();
     drawLabels();
     drawMarkers();
     drawScale();
@@ -783,11 +784,42 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
   function markerBoxes() {
     const p = player(), out = [[sx(p.z) - 18, sy(p.x) - 18, sx(p.z) + 18, sy(p.x) + 18]];
     const at = (place, l, t, r, b) => { const q = toReal(place.x, place.z), x = sx(q.z), y = sy(q.x); out.push([x + l, y + t, x + r, y + b]); };
-    for (const place of garages) at(place, -45, -12, 45, 31);
-    for (const place of world.policeStations || []) at(place, ...(view.k > .09 ? [-62, -12, 62, 31] : [-9, -9, 9, 9]));
+    for (const place of [...garages, ...(world.policeStations || [])]) at(place, -12, -12, 12, 12);
+    for (const name of names.values()) out.push(name.box);
     if (world.tower) at(world.tower.entrance, -13, -13, view.k > .12 ? 150 : 13, 13);
     if (M.waypoint) { const x = sx(M.waypoint.z), y = sy(M.waypoint.x); out.push([x - 28, y - 50, x + 28, y + 4]); }
     return out;
+  }
+  // Garages and police stations stand side by side in places. A name goes under its icon, or above or beside it where
+  // that is taken, and is left out where nothing is free; closer in there is room for it.
+  const names = new Map();
+  const garageName = (place) => (place.name ? place.name + ' garage' : 'Home garage');
+  function nameMarkers() {
+    names.clear();
+    if (Math.abs(sx(1000) - sx(0)) <= 90) return;   // names appear once a kilometre is 90 px wide
+    const p = player(), all = [], taken = [[sx(p.z) - 18, sy(p.x) - 18, sx(p.z) + 18, sy(p.x) + 18]];
+    const list = (places, text) => { for (const place of places) {
+      const r = toReal(place.x, place.z), x = sx(r.z), y = sy(r.x);
+      if (x < -160 || y < -50 || x > W + 160 || y > H + 50) continue;
+      all.push({ place, x, y, text: text(place) }); taken.push([x - 11, y - 11, x + 11, y + 11]);
+    } };
+    list(garages, garageName); list(world.policeStations || [], (place) => place.name);
+    if (world.tower) { const e = world.tower.entrance, r = toReal(e.x, e.z), x = sx(r.z), y = sy(r.x); taken.push([x - 13, y - 11, x + (view.k > .12 ? 150 : 13), y + 11]); }
+    g.font = '700 11px Hind,system-ui,sans-serif'; g.letterSpacing = '0px';
+    for (const { place, x, y, text } of all) {
+      const w = g.measureText(text).width + 6;
+      for (const [dx, dy, align] of [[0, 23, 'center'], [0, -20, 'center'], [15, 1, 'left'], [-15, 1, 'right']]) {
+        const l = x + dx - (align === 'center' ? w / 2 : align === 'right' ? w - 3 : 3), box = [l, y + dy - 8, l + w, y + dy + 8];
+        if (taken.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
+        taken.push(box); names.set(place, { text, dx, dy, align, box });
+        break;
+      }
+    }
+  }
+  function drawName(place, edge, color) {
+    const name = names.get(place); if (!name) return;
+    g.font = '700 11px Hind,system-ui,sans-serif'; g.textAlign = name.align; g.textBaseline = 'middle';
+    g.lineWidth = 3.5; g.lineJoin = 'round'; g.strokeStyle = edge; g.strokeText(name.text, name.dx, name.dy); g.fillStyle = color; g.fillText(name.text, name.dx, name.dy);
   }
   function pin(c, x, y, r = 1) {
     c.save(); c.translate(x, y); c.scale(r, r);
@@ -833,11 +865,7 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
       // a spray gun
       g.fillStyle = '#fff'; g.fillRect(-5, -4, 7.5, 3); g.fillRect(-3.6, -1.5, 2.6, 6);
       ['#ff2f86', '#ffd21f', '#37d65a'].forEach((c, i) => { g.fillStyle = c; g.fillRect(3.6, -5.4 + i * 2.2, 2.6, 1.5); });
-      if (near) {
-        const text = place.name ? place.name + ' garage' : 'Home garage';
-        g.font = '700 11px Hind,system-ui,sans-serif'; g.textAlign = 'center';
-        g.lineWidth = 3.5; g.strokeStyle = '#0b1218'; g.strokeText(text, 0, 23); g.fillStyle = '#d7f1ff'; g.fillText(text, 0, 23);
-      }
+      drawName(place, '#0b1218', '#d7f1ff');
       g.restore();
     }
     for (const place of world.policeStations || []) {
@@ -848,10 +876,7 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
       g.beginPath(); g.moveTo(0, -11); g.lineTo(9, -7.5); g.lineTo(9, 1); g.quadraticCurveTo(8, 8, 0, 12); g.quadraticCurveTo(-8, 8, -9, 1); g.lineTo(-9, -7.5); g.closePath();
       g.fillStyle = '#1d5fd6'; g.fill(); g.lineWidth = 1.8; g.strokeStyle = '#fff'; g.stroke();
       g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? 2.1 : 5; g.lineTo(Math.cos(a) * q, Math.sin(a) * q); } g.closePath(); g.fillStyle = '#fff'; g.fill();
-      if (near) {
-        g.font = '700 11px Hind,system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-        g.lineWidth = 3.5; g.lineJoin = 'round'; g.strokeStyle = '#0b1218'; g.strokeText(place.name, 0, 23); g.fillStyle = '#cfe0ff'; g.fillText(place.name, 0, 23);
-      }
+      drawName(place, '#0b1218', '#cfe0ff');
       g.restore();
     }
     if (world.tower) {
@@ -900,11 +925,11 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
 
   // ------------------------------------------------------------ waypoint
   let beam = null;
-  function setWaypoint(x, z, mission = false, repair = false, { via, walking, story } = {}) {
+  function setWaypoint(x, z, mission = false, repair = false, { via, walking, story, level } = {}) {
     // In the real city, pins use world coordinates even before the first map open.
     if (!real && !D) return;
     const gp = toGame(x, z);
-    M.waypoint = { x, z, gx: gp.x, gz: gp.z, mission, repair, via, walking, story };
+    M.waypoint = { x, z, gx: gp.x, gz: gp.z, mission, repair, via, walking, story, level };
     offerTravel(); updateHud(); syncBeam();
   }
   function clearWaypoint() { M.waypoint = null; M.route = null; offerTravel(); updateHud(); syncBeam(); }
@@ -941,7 +966,8 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
     const offset = r && Math.hypot(r.points.at(-1).x - M.waypoint.x, r.points.at(-1).z - M.waypoint.z);
     const type = M.waypoint.mission ? 'MISSION' : repair ? 'AUTO REPAIR' : 'WAYPOINT';
     const info = !r || r.remaining <= 8 ? 'DIRECT' : offset > 25 ? 'TO ROAD END' : 'BY ROAD';
-    const cue = walking ? 'Walk to marker' : r?.remaining <= 8 ? 'Follow pin' : turn ? turn.label + ' · ' + (turn.at - r.head.at < 8 ? 'Now' : fmtDist(turn.at - r.head.at))
+    const beside = repair && d < 60 && Math.abs(getFocus().y - M.waypoint.level) < 3;   // off the street, the last metres have no route
+    const cue = walking ? 'Walk to marker' : beside ? (getFocus().dims ? 'Drive into the garage' : 'Garage ahead') : r?.remaining <= 8 ? 'Follow pin' : turn ? turn.label + ' · ' + (turn.at - r.head.at < 8 ? 'Now' : fmtDist(turn.at - r.head.at))
       : r ? '↑ Continue' : 'No road route';
     const html = '<small>' + type + ' · ' + info + ' ' + total + '</small>' + cue;
     wpEl.classList.remove('hidden');
@@ -967,7 +993,8 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
     if (why) { offerTravel(why); return; }
     const metres = M.route?.remaining;
     close();
-    M.travel.go(pin, metres).then((there) => { if (there && M.waypoint === pin) clearWaypoint(); });
+    // The pin of a garage stays until the vehicle stands in the bay: the last metres are driven.
+    M.travel.go(pin, metres).then((there) => { if (there && M.waypoint === pin && !pin.repair) clearWaypoint(); });
   }
 
   // ------------------------------------------------------------ input
@@ -1015,10 +1042,12 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
   root.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
   root.addEventListener('click', (e) => {
     const a = e.target.closest('button')?.dataset.a; if (!a) return;
-    if (a === 'repair' && garage && D) {
+    if (a === 'repair' && garage && (real || D)) {   // in the real city also while the map is still being drawn
       if(M.waypoint?.mission){hud.toast('Finish the active objective first');return;}
       const place=nearestGarage(getFocus()), p=toReal(place.x,place.z);
-      setWaypoint(p.x, p.z, false, true); close();return;
+      setWaypoint(p.x, p.z, false, true, { level: place.y }); close();
+      if (!getFocus().dims) hud.toast('Garage marked · Bring a vehicle to repair', 3);
+      return;
     }
     if (a === 'close') close(); else if (a === 'me') centreOnMe(); else if (a === 'in') zoomAt(1.6); else if (a === 'out') zoomAt(1 / 1.6); else if (a === 'clear') clearWaypoint(); else if (a === 'travel') travelThere();
   });

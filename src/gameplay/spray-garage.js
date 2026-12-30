@@ -20,6 +20,7 @@ const LOOKS = [
   [0xeccfa0, 0x54407c, 0xe0a41c, ['#3b2468', '#241344'], '#ffd23c'],
 ];
 const LOWER = 1.3, SPRAY = 3.4, RAISE = 1.4;
+const ON_FOOT = { L: 0.5, W: 0.5 };
 const SEEN = 700;
 
 export function sprayGarages(scene, world) {
@@ -37,10 +38,11 @@ export function sprayGarages(scene, world) {
     return [dx * g.c - dz * g.s, dx * g.s + dz * g.c];
   };
   // The whole car is clear of the shutter: it comes down behind the bumper, never through it.
+  // The city map asks for the player on foot as well, who has no dims.
   function inDoorway(g, car, fullyInside) {
     if (Math.abs(car.y - g.y) > 1.6) return false;
-    const [u, v] = local(g, car), a = car.yaw - g.yaw;
-    const long = Math.abs(Math.cos(a)) * car.dims.L / 2 + Math.abs(Math.sin(a)) * car.dims.W / 2;
+    const [u, v] = local(g, car), a = car.yaw - g.yaw, { L: length, W: width } = car.dims || ON_FOOT;
+    const long = Math.abs(Math.cos(a)) * length / 2 + Math.abs(Math.sin(a)) * width / 2;
     return Math.abs(u) < DOOR_W / 2 && v > -HD &&
       (fullyInside ? v + long < SHUTTER - 0.08 : v - long < HD);
   }
@@ -109,6 +111,12 @@ export function sprayGarages(scene, world) {
       return best;
     },
     inside: (g, car) => inDoorway(g, car, true),
+    // Under the tin roof of one of the sheds: no room to lift the lens there.
+    roofed: (p) => garages.some((g) => {
+      if (Math.abs(p.x - g.x) > 9 || Math.abs(p.z - g.z) > 9 || p.y > g.y + H + 1) return false;
+      const [u, v] = local(g, p);
+      return Math.abs(u) < HW + 0.5 && Math.abs(v) < HD + 0.7;
+    }),
     /** Advances the job. `on` (main.js) = { ready, sound, hint, renew(colour or null to keep it, pose), done, left } */
     update(dt, car, on) {
       gas.update(dt);
