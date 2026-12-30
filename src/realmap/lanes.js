@@ -27,10 +27,41 @@ function roundCorners(p) {
   return out;
 }
 
+// The carriageways are stored to the decimetre, one point every few metres. Followed point by point a straight road
+// steers a car 1.4 degrees aside and back every few lengths, and a whole convoy twitches at the same spot. A quadratic
+// fitted through the neighbours of each point takes the rounding out and leaves the bends where they are; the curve
+// through the fitted points turns a car evenly instead of at every point.
+const FAIR = 6, STRAY = .15;   // points to either side; m a point may move
+function fairLine(points) {
+  let p = points;
+  const n = p.length;
+  for (let pass = 0; pass < 2; pass++) p = p.map((q, i) => {
+    // fewer neighbours in a sharp bend: the lane stays on its own line there
+    for (let K = Math.min(FAIR, i, n - 1 - i); K >= 2; K--) {
+      const scale = 3 / ((4 * K * K - 1) * (2 * K + 3));
+      let x = 0, z = 0;
+      for (let k = -K; k <= K; k++) { const w = (3 * K * K + 3 * K - 1 - 5 * k * k) * scale; x += p[i + k][0] * w; z += p[i + k][1] * w; }
+      if (Math.hypot(x - points[i][0], z - points[i][1]) < STRAY) return [x, z, q[2]];
+    }
+    return q;
+  });
+  const out = [];
+  for (let i = 0; i < n - 1; i++) {
+    const a = p[Math.max(0, i - 1)], b = p[i], c = p[i + 1], d = p[Math.min(n - 1, i + 2)];
+    const steps = Math.max(1, Math.round(Math.hypot(c[0] - b[0], c[1] - b[1])));
+    for (let k = 0; k < steps; k++) {
+      const t = k / steps, at = (j) => b[j] + .5 * t * (c[j] - a[j] + t * (2 * a[j] - 5 * b[j] + 4 * c[j] - d[j] + t * (3 * (b[j] - c[j]) + d[j] - a[j])));
+      out.push([at(0), at(1), b[2] + (c[2] - b[2]) * t]);
+    }
+  }
+  out.push(p[n - 1]);
+  return out;
+}
+
 export function buildLanePaths(cws) {
   return cws.flatMap((c, direction) => LANES.map((offset, lane) => {
     const points = Array.from(c.x, (x, i) => [x + c.nx[i] * offset, c.z[i] + c.nz[i] * offset, c.elevation(i)]);
-    const path = new OpenLane(points, direction === 0 ? 'Ganga Path eastbound' : 'Ganga Path westbound', false);
+    const path = new OpenLane(fairLine(points), direction === 0 ? 'Ganga Path eastbound' : 'Ganga Path westbound', false);
     path.mainline = true;
     path.adjacent = direction * LANES.length + (1 - lane);
     return path;
