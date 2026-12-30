@@ -102,7 +102,7 @@ export function joinLanes(traffic, added) {
     let a = p.n, b = 0;
     for (let i = 0; i < p.n; i += 8) if (cells.has(key(p.x[i], p.z[i]))) { a = Math.min(a, i); b = i; }
     const margin = Math.round(60 / p.spacing); a = Math.max(0, a - margin); b = Math.min(p.n, b + margin);
-    const cut = Object.assign(Object.create(p), { n: b - a, len: (b - a - 1) * p.spacing });
+    const cut = Object.assign(Object.create(Object.getPrototypeOf(p)), p, { n: b - a, len: (b - a - 1) * p.spacing });
     for (const k of ['x', 'y', 'z', 'yaw']) cut[k] = p[k]?.subarray(a, b);
     from.set(cut, a * p.spacing);
     return cut;

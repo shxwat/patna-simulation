@@ -7,7 +7,7 @@ import { LIGHT } from './city-life.js';
 // a real light a soft stand-in for its direct light. The numbers are shared by reference, so a lamp changing hands
 // never touches a program, and with the lamps off the loop ends on its first test.
 export const LAMP_POOLS = 12;
-const pools = Array.from({ length: LAMP_POOLS }, () => new THREE.Vector4());   // x, y, z, strength
+const pools = new Float32Array(LAMP_POOLS * 4);   // x, y, z, strength: flat, as it goes to every material
 export const BOUNCE = .5, DIRECT = .6;
 
 // Under a roof: a car's cabin gets only what comes in through the windows.
@@ -41,7 +41,7 @@ export function installLamplight() {
 }
 
 // The nearest lamps, each fading in and out of its place. `held(lamp)`: how much of it a real light already gives.
-const slots = pools.map(() => ({ lamp: null, gain: 0 }));
+const slots = Array.from({ length: LAMP_POOLS }, () => ({ lamp: null, gain: 0 }));
 // `glow` (0..1) is how much lamplit street there is around: the hemisphere light takes a share of it, for what the
 // rows of lamps, windows and shop boards out of reach throw into the air of a street.
 export const street = { glow: 0 };
@@ -69,7 +69,7 @@ export function updateLamplight(near, level, dt, held, scale, fx, fz) {
   let n = 0;
   for (const { lamp, gain } of slots) {
     const strength = lamp ? gain * level * scale * lamp[3] * (lamp.stall ? LIGHT.open.value : 1) * (BOUNCE + DIRECT * (1 - held(lamp))) : 0;
-    if (strength > .01) pools[n++].set(lamp[0], lamp[1], lamp[2], strength);
+    if (strength > .01) pools.set([lamp[0], lamp[1], lamp[2], strength], n++ * 4);
   }
-  for (; n < LAMP_POOLS; n++) pools[n].w = 0;
+  for (; n < LAMP_POOLS; n++) pools[n * 4 + 3] = 0;
 }

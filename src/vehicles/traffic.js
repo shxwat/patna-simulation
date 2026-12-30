@@ -18,6 +18,7 @@ import { rng } from '../core/geo.js';
 import { A, TYRE_LIFT, variantFor, occupants, loadHi, hasHighModel, tyrePatch } from '../core/assets.js';
 import { PlayerVehicle } from '../gameplay/player.js';
 import { boxesOverlap, circleOBB, sameLevel, vehicleBox } from '../core/collision.js';
+import { vehicle } from './vehicle.js';
 import { contactMaterial, vehicleCaster } from './vehicle-shadows.js';
 import { SeatCrew } from './seat-crew.js';
 import { lampLensMat, auxLampMat, beamMaterial, beamGeometry, beamSize, lampLevels, packLamps, tailPoolTexture, INDICATOR } from './vehicle-lamps.js';
@@ -160,16 +161,17 @@ export class Traffic {
       for (let i = 0; i < n; i++) {
         const kind = pickType(br ? 2 : lane), type = kind === 'erick' ? 'auto' : kind, d = DES[kind], u = R();
         const variant = kind === 'erick' ? 'Erick' : kind === 'auto' ? 'Auto' : variantFor(type, u), vd = A.veh[variant];
-        const v = {
+        const v = vehicle({
           type, variant, lane, s: spawnS(), speed: 0, des: d[0] + R() * (d[1] - d[0]),
           x: 0, z: 0, y: 0, pitch: 0, yaw: 0, lat: 0, latOff: br ? (type === 'bike' || type === 'auto' ? 0.6 + R() * 0.8 : (R() - 0.5) * 0.4) : lane === 1 && (type === 'auto' || type === 'bike') ? (kind === 'erick' ? 1.1 + R() * .9 : 0.4 + R() * 1.6) : (type === 'bike' ? (R() - 0.5) * 1.6 : (R() - 0.5) * 0.3),
           braking: false, active: true, cool: R() * 5, gap: 99, dims: { L: vd.L, W: vd.W, H: vd.H }, respawn: 0,
-          // Named up front so every vehicle keeps one object shape. Added while driving, they slowed the whole loop.
           skirt: 0, skirtTo: 0, skirtEnd: 0, skirtLane: -1, skirtFor: null, skirtAt: 0, backT: 0, backAt: 0, refused: -9, refusedBy: null, ringAt: 0,
           onward: null, onwardFrom: null, wayAt: 0, turnProgress: 0, turnEdge: null, pers: undefined, ph: 0, latBase: undefined, wAmp: 0,
           boxed: null, stillAt: 0, stillX: 0, stillZ: 0, passing: null, yieldTo: null, yieldAt: 0, yieldX: 0, yieldZ: 0, lastPass: null, cornerFor: null, cornerAt: -9, leaving: null, turnAside: 0, asideSide: 0, asideUntil: -9, giveUntil: -9, backLeft: 0, roomLane: -1, roomTimer: 0, roomL: Infinity, roomR: Infinity, turnLean: 0, dive: 0,
           id: this.vehicles.length, rank: R(), wait: 0, indic: R() < 0.62, sig: 0, stuck: 0, ghost: 0, filt: 0, filtT: 0, filtSide: 0, filtFor: null,
-        };
+          steer: 0, kp: 0, accel: 0, roll: 0, rollRate: 0, lateralG: 0, distance: 0, simDt: 0, simLag: 0,
+          wasX: 0, wasY: 0, wasZ: 0, wasYaw: 0, wasPitch: 0, wasRoll: 0, wasRot: 0,
+        });
         v.speed = v.des * 0.8;
         v.seats = occupants(variant, type, vd, this.vehicles.length);
         v.rider = v.pillion = v.crew = null;   // who is on a bike: two-up.js

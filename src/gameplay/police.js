@@ -23,6 +23,17 @@ const FOOT_CHASE = 48, EYES = 36;
 const UNSEEN = 130, FLEET = 9;
 const LABELS = ['', 'Dispatch', 'Pursuit', 'Pursuit', 'Priority pursuit', 'Priority pursuit'];
 
+// One patrol car or ambulance. All its fields are named, so that sending one out does not change its layout.
+class Patrol {
+  speed = .5; distance = .5; service; type; variant; model; seat; lights; pcol; dims; v; active;
+  accel; ahead; arrival; backAt; backLeft; backT; blocked; braking; checkAt; condition; crew; crush; damageLevel;
+  dead; exit; failure; followAt; followSpeed; gap; goal; halt; hazard; home; job; jobId; lane; lead; leadKind;
+  leadV; lost; medical; mind; onScene; open; panelHits; passed; passing; path; patrol; person; phase; pitch;
+  plan; playerChase; plumeTime; progress; reachable; refused; refusedBy; remote; retryAt; routeAt; s; skirt;
+  slide; stalled; steer; stillAt; stillX; stillZ; stuck; surveyAt; until; vx; vz; waiting; wayAt; wear; wreck; x;
+  y; yaw; yawRate; yieldAt; yieldTo; yieldX; yieldZ; z;
+}
+
 export class Police {
   constructor(scene, traffic, world) {
     this.world = world;
@@ -268,7 +279,7 @@ export class Police {
     } else this.markBolero(model);
     const seat = this.seatDriver(model, !medical);
     model.group.visible = false;
-    const unit = { service, type: model.type, variant: model.variant, model, seat, lights, pcol, dims:model.dims, speed:0, v:{}, active:false, distance:0 };
+    const unit = Object.assign(new Patrol(), { service, type: model.type, variant: model.variant, model, seat, lights, pcol, dims:model.dims, speed:0, v:{}, active:false, distance:0 });
     if (service==='player') this.units.push(unit);
     return unit;
   }

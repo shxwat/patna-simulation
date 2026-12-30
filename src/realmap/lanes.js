@@ -69,6 +69,10 @@ export function buildLanePaths(cws) {
 }
 
 export class OpenLane {
+  // set later for some lanes only; named here so that a thousand lanes share one layout
+  mainline; adjacent; general; residential; bikesOnly; connector; deck; from; autoStand; blind; fitted; raised;
+  localSpeed; checkSpeed; checks; signals; parallel; curbLane; mainJoins; shares; room;
+
   constructor(pts, name = '', smooth = true) {
     this.name = name;
     // drop near-duplicates, then a light open moving average on x, z and y

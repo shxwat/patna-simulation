@@ -52,6 +52,21 @@ export function circleFootprint(x, z, r, pts, out = {}) {
   return out;
 }
 
+// Something solid in the city: an upright box, turned by yaw. Sixty thousand of them are looked through all the time, so
+// all share one layout, with the fields only some of them use named as well. "Not set" is undefined.
+class SolidBox {
+  constructor() {
+    this.x = this.z = this.hw = this.hl = this.c = this.s = .5;   // fractional: the engine keeps them as floats
+    this.bottom = this.top = this.footprint = this.broken = this.soft = this.floor = this.pole = this.divider = undefined;
+    this.keepOut = this.maidan = this.parkedCar = this.checkpointJeep = this.kerb = undefined;
+  }
+}
+export function solidBox(x, z, hw, hl, yaw = 0) {
+  const o = new SolidBox();
+  o.x = x; o.z = z; o.hw = hw; o.hl = hl; o.c = Math.cos(yaw); o.s = Math.sin(yaw);
+  return o;
+}
+
 export function vehicleBox(v, out = {}) {
   out.x = v.x; out.z = v.z; out.hw = v.dims.W / 2; out.hl = v.dims.L / 2;
   out.c = Math.cos(v.yaw); out.s = Math.sin(v.yaw);

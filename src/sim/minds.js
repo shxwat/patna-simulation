@@ -37,6 +37,13 @@ export function mind(key) {
     errand: 0,
     ticket: 0,
     dodge: 0,
+    // what a life brings later: named here so that every mind keeps the one layout
+    lod: undefined, home: undefined, vehicle: undefined, occupation: undefined, shift: undefined,
+    needs: undefined, family: undefined, relations: undefined, work: undefined, workS: undefined, district: undefined,
+    reviewed: undefined, scheduleAt: undefined, goal: undefined, destination: undefined, arrived: undefined,
+    runRed: undefined, squeeze: undefined, merge: undefined, route: undefined, routeAfter: undefined, block: undefined,
+    fastSince: undefined, lastOffence: undefined, offence: undefined, startle: undefined, passing: undefined,
+    pursuit: undefined, evading: undefined, lastImpact: undefined, waited: undefined,
   };
 }
 export function enter(m, state, t) {

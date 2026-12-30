@@ -1,3 +1,4 @@
+import { solidBox } from '../../core/collision.js';
 import { registerPoles } from '../../world/streetlight-impact.js';
 // Patna Junction (PNBE): the real railway station and the streets around it, as a playable place.
 // Location module: { id, name, subtitle, osm, spawn, loadData, build(scene, ctx) -> world }.
@@ -179,7 +180,7 @@ export async function build(scene, ctx = {}) {
   await stage('Building the station', 3);
   // ---------- landmarks: the station building and Mahavir Mandir ----------
   W.addOBB = (x, z, hw, hl, yaw = 0) => {
-    const o = { x, z, hw, hl, c: Math.cos(yaw), s: Math.sin(yaw) };
+    const o = solidBox(x, z, hw, hl, yaw);
     const r = Math.abs(o.s) * hw + Math.abs(o.c) * hl + 8;
     for (let k = Math.floor((z - r) / 20); k <= Math.floor((z + r) / 20); k++) { if (!W.grid.has(k)) W.grid.set(k, []); W.grid.get(k).push(o); }
     W.obbs.push(o); return o;

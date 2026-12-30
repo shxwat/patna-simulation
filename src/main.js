@@ -28,6 +28,8 @@ import { createWeather } from './env/weather.js';
 import { TileBounds } from './render/tile-bounds.js';
 import { DetailCull } from './render/detail-cull.js';
 import { screenEffects } from './render/screen-effects.js';
+import { byShader } from './render/draw-order.js';
+import { skipIdleLights } from './render/light-work.js';
 import { settings, saveSettings, autoQuality, laptopMode, canSave, hasCoarsePointer, isIOS } from './core/settings.js';
 import { createMenu } from './ui/menu.js';
 import { createTouch } from './ui/touch.js';
@@ -105,6 +107,7 @@ if (!unified) createLocationPicker({ current: selected, query: Q, remember: reme
 let arrival = null;   // the camera on its way down from the sky, see arrive()
 installAtmosphericDepth();
 installLamplight();
+skipIdleLights();
 const canvas = document.getElementById('c');
 // the preset: named in the URL for this visit, else the saved choice, else one that suits the device
 const mobile = hasCoarsePointer() || Q.get('mobile') === '1';
@@ -176,6 +179,7 @@ renderer.toneMapping = THREE.AgXToneMapping;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.autoUpdate = false;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const refreshOrder = byShader(renderer);
 
 // The city root is identity. Three walks hidden subtrees too, including
 // inactive vehicles and districts still waiting for their first upload.
@@ -191,8 +195,30 @@ class CityScene extends THREE.Scene {
     this.detailCull?.begin(renderer, scene, camera);
   }
   onAfterRender() {
+    this.regroup();
     this.tileBounds?.end();
     this.detailCull?.end();
+  }
+  // Most of the city is out of sight and hidden, five thousand pieces in all. The renderer goes through the list
+  // for the picture and again for the shadows: for one render it is handed those that are left.
+  sift() {
+    if (this.everything) return;   // a render within a render
+    const all = this.everything = this.children, seen = this.seen ||= [];
+    seen.length = 0;
+    for (let i = 0; i < all.length; i++) if (all[i].visible) seen.push(all[i]);
+    this.sifted = seen.length; this.children = seen;
+  }
+  regroup() {
+    const all = this.everything;
+    if (!all) return;
+    for (let i = this.sifted; i < this.seen.length; i++) all.push(this.seen[i]);   // put in while it was being drawn
+    this.children = all; this.everything = null;
+  }
+  // Last of all that decide what is seen this time. Others hook in later, so it looks again before each picture.
+  siftLast() {
+    if (this.onBeforeRender === this.lastHook) return;
+    const before = this.onBeforeRender, last = (...given) => { before.apply(this, given); if (this.lastHook === last) this.sift(); };
+    this.onBeforeRender = this.lastHook = last;
   }
   updateMatrixWorld(force) {
     if (force || this.parent || this.matrixAutoUpdate || this.matrixWorldNeedsUpdate)
@@ -1982,6 +2008,8 @@ function drawFrame(dt = t - presentedTime, alpha = 1) {
   if (streaming && chunks.hold()) { if (live) releaseSubjects(); return; }
   if (debugCam) window.__camHold?.(camera);   // ?debug: tools pin the camera for screenshots
   const refreshShadow = renderer.shadowMap.needsUpdate;
+  refreshOrder(performance.now());
+  scene.siftLast();
   inspector.renderStart();
   if (post) post(scene,camera,weather.wetness,quality.budget);
   else renderer.render(scene,camera);
@@ -2016,16 +2044,22 @@ const carName = (t) => ({ hatch: 'Hatchback', sedan: 'Sedan', suv: 'SUV', auto: 
 let sampleStart = 0, sampleCount = 0, lateFrames = 0, healthyWindows = 0, lastChange = 0;
 quality.budget = limited ? 1 : 0;
 const tick = 1/60;
-let accumulator = 0;
+// The game keeps real time down to ten pictures a second: a slow frame is followed by as many ticks as it lasted. Three are
+// always made. More only as far as they fit in CATCH_UP_MS at what a tick costs here, or a weak machine would do nothing
+// but catch up. Past that the game runs slow.
+const CATCH_UP = 6, CATCH_UP_MS = 30;
+let accumulator = 0, tickCost = 4;
 function advanceSimulation(dt) {
-  accumulator = Math.min(accumulator+dt,tick*3);
-  let substeps=0;
-  while (accumulator >= tick - 1e-5 && substeps++ < 3) {
+  const most = Math.max(3, Math.min(CATCH_UP, Math.floor(CATCH_UP_MS / tickCost)));
+  accumulator = Math.min(accumulator + dt, tick * most);
+  const ticks = Math.floor((accumulator + 1e-5) / tick), begun = performance.now();
+  for (let i = 0; i < ticks; i++) {
     for (const p of parked) remember(p);
     remember(walker);
-    step(tick, false, accumulator < tick * 2 - 1e-5);
-    accumulator = Math.max(0,accumulator-tick);
+    step(tick, false, i === ticks - 1);
+    accumulator = Math.max(0, accumulator - tick);
   }
+  if (ticks) tickCost += (Math.min(20, (performance.now() - begun) / ticks) - tickCost) * .1;
   return Math.min(1, accumulator / tick);
 }
 // The display's own frame interval, from the median of recent frames snapped to a common refresh rate.
@@ -2050,6 +2084,7 @@ function frame(now) {
   catch (error) {
     scene.detailCull?.end();
     scene.tileBounds?.end(); // render errors can bypass onAfterRender
+    scene.regroup();
     if (frameErrors++ < 1 || performance.now() - frameErrorAt > 5000) console.error(error);
     frameErrorAt = performance.now();
     if (frameErrors > 8) { window.__gpFatal?.(error); return; }
@@ -2110,7 +2145,7 @@ function playFrame(now) {
   }
   if (!document.hidden) {
     frameBudget.begin();
-    try { drawFrame(dt, advanceSimulation(dt)); }
+    try { drawFrame(dt, advanceSimulation(Math.min(.1, raw))); }
     finally { frameBudget.end(); }
   }
   else accumulator = 0;

@@ -212,6 +212,13 @@ const SHIFTS = [0, .025, .05, .075, .1, .125, .15, .175, .2].flatMap((a) => [0, 
   .filter(([a, b], i, all) => (a || b) && all.findIndex((o) => o[0] === a && o[1] === b) === i).sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
 
 export class Avatar {
+  // named here so that every body shares one layout, whatever kit it was dressed from
+  tpl; root; meshes;
+  wardrobe; wardrobeBase; outfit; turnRate; shoulderYaw; hy; gaze; eyeMaterial; face; mixer; act; w; cur;
+  bones; clipPose; feet; sole; poolId; palette; gt; strike; hands; heldW; _sh; sprint; poise; yaw0; edgeCheck;
+  edges; feetUp; hipDrop; hipFrom; hipSet; posed; movedAt; key; frozen; skeletons; slot; settleWait; adultNear;
+  adultCompact; headForward; keyedPose; heldProp; callPhone; heldAct; scanNear; scanFar; scanContacts;
+
   constructor(tpl) {
     this.tpl = tpl;
     this.root = SkeletonUtils.clone(tpl.root);

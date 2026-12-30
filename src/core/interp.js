@@ -6,8 +6,10 @@ const JUMP = 25;   // squared metres: a larger move in one tick is a teleport (r
 
 export const turn = (from, to, t) => from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * t;
 
+const pose = () => ({ x: .5, y: .5, z: .5, yaw: .5, set: false });   // floats from the start
+
 export function remember(o) {
-  const was = o._was ||= {};
+  const was = o._was ||= pose();
   was.x = o.x; was.y = o.y; was.z = o.z; was.yaw = o.yaw; was.set = true;
 }
 
@@ -16,7 +18,7 @@ export function blendIn(o, alpha) {
   if (!was?.set || alpha >= 1 || o._blended) return false;
   const dx = o.x - was.x, dz = o.z - was.z;
   if (dx * dx + dz * dz > JUMP || (dx === 0 && dz === 0 && o.y === was.y && o.yaw === was.yaw)) return false;
-  const now = o._now ||= {};
+  const now = o._now ||= pose();
   now.x = o.x; now.y = o.y; now.z = o.z; now.yaw = o.yaw;
   o.x = was.x + dx * alpha; o.y = was.y + (o.y - was.y) * alpha; o.z = was.z + dz * alpha; o.yaw = turn(was.yaw, o.yaw, alpha);
   return o._blended = true;

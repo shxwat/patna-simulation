@@ -80,7 +80,7 @@ function cross(height, x, z, dx, dz, h0, o) {
 }
 // The edge met on the way from (x, z) to (x + dx, z + dz). Where the step crosses a small circle around that
 // point gives the direction of the kerb line. The normal points from the high side to the low one.
-const c1 = {},
+const c1 = { x: .5, z: .5, a: .5, b: .5 },
   RING = 0.12;
 function findEdge(height, x, z, h0, dx, dz) {
   if (!cross(height, x, z, dx, dz, h0, c1)) return null;
@@ -126,10 +126,18 @@ function findEdge(height, x, z, h0, dx, dz) {
       out = (far - h) / 0.3,
       along = (at(0.3, 0.3) - far) / 0.3;
     return Math.abs(far - h - 2.5 * (at(0.12, 0) - h)) > 0.03 || Math.hypot(out, along) > 1
-      ? { x: 0, z: 0 }
-      : { x: s * out * nx - along * nz, z: s * out * nz + along * nx };
+      ? new Slope(0, 0)
+      : new Slope(s * out * nx - along * nz, s * out * nz + along * nx);
   };
-  return { x: c1.x, z: c1.z, nx, nz, low, top, road: plane(1, low), bank: plane(-1, top), at: x * nz - z * nx, over: false };
+  return new Edge(c1.x, c1.z, nx, nz, low, top, plane(1, low), plane(-1, top), x * nz - z * nx);
+}
+// Floats from the start, like the wheels of rigid-body.js.
+class Edge {
+  x = .5; z = .5; nx = .5; nz = .5; low = .5; top = .5; at = .5; road; bank; over;
+  constructor(x, z, nx, nz, low, top, road, bank, at) {
+    this.x = x; this.z = z; this.nx = nx; this.nz = nz; this.low = low; this.top = top; this.at = at;
+    this.road = road; this.bank = bank; this.over = false;
+  }
 }
 const lowAt = (e, x, z) => e.low + (x - e.x) * e.road.x + (z - e.z) * e.road.z,
   topAt = (e, x, z) => e.top + (x - e.x) * e.bank.x + (z - e.z) * e.bank.z;
@@ -234,13 +242,27 @@ export function cornerKerb(c, b, p, height, x, z) {
   p.near.edge = b.edge = e;
   b.kerb = true;
 }
+class Slope {
+  x = .5; z = .5;
+  constructor(x, z) { this.x = x; this.z = z; }
+}
+class Strike { x = .5; y = .5; z = .5; jx = .5; jy = .5; jz = .5; j = .5; closing = .5; }
+class Live {
+  w = .5; set = .5; touch = .5; strain = .5; rest = .5; fade = .5; fold = .5; base = .5; sink = .5; bite = .5;
+  hit; pinch; bent; fresh; spring; done;
+  constructor(w, fade) {
+    this.w = w; this.fade = fade; this.fold = 0.1; this.bite = 1;
+    this.set = this.touch = this.strain = this.rest = this.base = this.sink = 0;
+    this.hit = this.bent = false; this.fresh = true;
+  }
+}
 // The wheel takes over from the massless one at the same height and load.
 function wake(c, b, p) {
   nb.copy(up).applyQuaternion(b.q);
   rh.copy(p.anchor).applyQuaternion(b.q);
   vel.crossVectors(b.omega, rh);
   const strut = vel.x * nb.x + vel.y * nb.y + vel.z * nb.z + c.vx * nb.x + b.vy * nb.y + c.vz * nb.z;
-  p.live = { w: p.load ? 0 : strut, set: 0, hit: false, touch: 0, strain: 0, rest: 0, fade: nb.y > 0.9 ? 1 : 0, pinch: undefined, fold: 0.1, base: 0, sink: 0, bite: 1, bent: false, fresh: true };
+  p.live = new Live(p.load ? 0 : strut, nb.y > 0.9 ? 1 : 0);
 }
 
 // ---- contacts
@@ -515,7 +537,7 @@ export function settleWheel(c, b, p, h) {
 
 // What this tick's kerb contacts did, for PlayerVehicle.collide to report: total impulse, and the closing speed
 // at which a rim that then folded, or the body, met the kerb. A tyre or rim that springs back is no crash.
-export const clearStrike = (b) => Object.assign((b.strike ||= {}), { x: 0, y: 0, z: 0, jx: 0, jy: 0, jz: 0, j: 0, closing: 0 });
+export const clearStrike = (b) => Object.assign((b.strike ||= new Strike()), { x: 0, y: 0, z: 0, jx: 0, jy: 0, jz: 0, j: 0, closing: 0 });
 function note(b, n, j) {
   const s = b.strike;
   s.jx += n.x * j;

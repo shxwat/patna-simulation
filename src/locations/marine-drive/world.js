@@ -4,7 +4,7 @@ import { updateBarrierDetail } from '../../world/jersey-barrier.js';
 import { registerPoles } from '../../world/streetlight-impact.js';
 import { onSprayLot } from '../../gameplay/spray-lots.js';
 import { deckStrips, deckClearance } from '../../realmap/deck-clearance.js';
-import { circleFootprint, circleOBB } from '../../core/collision.js';
+import { circleFootprint, circleOBB, solidBox } from '../../core/collision.js';
 import { cityMedians } from '../../realmap/city-medians.js';
 import { openUnderpasses } from '../../realmap/kurji-underpass.js';
 import { marketSpawn } from '../../realmap/market.js';
@@ -920,7 +920,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
 
   // ---------- OBBs (fx / props); buildings are off the drivable corridor ----------
   W.addOBB = (x, z, hw, hl, yaw = 0, base, height) => {
-    const o = { x, z, hw, hl, c: Math.cos(yaw), s: Math.sin(yaw) };
+    const o = solidBox(x, z, hw, hl, yaw);
     if (Number.isFinite(base) && Number.isFinite(height)) {
       o.bottom = base;
       o.top = base + height;
@@ -943,7 +943,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   // Heaps of sand and rubbish: only the crowd goes round them (walkerWalls), wheels and the player do not notice them.
   const heapRows = new Map();
   houses.addHeap = (x, z, hw, hl, yaw, base, height) => {
-    const o = { x, z, hw, hl, c: Math.cos(yaw), s: Math.sin(yaw), bottom: base, top: base + height, soft: true };
+    const o = Object.assign(solidBox(x, z, hw, hl, yaw), { bottom: base, top: base + height, soft: true });
     for (let k = Math.floor((z - 4) / 20); k <= Math.floor((z + 4) / 20); k++) heapRows.set(k, [...heapRows.get(k) || [], o]);
     return o;
   };

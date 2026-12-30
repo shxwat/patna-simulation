@@ -168,6 +168,22 @@ function sharedHeadlight(scene) {
 }
 
 export class PlayerVehicle {
+  // Every field a car comes to use, named here so that all cars share one layout and nothing changes it while driving:
+  // the engine drops the compiled driving code each time it does. The numbers start fractional and so stay floats.
+  x = .5; z = .5; y = .5; yaw = .5; vx = .5; vz = .5; spin = .5; steer = .5; speed = .5; vf = .5; slip = .5;
+  pitch = .5; roll = .5; impact = .5; lean = .5; steerAngle = .5; pedal = .5; reverseTime = .5; travel = .5;
+  yawTravel = .5; yawRate = .5;
+  type; P; variant; spec; tune; dims;
+  group; chassis; body; detailed; trafficOnly; paint; paintColor; headMat; tailMat; lift; tyreMaterials; wheels;
+  frontAxle; backAxle; wheelbase; ownedGeometry; model; interior; hasCabinDoors; shellDoors; liner; steerWheel;
+  doors; plateId; registration; contact; fit; driver; auxMat; lampAt; aux; headlight; beamMat; beam; driven;
+  braking; indicator; hazard; v2; useRigid; dyn; slope; plateLamp; _level; panelHits; wear; crush; appliedHits;
+  dentJob; damage; damagedMounts; headBroken; hitCount; tailBroken; envGrip; envPuddles; envWet; handbrake;
+  offRoad; reversing; fogLamp; aqua; aquaCd; rigid; impactVehicle; impactContact; impactT; shellHalf; _point;
+  _wall; _contacts; accelLong; _was; _now; _blended; pitchV; rollV; dynAxV; blockedTime; tipped; fallen; lampSig;
+  lampsDead; bootDown; trafficRider; bikeFit; riderMeshes; interaction; handlebar; passengers; mech; condition;
+  wreck; npc; locked; taken; vacant; jacked; parked; pcol; burnt; down; obb; _warmed; centerStopMat;
+
   constructor(scene, type, variant, options = {}) {
     this.type = type; this.P = TYPES[type]; this.variant = variant;
     this.spec = specFor(type, variant); this.tune = 1;
@@ -918,6 +934,10 @@ const STRUCK = 2.6;   // m/s: a slower bumper only nudges a man aside
 const HURTS = 9.4;    // m/s: a fall slower than this does no harm (gameplay/parachute.js fallDamage)
 const struckBox = {}, struckPush = {};
 export class Walker {
+  x = .5; z = .5; y = .5; vy = .5; yaw = .5; phase = .5; speed = .5; vx = .5; vz = .5;
+  av; group; ground; balance; onStep; onFall; onStruck; gesture; _px; _was; _now; _blended; yawRate; stumble;
+  airTime; climb; tumble; tumbleFor; landWeight;
+
   constructor(scene) {
     const tpl = A.hero || A.people[0];
     this.av = new Avatar(tpl); this.av.shadow(true);

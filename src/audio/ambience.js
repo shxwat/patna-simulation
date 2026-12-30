@@ -116,7 +116,9 @@ export class Ambience {
 
     // ---- control state (no allocation in update) ----
     this.acc = 0; this.simT = 0; this.scanT = 0; this.birdT = 1; this.hornT = 2; this.dogT = 6; this.thunderSeed = 0.37;
-    this.L = { x: 0, y: 0, z: 0 }; this.water = { x: 0, z: 0, d: 999, dx: 1, dz: 0, has: false };
+    this.L = { x: .5, y: .5, z: .5 }; this.water = { x: .5, z: .5, d: .5, dx: .5, dz: .5, has: false };
+    Object.assign(this.L, { x: 0, y: 0, z: 0 }); Object.assign(this.water, { x: 0, z: 0, d: 999, dx: 1, dz: 0 });
+    this.roadD = this.shelter = this.onRoad = this.ghat = this.promenade = this.crowdN = this.crowdX = this.crowdZ = .5;   // floats
     this.roadD = 999; this.shelter = 0; this.onRoad = 0; this.ghat = 0; this.promenade = 0;
     this.crowdN = 0; this.crowdX = 0; this.crowdZ = 0; this.cand = new Array(8).fill(null); this.candN = 0;
     this.boatMesh = null; this.boatSearch = 0; this.boatPrev = null; this.qOut = {};

@@ -12,30 +12,26 @@ const SAME_HIT = 0.25;
 // A second close pass by the same two bodies within this time is the same near miss.
 const SAME_MISS = 3;
 
-const blank = () => ({
-  id: 0,
-  type: '',
-  t: 0,
-  a: null,
-  b: null,
-  against: '',
-  point: { x: 0, y: 0, z: 0 },
-  normal: { x: 0, y: 0, z: 0 },
-  closing: 0,
-  slip: 0,
-  impulse: 0,
-  ma: 0,
-  mb: 0,
-  dvA: 0,
-  dvB: 0,
-  meff: 0,
-  energy: 0,
-  crushA: 0,
-  crushB: 0,
-  damaging: false,
-  gap: 0,
-  cause: '',
-});
+// Floats from the start: at 0 the engine would take them for whole numbers and drop compiled code at the first real hit.
+class Contact {
+  t = .5; closing = .5; slip = .5; impulse = .5; ma = .5; mb = .5; dvA = .5; dvB = .5; meff = .5; energy = .5;
+  crushA = .5; crushB = .5; gap = .5;
+  id = 0; type = ''; a = null; b = null; against = ''; damaging = false; cause = ''; episode;
+  point = { x: .5, y: .5, z: .5 };
+  normal = { x: .5, y: .5, z: .5 };
+  constructor() {
+    const { point: p, normal: n } = this;
+    p.x = p.y = p.z = n.x = n.y = n.z = 0;
+    this.t = this.closing = this.slip = this.impulse = this.ma = this.mb = this.dvA = this.dvB = this.meff = 0;
+    this.energy = this.crushA = this.crushB = this.gap = 0;
+  }
+}
+const blank = () => new Contact();
+
+class Hit {
+  peak = .5; last = .5; panelWork = .5;
+  constructor(peak, last) { this.peak = peak; this.last = last; this.panelWork = 0; }
+}
 
 export class PhysicsEvents {
   constructor(limit = 64) {
@@ -165,7 +161,7 @@ export class PhysicsEvents {
       hit.peak = closing;
     } else {
       if (!this.pairs.has(a)) this.pairs.set(a, new Map());
-      this.pairs.get(a).set(key, { peak: closing, last: this.t });
+      this.pairs.get(a).set(key, new Hit(closing, this.t));
     }
     const episode = hit || this.pairs.get(a).get(key);
     episode.panelWork = Math.max(episode.panelWork || 0, .5 * impulse * closing * (1 - restitution));

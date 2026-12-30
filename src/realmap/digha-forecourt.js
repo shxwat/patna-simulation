@@ -7,6 +7,7 @@
 // approx: the places are read off that picture to a metre or two, and moved clear of the footway; the kinds of cars, the
 //   tin kiosks and their trades, what lies in the heaps.
 // The sheds with sheets are stalls of the haat (digha-haat.js reads STALLS): goods, keepers, bulbs and closing time.
+import { parkedVehicle } from '../vehicles/vehicle.js';
 import * as THREE from 'three';
 import { A } from '../core/assets.js';
 import { boxesOverlap, circleOBB, vehicleBox } from '../core/collision.js';
@@ -95,7 +96,7 @@ export function dighaForecourt(scene, W, terrain, solid, city) {
     for (const u of [-1.6, 0, 1.6]) for (const v of [-2, 0, 2]) holdFrontage(W, ...F.at(u, v));
     stats.cars++;
     if (W.state?.get(key)?.gone) continue;
-    const v = { variant, type, parked: true, x, y: terrain.at(x, cz), z: cz, yaw, speed: 0, dims: { W: vd.W, H: vd.H, L: vd.L }, key };
+    const v = parkedVehicle({ variant, type, parked: true, x, y: terrain.at(x, cz), z: cz, yaw, speed: 0, dims: { W: vd.W, H: vd.H, L: vd.L }, key });
     cars.push(v); v.obb = W.addOBB(x, cz, vd.W / 2, vd.L / 2, yaw, v.y - .2, vd.H + .2); v.obb.parkedCar = true;
   }
   parkedCars(scene, W, cars);

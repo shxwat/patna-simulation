@@ -159,6 +159,6 @@ export function dighaRoad(scene, W, terrain, solid, { low = false } = {}) {
     return null;
   }));
   // The cold footprint boxes reach over the footway where a house stands askew; under a house the earth is hidden anyway.
-  part('dust', () => (low ? 0 : roadDust(scene, Object.assign(Object.create(W), { containsBuilding: () => false }), terrain, [[Z0, Z1, false, FORECOURT.depth], [Z0, Z1, true, 5.95, .95]])));
+  part('dust', () => (low ? 0 : roadDust(scene, { streets: W.streets, paved: W.paved, streetCls: (...at) => W.streetCls(...at), trafficSurfaceAt: (...at) => W.trafficSurfaceAt?.(...at), containsBuilding: () => false }, terrain, [[Z0, Z1, false, FORECOURT.depth], [Z0, Z1, true, 5.95, .95]])));
   return stats;
 }

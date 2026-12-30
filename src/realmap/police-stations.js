@@ -2,6 +2,7 @@
 // approx: the building itself. All of them share one plan in three widths: two storeys in cream with the red and blue band of
 // an Indian police station, a verandah with the entrance, a paved yard behind a wall with an arched name board over the gate.
 // The force on the boards is the game's own City Police; the names are those of the quarters.
+import { parkedVehicle } from '../vehicles/vehicle.js';
 import * as THREE from 'three';
 import { A } from '../core/assets.js';
 import { merge, paint } from '../core/geo.js';
@@ -164,7 +165,7 @@ export function policeStations(scene, W, terrain) {
     // the jeep of the station waits in the yard, its nose to the gate
     const id = 'parked:police:' + P.id;
     if (vd && !W.state?.get(id)?.gone) {
-      const [x, z] = F.at(P.w / 2 - 2.2, Math.min(-4.6, front + vd.L / 2 + .5)), v = { variant: 'Bolero', type: 'suv', parked: true, pcol: new THREE.Color(0xe3e6e6), dress: bar, x, y: terrain.at(x, z), z, yaw: F.yaw, speed: 0, dims: { W: vd.W, H: vd.H, L: vd.L }, key: id };
+      const [x, z] = F.at(P.w / 2 - 2.2, Math.min(-4.6, front + vd.L / 2 + .5)), v = parkedVehicle({ variant: 'Bolero', type: 'suv', parked: true, pcol: new THREE.Color(0xe3e6e6), dress: bar, x, y: terrain.at(x, z), z, yaw: F.yaw, speed: 0, dims: { W: vd.W, H: vd.H, L: vd.L }, key: id });
       cars.push(v); v.obb = W.addOBB(x, z, vd.W / 2, vd.L / 2, v.yaw, v.y - .2, vd.H + .2); v.obb.parkedCar = true;
     }
     const [gx, gz] = F.at(-1.75, -1.15), nx = -Math.sin(F.yaw), nz = -Math.cos(F.yaw);

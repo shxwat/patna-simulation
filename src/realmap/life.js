@@ -1,3 +1,4 @@
+import { parkedVehicle } from '../vehicles/vehicle.js';
 import { golgharStalls } from './golghar-life.js';
 import { streetWalls } from './street-walls.js';
 import { plateBatch } from '../vehicles/registration.js';
@@ -312,7 +313,7 @@ export function realLife(scene, world, quality = {}, paths = []) {
         if (W.state.get(key)?.gone) continue;
         const before = F.at(s - 22, 0, {}), after = F.at(s + 22, 0, {});
         if (before.tx * after.tx + before.tz * after.tz < .998) continue;   // nobody stops in a bend of so narrow a road
-        parked.push({ variant, type, parked: true, x: p.x, y: 0, z: p.z, yaw, speed: 0, dims: { W: vd.W, H: vd.H, L: vd.L }, rl: true, key });
+        parked.push(parkedVehicle({ variant, type, parked: true, x: p.x, y: 0, z: p.z, yaw, speed: 0, dims: { W: vd.W, H: vd.H, L: vd.L }, rl: true, key }));
       }
     };
     if (carNames.length) { cars(300, 1640, 0.34); cars(3060, 3300, 0.25); cars(5150, 5500, 0.25); }
@@ -381,7 +382,7 @@ export function realLife(scene, world, quality = {}, paths = []) {
                   const key = 'parked:stand:' + Math.round(axp) + ':' + Math.round(azp);
                   // Nobody waits in the mouth of a side street: whoever turns in there needs the corner.
                   const mouth = [-9, -6, 6, 9].some((o) => W.streetCls(axp + dx * o, azp + dz * o, .4) >= 0);
-                  if (!mouth && !W.state.get(key)?.gone) parked.push({ variant: vn, type: 'car', parked: true, kerb: true, x: axp, y: footpathY(axp, azp, ay), z: azp, yaw, speed: 0, dims: { W: vd.W, H: vd.H, L: vd.L }, rl: true, key });
+                  if (!mouth && !W.state.get(key)?.gone) parked.push(parkedVehicle({ variant: vn, type: 'car', parked: true, kerb: true, x: axp, y: footpathY(axp, azp, ay), z: azp, yaw, speed: 0, dims: { W: vd.W, H: vd.H, L: vd.L }, rl: true, key }));
                 }
               } else if (bikeNames.length) {
                 for (let b = 0; b < 2; b++) {

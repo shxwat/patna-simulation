@@ -1,3 +1,5 @@
+import { parkedVehicle } from '../../vehicles/vehicle.js';
+import { solidBox } from '../../core/collision.js';
 import { plateBatch } from '../../vehicles/registration.js';
 import { registerPoles } from '../streetlight-impact.js';
 import * as THREE from 'three';
@@ -85,7 +87,7 @@ export function buildWorld(scene, quality, sky) {
 
   // ---------- OBB colliders ----------
   W.addOBB = (x, z, hw, hl, yaw = 0) => {
-    const o = { x, z, hw, hl, c: Math.cos(yaw), s: Math.sin(yaw) };
+    const o = solidBox(x, z, hw, hl, yaw);
     const r = Math.abs(o.s) * hw + Math.abs(o.c) * hl + 8;
     for (let k = Math.floor((z - r) / 20); k <= Math.floor((z + r) / 20); k++) {
       if (!W.grid.has(k)) W.grid.set(k, []);
@@ -664,7 +666,7 @@ export function buildWorld(scene, quality, sky) {
         marks.push(groundQuad(9.62, z - 3.0, 10.35, z - 2.94, 0.035));
         if (rand() > .43) continue;   // gaps between parked vehicles leave the shoulder usable
         const [variant, type] = names[Math.floor(rand() * names.length)], vd = A.veh[variant];
-        const v = { variant, type, parked: true, x: 11.20 + rand() * 0.19, y: 0, z: z + (rand() - 0.5) * 0.7, yaw: (rand() - 0.5) * 0.06, speed: 0, dims: { W: vd.W, H: vd.H, L: vd.L } };
+        const v = parkedVehicle({ variant, type, parked: true, x: 11.20 + rand() * 0.19, y: 0, z: z + (rand() - 0.5) * 0.7, yaw: (rand() - 0.5) * 0.06, speed: 0, dims: { W: vd.W, H: vd.H, L: vd.L } });
         W.parked.push(v);
         v.obb = W.addOBB(v.x, v.z, vd.W / 2, vd.L / 2, v.yaw);
       }

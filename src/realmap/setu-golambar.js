@@ -11,6 +11,7 @@
 //
 // The walk, its rail and its stalls are promenade.js and chowpati.js, both built later. They leave an opening wherever
 // W.ghatZones names a landing: two such places are named here, and rail and ledge are put back where nobody goes down.
+import { parkedVehicle } from '../vehicles/vehicle.js';
 import * as THREE from 'three';
 import { A } from '../core/assets.js';
 import { rng } from '../core/geo.js';
@@ -180,7 +181,7 @@ function walk(scene, W, terrain) {
   for (const [variant, s] of [['Auto', B.s - B.half + 2.2], ['Erick', B.s - B.half + 5.8], ['Auto', B.s - B.half + 9.3], ['Erick', Q.s - 11.2], ['Erick', Q.s + 10.6]]) {
     const vd = A.veh?.[variant], p = F.at(s, PU0 + 1.05, {}); if (!vd) continue;
     const yaw = Math.atan2(p.tx, p.tz) + (R() - .5) * .07, key = 'parked:golambar:' + Math.round(s); stats.waiting++; if (W.state?.get(key)?.gone) continue;
-    const v = { variant, type: 'auto', parked: true, x: p.x, y: PY + .01, z: p.z, yaw, speed: 0, dims: { W: vd.W, H: vd.H, L: vd.L }, key };
+    const v = parkedVehicle({ variant, type: 'auto', parked: true, x: p.x, y: PY + .01, z: p.z, yaw, speed: 0, dims: { W: vd.W, H: vd.H, L: vd.L }, key });
     W.parked.push(v); v.obb = W.addOBB(p.x, p.z, vd.W / 2, vd.L / 2, yaw, v.y, vd.H);
   }
   return { stats, carts };

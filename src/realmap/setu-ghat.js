@@ -7,6 +7,7 @@
 //   jackets, long wooden boats blue and green inside, some with a flat canopy; rough stones at the edge.
 // approx: the ramp's slope (here the bank is 10 m high), every single place, counts and sizes. In the aerial the
 //   rows run along the bank; there this map has its winter fields, so here they lead from the ramp to the boats.
+import { parkedVehicle } from '../vehicles/vehicle.js';
 import * as THREE from 'three';
 import { A } from '../core/assets.js';
 import { rng } from '../core/geo.js';
@@ -160,7 +161,7 @@ export function sandParking(scene, W, terrain, { low = false } = {}) {
     if (!vd || !free(x, z, 1.4)) { stats.left++; return; }
     takeGround(W, frame(x, z, Math.sin(yaw), Math.cos(yaw)), 0, 0, 1, 2, .3);
     stats.cars++; if (W.state?.get(key)?.gone) return;
-    const v = { variant, type, parked: true, x, y: terrain.at(x, z) + .02, z, yaw, speed: 0, dims: { W: vd.W, H: vd.H, L: vd.L }, key };
+    const v = parkedVehicle({ variant, type, parked: true, x, y: terrain.at(x, z) + .02, z, yaw, speed: 0, dims: { W: vd.W, H: vd.H, L: vd.L }, key });
     W.parked.push(v); v.obb = W.addOBB(x, z, vd.W / 2, vd.L / 2, yaw, v.y, vd.H);
   });
   // scooters in the usual colours and a commuter motorcycle, dealt out along the rows

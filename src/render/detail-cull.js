@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { horizon } from '../stream/horizon.js';
 import { InstanceThin } from './instance-thin.js';
+import { ShadowBodies } from './shadow-bodies.js';
 
 // Door handles, number plates and shop signs keep their own draw calls all the way
 // to the horizon. Skip a mesh for one render when it covers less than a pixel of
@@ -53,6 +54,43 @@ function inSun(sun, box, x, y, z, r) {
 // These sit inside the head or flat on it, so the skin already casts their shadow.
 const INNER = /^(Eyes|Lashes|Hairline)/;
 
+// A skeleton has nothing to draw, yet the renderer walks all its bones for the picture and again for the shadows. Bones
+// that carry nothing are hidden from it, which leaves their poses alone. One that is given something to hold shows again.
+function restBones(bone) {
+  let carries = false;
+  for (const child of bone.children) if (!child.isBone || restBones(child)) carries = true;
+  return bone.visible = carries;
+}
+const add = THREE.Object3D.prototype.add;
+THREE.Bone.prototype.add = function (...given) {
+  if (given.some((o) => o && (!o.isBone || o.visible))) for (let bone = this; bone?.isBone && !bone.visible; bone = bone.parent) bone.visible = true;
+  return add.apply(this, given);
+};
+
+// Three sends a pose to the graphics card when it comes to draw the person, in the middle of the picture. A card that
+// works tile by tile (every Mac and phone) then has to put the unfinished picture away and fetch it back, once for each
+// person. So all of them go before the first stroke. With shadows due it would also work every pose out a second time.
+const sent = new Set(), posed = [], still = () => {};
+function sendPoses(renderer, scene, casters) {
+  sent.clear();
+  const send = (skeleton) => {
+    sent.add(skeleton);
+    if (skeleton.boneTexture === null) skeleton.computeBoneTexture();
+    renderer.initTexture(skeleton.boneTexture);
+    if (!casters) return;
+    posed.push([skeleton, Object.hasOwn(skeleton, 'update') ? skeleton.update : null]);
+    skeleton.update = still;
+  };
+  const list = renderer.renderLists.get(scene, 0);
+  for (const items of [list.opaque, list.transparent, list.transmissive])
+    for (const { object } of items) if (object.isSkinnedMesh && !sent.has(object.skeleton)) send(object.skeleton);
+  // Outside the picture, but their shadow may fall into it. Three has not come to their pose yet.
+  if (casters) for (const [root, meshes] of casters) if (root.visible) for (const mesh of meshes) {
+    if (!mesh.castShadow || !mesh.visible || sent.has(mesh.skeleton)) continue;
+    mesh.skeleton.update(); send(mesh.skeleton);
+  }
+}
+
 export class DetailCull {
   constructor(tiles) {
     this.tiles = tiles;
@@ -61,6 +99,7 @@ export class DetailCull {
     this.roots = new Map();
     this.casters = new Set();
     this.inner = new Map();
+    this.bodies = new ShadowBodies();
     this.hidden = [];
     this.cursor = 0;
     this.size = new THREE.Vector2();
@@ -69,18 +108,25 @@ export class DetailCull {
 
   // Shadow silhouettes write neither colour nor depth in the main pass.
   // Three replaces its shadow map object when a lost context comes back.
-  watchShadows(shadowMap) {
+  watchShadows(renderer) {
+    const { shadowMap } = renderer;
     if (this.shadowMap === shadowMap) return;
     this.shadowMap = shadowMap;
     const render = shadowMap.render;
     shadowMap.render = (...args) => {
-      if (!shadowMap.needsUpdate && !shadowMap.autoUpdate) return;
+      const due = shadowMap.needsUpdate || shadowMap.autoUpdate;
+      sendPoses(renderer, args[1], due ? this.bodies.people : null);
+      if (!due) return;
       const muted = [];
       for (const material of this.casters) material.visible = true;
       if (this.enabled) for (const parts of this.inner.values()) for (const mesh of parts)
         if (mesh.castShadow) { mesh.castShadow = false; muted.push(mesh); }
+      if (this.enabled) this.bodies.begin();
       try { render.apply(shadowMap, args); }
       finally {
+        this.bodies.end();
+        for (const [skeleton, own] of posed) if (own) skeleton.update = own; else delete skeleton.update;
+        posed.length = 0;
         for (const mesh of muted) mesh.castShadow = true;
         if (this.enabled) for (const material of this.casters) material.visible = false;
       }
@@ -90,34 +136,42 @@ export class DetailCull {
   sweep(scene) {
     const list = scene.children;
     if (!list.length) return;
+    // Whoever has just come stands at the end of the list and is looked at straight away.
+    for (let i = list.length - 1, n = PER_FRAME; i >= 0 && n && list[i] !== this.latest; i--, n--) this.look(list[i]);
+    this.latest = list[list.length - 1];
     for (let i = 0; i < PER_FRAME && i < list.length; i++) {
       if (this.cursor >= list.length) {
         this.cursor = 0;
         for (const root of this.roots.keys()) if (root.parent !== scene) this.roots.delete(root);
         for (const root of this.inner.keys()) if (root.parent !== scene) this.inner.delete(root);
+        for (const root of this.bodies.people.keys()) if (root.parent !== scene) this.bodies.people.delete(root);
       }
-      const root = list[this.cursor++];
-      if (root.isLight) continue;
-      if (this.tiles?.meshes.has(root)) this.thin.consider(root);
-      else this.register(root);
+      this.look(list[this.cursor++]);
     }
+  }
+
+  look(root) {
+    if (root.isLight) return;
+    if (this.tiles?.meshes.has(root)) this.thin.consider(root);
+    else this.register(root);
   }
 
   register(root) {
     // Batches are fixed once built. Groups gain parts as models arrive.
     if (root.isMesh && this.roots.has(root)) return;
-    const parts = [], inner = [];
+    const parts = [], inner = [], skinned = [];
     // how far the whole of a person or a vehicle reaches from its own origin
     let body = root.isMesh ? 0 : .01;
     root.traverse(o => {
       // hiding a lamp would rebuild every lit shader
       if (o.isLight || o.isSprite || o.isPoints || o.isLine) body = 0;
+      if (o.isBone && !o.parent.isBone) restBones(o);
       if (!o.isMesh) return;
       this.thin.consider(o);
       if (o.isInstancedMesh || !o.frustumCulled) body = 0;
       else if (body > 0) body = o.isSkinnedMesh ? Math.max(body, PERSON) : Math.max(body, spread(root, o));
       if (o.castShadow) depthMaterial(o);
-      if (o.isSkinnedMesh && INNER.test(o.name)) inner.push(o);
+      if (o.isSkinnedMesh && INNER.test(o.name)) inner.push(o); else if (o.isSkinnedMesh) skinned.push(o);
       if (o.material.colorWrite === false && o.material.depthWrite === false) this.casters.add(o.material);
       if (o.isSkinnedMesh || o.children.length || !o.frustumCulled || !o.geometry.attributes.position) return;
       const geometry = o.geometry;
@@ -145,6 +199,7 @@ export class DetailCull {
       parts.push({ mesh: o, center: o.boundingSphere.center, radius: radius * scale, reach: o.boundingSphere.radius, light });
     });
     if (inner.length) this.inner.set(root, inner);
+    if (skinned.length) this.bodies.people.set(root, skinned); else this.bodies.people.delete(root);
     // an empty group has no size yet
     if (body < .1 || body > BODY) body = 0;
     if (parts.length || body) { this.roots.set(root, parts); parts.body = body; parts.children = root.children.length; }
@@ -153,7 +208,7 @@ export class DetailCull {
 
   begin(renderer, scene, camera) {
     for (const material of this.casters) material.visible = !this.enabled;
-    this.watchShadows(renderer.shadowMap);
+    this.watchShadows(renderer);
     if (!this.enabled || camera.isArrayCamera || !camera.isPerspectiveCamera) return;
     this.sweep(scene);
     // Scene targets never exceed the canvas, and a reflection face is smaller still.

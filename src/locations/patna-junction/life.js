@@ -1,3 +1,4 @@
+import { parkedVehicle } from '../../vehicles/vehicle.js';
 import { plateBatch } from '../../vehicles/registration.js';
 // Life at Patna Junction: passengers with luggage streaming between Station Road and the entrance, coolies in
 // red with a suitcase on the head, chai and snack thelas with their vendors, people waiting on the platforms,
@@ -114,7 +115,7 @@ export function stationProps(scene, W, R = rng(9119), { drawParked = true } = {}
     const addParked = (variant, x, z, yaw, col) => {
       const vd = A.veh[variant]; if (!vd) return;
       const type = Object.keys(VARIANTS).find((k) => VARIANTS[k].includes(variant)) || 'hatch';
-      parked.push({ variant, type, parked: true, x, y: PAVED, z, yaw, speed: 0, dims: { W: vd.W, H: vd.H, L: vd.L }, col, rl: true });
+      parked.push(parkedVehicle({ variant, type, parked: true, x, y: PAVED, z, yaw, speed: 0, dims: { W: vd.W, H: vd.H, L: vd.L }, col, rl: true }));
     };
     const push = (variant, s, u, yaw, col) => addParked(variant, ...forecourtAt(s, u), yaw, col);
     // prepaid auto stand: dense green-and-yellow autos & e-rickshaws nose-in

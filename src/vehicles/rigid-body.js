@@ -25,6 +25,29 @@ const force = new Vector3(),
   angles = new Euler();
 const road = (w, x, z, y) => (w.driveSurfaceAt ? w.driveSurfaceAt(x, z, y) : w.heightAt(x, z, y));
 
+// Numbers that start at nought but run as fractions begin as .5 here: the engine then keeps them as floats, and does not
+// throw the compiled solver away at the first bump of every vehicle.
+class Wheel {
+  weight = .5; load = .5; travel = .5; ground = .5; rise = .5; torque = .5; bar = .5; spring = .5; force = .5; damper = .5; fade = .5;
+  anchor; wheel; front; edge; live; plane; partner; sample; face; give; held; hit; down;
+  constructor(anchor, wheel, front, weight) {
+    this.anchor = anchor; this.wheel = wheel; this.front = front; this.weight = weight;
+    this.load = this.travel = this.ground = this.rise = this.bar = this.spring = this.force = this.damper = this.fade = 0;
+    this.torque = 1; this.edge = this.live = this.plane = this.partner = null;
+  }
+}
+class Corner {
+  ground = .5; low = .5; local; near; sample; face; give; held; hit; down;
+  constructor(local, low, near) { this.local = local; this.low = low; this.near = near; this.ground = 0; }
+}
+class Body {
+  droop = .5; h = .5; level = .5; lastX = .5; lastZ = .5; lastY = .5; lastYaw = .5; grounded = .5; up = .5; vy = .5;
+  floor = .5; airTime = .5; landing = .5; gradeX = .5; gradeZ = .5; clock = .5;
+  q; belly; strike; profile; previous; momentum; omega; inertia; points; hull; roof; edge; kerb; checkHull; hullTouch;
+  warned; over; shove; lastDent;
+  constructor(fields) { Object.assign(this, fields); }
+}
+
 function create(c) {
   const { W, L, H } = c.dims,
     d = c.dyn,
@@ -42,20 +65,7 @@ function create(c) {
     const xs = pair.length ? pair.map((w) => w.base.x) : [-half, half];
     const weight = (frontWheel ? d.front : 1 - d.front) / xs.length;
     xs.forEach((x, i) =>
-      points.push({
-        anchor: new Vector3(x, -h, frontWheel ? front : back),
-        wheel: pair[i],
-        front: frontWheel,
-        weight,
-        load: 0,
-        travel: 0,
-        ground: 0,
-        rise: 0,
-        edge: null,
-        live: null,
-        torque: 1,
-        plane: null,
-      }),
+      points.push(new Wheel(new Vector3(x, -h, frontWheel ? front : back), pair[i], frontWheel, weight)),
     );
   }
   // Track of the tyres that resist roll: both axles, or the rear pair of a
@@ -92,14 +102,14 @@ function create(c) {
       ]) {
         const ends = points.filter((p) => p.front === end > 0),
           near = ends.find((p) => p.anchor.x * side > 0) || ends[0];
-        hull.push({ local: new Vector3(side * x * body, y - h, end * z * L), ground: 0, low: y === 0.16 ? y : 0, near });
+        hull.push(new Corner(new Vector3(side * x * body, y - h, end * z * L), y === 0.16 ? y : 0, near));
       }
     }
   const belly = [-1, 1].map((side) => {
     const [front, back] = [true, false].map((f) => points.filter((p) => p.front === f).find((p) => p.anchor.x * side >= 0) || points.find((p) => p.front === f));
     return { x: side * track * 0.3, front, back, clear: false };
   });
-  return {
+  return new Body({
     q,
     belly,
     strike: clearStrike({}),
@@ -124,8 +134,11 @@ function create(c) {
     floor: c.y,
     airTime: 0,
     landing: 0,
+    gradeX: 0,
+    gradeZ: 0,
+    clock: 0,
     roof: false,
-  };
+  });
 }
 
 // Spin that angular momentum L (per kg) gives the body at attitude q.
