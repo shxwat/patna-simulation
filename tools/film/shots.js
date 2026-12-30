@@ -205,7 +205,7 @@
     F.act = (t) => { go(t); b.lampK = .5 + 3.2 * (hit(t, .1) + hit(t, .7)); };
     F.lens = (t) => { const c = Math.cos(K.yaw(b)), n = Math.sin(K.yaw(b)), d = 5.3 - t * .55, sd = .75; return { p: [b.x + n * d + c * sd, b.y + .62, b.z + c * d - n * sd], look: [b.x + c * .1, b.y + .92, b.z - n * .1], mm: 34, shake: .1, focus: 3.4 }; }; } };
   // they thunder over a lens lying on the road
-  S.k_over = { t: 2, take: { sub: 24 }, set: async () => { const K = convoy(7000, 16.9, 1.35, { speed: 23, on: 4 });
+  S.k_over = { t: 2, take: { sub: 24 }, set: async () => { const K = convoy(7003, 16.9, 1.35, { speed: 23, on: 4 });
     F.lens = (t) => ({ p: K.pt(0, 13.5, 1.85, .22), look: K.pt(0, -20, 1.85, 2.3), mm: 20, shake: .1 + .5 * Math.exp(-(((t - .75) / .35) ** 2)) }); } };
   // black grilles filling the frame, two abreast
   S.k_front = { t: 2.4, take: { sub: 14 }, set: async () => { const K = convoy(7060, 16.8, 1.35, { on: 4 });
