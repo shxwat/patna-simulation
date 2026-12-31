@@ -22,7 +22,7 @@ import { detailTrafficBody, detailTrafficLamp, detailTrafficTyre } from '../vehi
 import { dressTyre } from '../vehicles/tyre-surface.js';
 import { repair } from '../vehicles/damage.js';
 import { foldPanel, massOf, resolveVehicles, resolvePole, resolveStatic, reportKerb, shellWidth } from '../vehicles/vehicle-contact.js';
-import { advanceRigid, poseRigid } from '../vehicles/rigid-body.js';
+import { advanceRigid, brush, poseRigid } from '../vehicles/rigid-body.js';
 import { rockTorque } from '../vehicles/rollover.js';
 import { PHYSICS_3D, PHYSICS_V2, dynamicsFor, stepDynamics, driverControls } from '../vehicles/vehicle-dynamics.js';
 
@@ -733,7 +733,7 @@ export class PlayerVehicle {
     // the car, the body jolts on its springs, and a car struck hard enough is knocked off its line (traffic.js wreck).
     const m1 = massOf(this), physics = traffic?.physics;
     const point = this._point ||= { x: 0, y: 0, z: 0 }, wall = this._wall ||= { x: 0, y: 0, z: 0 };
-    const apply = (push, off = 0, other) => {
+    const apply = (push, off = 0, other, top = Infinity) => {
       this.x += push.x; this.z += push.z;
       const d = Math.hypot(push.x, push.z);
       if (d < 1e-6) return;
@@ -743,9 +743,18 @@ export class PlayerVehicle {
         // at about bumper height, so the same impulse slows, turns and rolls it.
         const at = THREE.MathUtils.clamp(off, -L/2 + rad, L/2 - rad);
         point.x = this.x + at*fx - nx*rad; point.y = bottom + Math.min(.55, height*.4); point.z = this.z + at*fz - nz*rad;
+        // Along its side a car leans on a wall or a railing with the widest part of its doors, level with its own weight, and
+        // higher up the more it tips that way: the wall holds it up. Pushed at bumper height, it was tripped onto its side.
+        const flank = (nx * fz - nz * fx) ** 2, body = this.rigid;
+        if (flank > .25 && body.up > .3) {
+          const tip = Math.max(0, Math.sin(this.roll || 0) * Math.sign(nx * fz - nz * fx));
+          const door = Math.min(this.y + body.h + tip * this.dims.H * .45, bottom + height - .1, top - .05);
+          if (door > point.y) point.y += (door - point.y) * Math.min(1, (flank - .25) * 2);
+        }
         wall.x = nx; wall.z = nz;
-        const was = this.vx, wasZ = this.vz, body = this.rigid;
+        const was = this.vx, wasZ = this.vz;
         const hit = resolveStatic(this, point, wall, physics, 'static', 1, wall);
+        if (hit) brush(body, hit, Math.hypot(was, wasZ));
         // On a bank the climb ends with the drive: a car stopped by the wall at the top went on upwards and over on its roof.
         const climb = body.grounded ? body.gradeX * (this.vx - was) + body.gradeZ * (this.vz - wasZ) : 0;
         if (climb < 0 && body.vy > 0) body.vy = Math.max(0, body.vy + climb);
@@ -811,7 +820,7 @@ export class PlayerVehicle {
         const p = circleOBB(cx, cz, rad, o, tmp, bottom, height);
         // A kerb is ground to a rigid car: its tyres and sills meet it in kerb-contact.js.
         if (!p || this.rigid && o.kerb) continue;
-        apply(p, off); cx += p.x; cz += p.z;
+        apply(p, off, undefined, o.top); cx += p.x; cz += p.z;
       }
       const b = bounds(cx, cz, rad, world, false, undefined, this.y);
       if (b && !(this.rigid && b.kerb !== undefined)) apply(b, off);

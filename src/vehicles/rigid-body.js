@@ -42,7 +42,7 @@ class Corner {
 }
 class Body {
   droop = .5; h = .5; level = .5; lastX = .5; lastZ = .5; lastY = .5; lastYaw = .5; grounded = .5; up = .5; vy = .5;
-  floor = .5; airTime = .5; landing = .5; gradeX = .5; gradeZ = .5; clock = .5;
+  floor = .5; airTime = .5; landing = .5; gradeX = .5; gradeZ = .5; clock = .5; brushed = .5; brushFor = .5;
   q; belly; strike; profile; previous; momentum; omega; inertia; points; hull; roof; edge; kerb; checkHull; hullTouch;
   warned; over; shove; lastDent;
   constructor(fields) { Object.assign(this, fields); }
@@ -138,6 +138,8 @@ function create(c) {
     gradeZ: 0,
     clock: 0,
     roof: false,
+    brushed: 0,
+    brushFor: 0,
   });
 }
 
@@ -319,6 +321,23 @@ function hullContact(c, b, p) {
   torque.add(tmp.crossVectors(r, f));
 }
 
+// A car that runs along a kerb, a railing or a divider and brushes it leans, and comes down on its wheels again. `closing` is
+// how fast it came at the line, `speed` how fast it went in all. A car that slides into the line sideways, or strikes it
+// harder than a brush at some 45 km/h, is left to trip over it.
+export function brush(b, closing, speed) {
+  if (closing < 1) return;
+  b.brushed = Math.max(b.brushed, closing > speed * 0.62 ? 99 : closing);
+  b.brushFor = 1.4;
+}
+function steady(b) {
+  const lean = right.set(1, 0, 0).applyQuaternion(b.q).y, side = Math.sign(lean), over = Math.abs(lean) - 0.12;
+  if (over <= 0 || normal.y < 0.3 || !b.grounded && !b.hullTouch) return;
+  forward.set(0, 0, 1).applyQuaternion(b.q);
+  // Only ever against the roll, so it takes energy out and never puts any in. Gravity brings the car back down.
+  const rolling = b.omega.dot(forward) * side, hold = 1 - clamp((b.brushed - 10) / 4, 0, 1);
+  if (rolling > 0) torque.addScaledVector(forward, -side * hold * Math.min(1, rolling * 4) * (18 * over + 5 * rolling));
+}
+
 // hz: integration rate. The game runs 240; tests compare 480.
 export function advanceRigid(c, world, dt, ctl, hz = 240) {
   let b = c.rigid;
@@ -336,6 +355,8 @@ export function advanceRigid(c, world, dt, ctl, hz = 240) {
   b.landing = 0;
   clearStrike(b);
   sample(c, b, world, dt);
+  if (b.kerb && b.edge) brush(b, -(c.vx * b.edge.nx + c.vz * b.edge.nz), Math.hypot(c.vx, c.vz));
+  if ((b.brushFor -= dt) <= 0) b.brushed = b.brushFor = 0;
   if (b.points.every((p) => p.rise === b.points[0].rise)) for (const p of b.points) p.rise = 0;
   let front = 0,
     back = 0,
@@ -379,6 +400,7 @@ export function advanceRigid(c, world, dt, ctl, hz = 240) {
       if (b.airTime > 0.06) b.landing = Math.max(b.landing, -b.vy);
       b.airTime = 0;
     } else b.airTime += step;
+    if (b.brushFor && !c.wreck) steady(b);
     c.vx += force.x * step;
     c.vz += force.z * step;
     b.vy += force.y * step;

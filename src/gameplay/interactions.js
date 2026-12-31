@@ -376,6 +376,20 @@ export class VehicleInteractions {
     f.done = true;
   }
 
+  // A door that something stood in the way of was left open: it falls shut as the car drives off.
+  shutDoors(v, dt) {
+    if (!v.doors?.size || Math.abs(v.speed || 0) < 1.2 && !v.shutting) return;
+    v.shutting = false;
+    for (const door of v.doors.values()) {
+      if (door.angle === 0 || door.owner && door.owner !== this || !door.request(this,false)) continue;
+      door.step(dt,amount=>this.sweepClear(v,door,amount));
+      if (door.state !== 'closed') { v.shutting = true; continue; }
+      door.release(this);
+      door.pivot.getWorldPosition(doorPoint);
+      this.sound('close',doorPoint.x,doorPoint.y,doorPoint.z);
+    }
+  }
+
   sweepClear(v, door, opening) {
     for (const fraction of [.23,.50,.76,1]) {
       const p=door.sample(opening,fraction,doorPoint);
@@ -965,7 +979,7 @@ export class VehicleInteractions {
   update(dt, mode, car, input, cameraYaw, solids) {
     const j = this.active;
     if (!j) {
-      if (mode === 'car') this.drivePose(car,dt);
+      if (mode === 'car') { this.drivePose(car,dt); this.shutDoors(car,dt); }
       return false;
     }
     const w = this.walker;
