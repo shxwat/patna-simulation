@@ -130,7 +130,7 @@ export function sprayGarages(scene, world) {
         if (barred === g) { if (!inside) barred = null; return; }
         if (!inside) {
           const [u, v] = local(g, car);
-          if (Math.abs(u) < HW && v < HD + 9 && v > 0 && Math.cos(car.yaw - g.yaw) < 0) on.hint(g, fits(car) ? 'Gaadi andar le jao' : 'Itni badi gaadi andar nahi aayegi');
+          if (Math.abs(u) < HW && v < HD + 9 && v > 0 && Math.cos(car.yaw - g.yaw) < 0) on.hint(g, fits(car) ? 'Drive in to repair' : 'This vehicle is too big for the garage');
           return;
         }
         if (!on.ready || !fits(car) || car.speed > 3.2) return;
@@ -175,7 +175,7 @@ export function sprayGarages(scene, world) {
         if (job.t >= RAISE) {
           g.setDoor(1);
           job.phase = 'leave';
-          on.done('rang wahi');
+          on.done();
         }
       }
     },

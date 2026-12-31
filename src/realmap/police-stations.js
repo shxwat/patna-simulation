@@ -4,7 +4,7 @@
 // The force on the boards is the game's own City Police; the names are those of the quarters.
 import { parkedVehicle } from '../vehicles/vehicle.js';
 import * as THREE from 'three';
-import { A } from '../core/assets.js';
+import { A, pbrTop } from '../core/assets.js';
 import { merge, paint } from '../core/geo.js';
 import { parkedCars } from './digha-parked.js';
 import { LandmarkKit, frame, landmarkMaterials, placeParts, printSheet, takeGround } from './kurji-kit.js';
@@ -63,7 +63,8 @@ function plan(w, d, S) {
   // the entrance: two leaves standing open in front of a lit room
   k.face(S.regions.roomLit, 1.7, 2.35, 0, .45, front + .02);
   for (const s of [-1, 1]) k.box(.07, 2.35, .8, s * .92, .45, front + .42, 0x5a3823);
-  k.box(2, .14, .16, 0, 2.8, front + .08, WHITE).face(S.regions.help, 1.15, .76, 1.95, 1.5, front + .06).face(S.regions.notice, 1.35, .9, -2, 1.35, front + .06);
+  // the boards hang in the middle between two pillars of the verandah
+  k.box(2, .14, .16, 0, 2.8, front + .08, WHITE).face(S.regions.help, 1.15, .76, vw / 3 - .06, 1.5, front + .06).face(S.regions.notice, 1.35, .9, .06 - vw / 3, 1.35, front + .06);
   // windows with their bars; the shade over each of them
   const window = (x, y, z, ry, lit) => {
     const t = new LandmarkKit();
@@ -123,7 +124,7 @@ function paving(F, P, terrain, W) {
   for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
     const a = (i / nx - .5) * w, v = z0 + (z1 - z0) * j / nz, [x, z] = F.at(a, v);
     at.push(a, terrain.at(x, z) - F.y + .022, v);
-    const c = .5 + .05 * Math.sin(i * 2.1 + j * 1.3) + .03 * Math.sin(i * 5.3 - j * 3.7); color.push(c, c * .97, c * .91);
+    const c = .92 + .06 * Math.sin(i * 2.1 + j * 1.3) + .04 * Math.sin(i * 5.3 - j * 3.7); color.push(c, c * .97, c * .91);
   }
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
     if (j === nz - 1) {   // out of the gate only, and never on the road
@@ -141,7 +142,8 @@ export function policeStations(scene, W, terrain) {
   const S = boards(), M = { ...landmarkMaterials(), print: S.material }, plans = new Map(), cars = [];
   Object.assign(S.material, { emissive: new THREE.Color(0xffffff), emissiveMap: S.map, emissiveIntensity: 0 });
   W.nightSet?.push((n) => { S.material.emissiveIntensity = n * .42; });
-  const floor = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .93, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const floor = new THREE.MeshStandardMaterial({ color: 0x9d9990, vertexColors: true, roughness: .93, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  if (A.tex.concrete) pbrTop(floor, A.tex.concrete, 2.4, { k: .6, nor: .4 });
   // the light bar on the roof of a patrol jeep, in the car's own metres
   const vd = A.veh.Bolero, bar = vd && { geometry: merge([[1.2, .05, .26, 0, 0, 0x22252a], [.5, .12, .22, -.3, .05, 0xc01c1c], [.5, .12, .22, .3, .05, 0x2348c8]].map(([w, h, d, x, y, c]) => paint(new THREE.BoxGeometry(w, h, d).translate(x, vd.H + .02 + y + h / 2, -.1), c))),
     material: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .35 }) };

@@ -67,7 +67,7 @@ try {
     g.hp = 100; await window.press('Space'); tick(60); check(g.hp === 100, 'an ordinary jump costs nothing: ' + g.hp);
     const rack = T.rack;
     check(walk(rack.u, rack.v, 1500), 'reaches the parachute rack');
-    check(/Parachute/.test(T.prompt), 'rack prompt: ' + T.prompt);
+    check(/parachute/.test(T.prompt), 'rack prompt: ' + T.prompt);
     const jump = async () => {
       const [px, pz] = foot(-1.1, 0); put(px, pz, T.deck + 1); tick(20);
       check(w.y > T.deck + 0.8, 'stands on the plank: ' + (w.y - T.deck));
@@ -115,7 +115,7 @@ try {
       check(!dive.phase && w.ground, 'lands'); if (g.hp >= 99) soft++; landings.push([g.hp, w.x, w.y, w.z].map((n) => +n.toFixed(1)).join(' '));
       if (run === 3) {   // down on the neighbour's roof: a way to the street is offered
         check(w.y > T.ground + 6, 'lands on a roof: ' + w.y);
-        tick(40); check(/neeche/.test(T.prompt), 'stairs from the roof: ' + T.prompt);
+        tick(40); check(/stairs down/.test(T.prompt), 'stairs from the roof: ' + T.prompt);
         await window.press('KeyF'); await steps(90);
         check(Math.abs(w.y - W.terrainAt(w.x, w.z)) < 1.2, 'stairs lead to the street: ' + w.y);
       }
@@ -219,7 +219,7 @@ try {
     }
     check(roof, 'there is a roof nearby');
     put(roof.x, roof.z, roof.y); tick(40);
-    check(Math.abs(w.y - roof.y) < 0.3 && /neeche/.test(T.prompt), 'a way off the roof is offered: ' + T.prompt);
+    check(Math.abs(w.y - roof.y) < 0.3 && /stairs down/.test(T.prompt), 'a way off the roof is offered: ' + T.prompt);
     await window.press('KeyF'); tick(90);
     check(!T.travelling && w.y < roof.y - 4 && Math.abs(w.y - W.terrainAt(w.x, w.z)) < 1.2, 'and it leads to the ground: ' + (w.y - W.terrainAt(w.x, w.z)));
     { let best = 0; for (const yaw of [0, 1.57, 3.14, 4.71]) { const x = w.x, z = w.z; for (let i = 0; i < 60; i++) { g.camS.yaw = yaw; g.camS.uYaw = 0; tick(1, ['KeyW']); } best = Math.max(best, Math.hypot(w.x - x, w.z - z)); }

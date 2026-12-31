@@ -39,6 +39,7 @@ import { viewportPoint, viewportSize } from './core/game-viewport.js';
 import { riderAvatar } from './vehicles/two-up.js';
 import { Traffic } from './vehicles/traffic.js';
 import { createOfficerEyes } from './pedestrians/officer-face.js';
+import { animatePortrait } from './pedestrians/portraits.js';
 import { Crowd } from './people/crowd.js';
 import { LifeFX } from './world/drive-life.js';
 import { PlayerVehicle, Walker, RECOVERY_SECONDS } from './gameplay/player.js';
@@ -406,15 +407,16 @@ async function translated(materials) {
 // early as the lights are known. Stand-ins go to the compiler: three.js shares programs by what is in them, and the real
 // materials stay untouched until prewarm() below, whatever is still done to them on the way.
 const standIns = new Map();
+// A copy made like the original, property by property. An object with the material as its prototype, or one put together in
+// any other way, has a shape of its own in the browser's eyes, and the renderer reads all materials slower from then on.
+function copyOf(material) {
+  const copy = new material.constructor();
+  for (const key of Object.keys(material)) copy[key] = key === '_listeners' ? undefined : material[key];
+  return copy;
+}
 function compileAhead() {
   const standIn = (material) => {
-    // A copy made like the original, property by property. An object with the material as its prototype, or one put together in
-    // any other way, has a shape of its own in the browser's eyes, and the renderer reads all materials slower from then on.
-    if (!standIns.has(material)) {
-      const copy = new material.constructor();
-      for (const key of Object.keys(material)) copy[key] = key === '_listeners' ? undefined : material[key];
-      standIns.set(material, copy);
-    }
+    if (!standIns.has(material)) standIns.set(material, copyOf(material));
     return standIns.get(material);
   };
   // the lamp in the player's home and the player's headlights come later (player-home.js, player.js); every lit program counts them
@@ -932,6 +934,37 @@ function nearestEnterable() {
   }
   return best;
 }
+// A vehicle that is taken over is drawn on its own, tyres and all, and not as one of the many in traffic: other programs. The
+// card needs up to 0.7 s for those, and the picture stood still for it. They are asked for as the player comes near the first
+// of a kind. The copies stay, so the programs do too.
+const rehearsed = new Set();
+let rehearseIn = 0;
+function rehearse() {
+  if (!warming || --rehearseIn > 0) return;
+  rehearseIn = 20;
+  let next = null, near = 7;
+  const look = (v) => {
+    const d = Math.hypot(v.x - walker.x, v.z - walker.z);
+    if (d < near && !rehearsed.has(v.variant) && !v.gone && !v.locked && supportsInteraction(v) && A.veh[v.variant] && TYPES[v.type] && sameLevel(walker.y, 1.6, v)) { near = d; next = v; }
+  };
+  for (const v of traffic.near(walker.x, walker.z, 9)) if (v.speed <= AI_TAKE_SPEED) look(v);
+  for (const v of world.parked) if (v.parked) look(v);
+  for (const v of world.parkedBikes || []) look(v);
+  if (!next) return;
+  rehearsed.add(next.variant);
+  const double = new PlayerVehicle(scene, next.type, next.variant, { plateId: vehiclePlate(next), paint: next.pcol, detailed: !quality.low });
+  const copies = new Map(), meshes = [];
+  double.group.traverse((o) => {
+    if (!o.isMesh) return;
+    const own = (material) => { if (!copies.has(material)) copies.set(material, copyOf(material)); return copies.get(material); };
+    meshes.push(Object.create(o, { material: { value: Array.isArray(o.material) ? o.material.map(own) : own(o.material) } }));
+  });
+  compileForScene({ traverse: (see) => meshes.forEach(see), traverseVisible() {} }).then(() => {
+    // what another material keeps alive as well needs no copy
+    for (const copy of copies.values()) if (renderer.properties.get(copy).currentProgram?.usedTimes > 1) copy.dispose();
+  });
+  double.dispose();
+}
 // What the F prompt calls the vehicle: the model for cars, the kind for two- and three-wheelers.
 const MODEL_NAMES = { Motorbike_02: 'scooter', Motorbike_03: 'motorbike', Auto: 'auto', Erick: 'e-rickshaw' };
 const takeLabel = (n) => {
@@ -1429,7 +1462,7 @@ const garageJob = {
     // Nobody saw the car leave: a patrol already at the door is not fooled.
     if (police && !police.detained && !police.active.some((u) => Math.hypot(u.x - car.x, u.z - car.z) < 45)) police.clear();
   },
-  done(name) { hud.toast('Gaadi ekdum nayi · ' + name, 3); },
+  done() { hud.toast('Good as new', 3); },
   left() { camS.yaw = mode === 'car' ? car.yaw : walker.yaw; camS.uYaw = camS.uPitch = 0; camS.init = false; },
 };
 function serveGarage(dt) {
@@ -1935,6 +1968,7 @@ function step(dt, draw = true, present = true) {
   } else {
     const n = tower?.prompt || tower?.airborne ? null : nearestEnterable();
     hud.prompt(tower?.prompt || (n && !police.detained && !interactions.active ? takeLabel(n) : ''));
+    if (started && !police.detained && !interactions.active) rehearse();
   }
   vitals.update(dt);
   hud.instruments(dt, mode === 'car' ? car : null, mode === 'car' ? engineState(car, t) : 'ok', quality.low ? 30 : 14);
@@ -2437,6 +2471,15 @@ async function prewarm() {
     const cloth = mesh.isMesh && clothOf(tpl, mesh.material.name); if (!cloth) return;
     undressed.push([mesh, mesh.material]); mesh.material = dressedMaterial(mesh.material, cloth, tpl.palettes[0]);
   });
+  // The older rigs move their eyes and mouth only as a whole person, for one with another program: seen first when a rider is
+  // knocked off his bike.
+  for (const tpl of rigs) if (tpl.portrait && !tpl.pedestrian) {
+    const meshes = [];
+    tpl.root.traverse((mesh) => { if (mesh.isSkinnedMesh) meshes.push(mesh); });
+    const worn = meshes.map((mesh) => mesh.material);
+    animatePortrait({ tpl, meshes });
+    meshes.forEach((mesh, i) => { if (mesh.material !== worn[i]) undressed.push([mesh, worn[i]]); });
+  }
   const homes = rigs.map((p) => p.root.position.clone());
   rigs.forEach((p, i) => { p.root.position.set((i % 12 - 6) * 1.1, -1.5, -6 - Math.floor(i / 12) * 1.4); guests.add(p.root); });
   camera.add(guests); scene.add(camera);

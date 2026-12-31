@@ -146,8 +146,8 @@ export function biscomaunTower(scene, world, game) {
       const strong = game.hurt(r.hurt);
       if (r.canopy && !strong) {
         game.cheer(walker);
-        game.toast(r.water ? 'Paani me landing! Kinare chaliye' : r.vehicle ? 'Gaadi ki chhat par!' : r.soft ? 'Ekdum makkhan landing!' : 'Zor se lage · Utarte waqt flare kijiye', 3);
-      } else if (!strong && r.hurt > 0) game.toast('Sambhal ke!', 2);
+        game.toast(r.water ? 'Water landing! Swim to the bank' : r.vehicle ? 'Landed on a vehicle!' : r.soft ? 'Smooth landing!' : 'Hard landing · Flare before you touch down', 3);
+      } else if (!strong && r.hurt > 0) game.toast('Careful!', 2);
       return strong;
     },
   };
@@ -211,29 +211,29 @@ export function biscomaunTower(scene, world, game) {
       const canOpen = dive.phase === 'fall' && dive.wearing, gliding = dive.phase === 'canopy' && dive.inflated > 0.9;
       jumpLabel = canOpen ? 'Open' : dive.phase === 'canopy' ? 'Flare' : null;
       glideTime = gliding ? glideTime + dt : 0;
-      if (canOpen) prompt = on.touch ? 'Open · Parachute kholo' : 'Space · Parachute kholo';
+      if (canOpen) prompt = on.touch ? 'Open · Open the parachute' : 'Space · Open the parachute';
       // Asked for when it works: brakes pulled any higher are spent before the ground is there.
-      else if (gliding && dive.air.altitude < Math.max(7.5, -dive.velocity.y * 1.6)) prompt = on.touch ? 'Flare · Ab dabao!' : 'S / Space · Ab flare karo!';
-      else if (gliding && glideTime < 6) prompt = on.touch ? 'Stick · Modo, aage tez, peeche dheere' : 'A / D · Modo   W · Tez neeche   S · Dheere';
+      else if (gliding && dive.air.altitude < Math.max(7.5, -dive.velocity.y * 1.6)) prompt = on.touch ? 'Flare · Now!' : 'S / Space · Flare now!';
+      else if (gliding && glideTime < 6) prompt = on.touch ? 'Stick · Turn, forward faster, back slower' : 'A / D · Turn   W · Dive   S · Slow down';
       return { used: true };
     }
     if (on.wasted) return null;
     const marker = onMarker();
     if (marker) {
-      travel(marker.to, marker !== markers[0] ? '' : dive.wearing ? 'Biscomaun ki chhat · Parapet se koodo' : 'Biscomaun ki chhat · Parachute uthao, phir koodo');
+      travel(marker.to, marker !== markers[0] ? '' : dive.wearing ? 'Biscomaun rooftop · Jump from the parapet' : 'Biscomaun rooftop · Take a parachute, then jump');
       return { hold: true };
     }
     if (nearRack()) {
-      prompt = 'F · Parachute pehno'; label = 'Pack';
+      prompt = 'F · Put on the parachute'; label = 'Pack';
       if (on.use) {
         dive.wear(true);
         game.sound('seat', walker, 1);
-        game.toast(on.touch ? 'Parapet se koodo · Open se kholo' : 'Parapet se koodo · Space se kholo', 4);
+        game.toast(on.touch ? 'Jump from the parapet · Open to deploy' : 'Jump from the parapet · Space to open', 4);
         return { used: true };
       }
     } else if (roofExit()) {
       stuckOnRoof += dt;
-      if (stuckOnRoof > 0.4) { prompt = 'F · Seedhi se neeche'; label = 'Neeche'; }
+      if (stuckOnRoof > 0.4) { prompt = 'F · Take the stairs down'; label = 'Down'; }
       if (prompt && on.use) {
         const p = openGround(walker.x, walker.z);
         if (p) { travel({ at: [p.x, p.z], y: p.y }, ''); return { used: true }; }
@@ -242,7 +242,7 @@ export function biscomaunTower(scene, world, game) {
     // the parapet is chest-high for a jump: Space in front of it climbs up
     if (on.jump && walker.ground && !on.crouch && launch.climb(walker)) { walker.climb = 5.75; jumpLabel = 'Climb'; }
     const [u, v] = at(), close = Math.abs(u) < 26 && v > 0 && v < 34 && Math.abs(walker.y - ground) < 3;
-    if (close && !wasNear && !hinted) { hinted = true; game.toast('Biscomaun · Peele marker me jao, seedha chhat par', 4); }
+    if (close && !wasNear && !hinted) { hinted = true; game.toast('Biscomaun · Step into the yellow marker to go to the roof', 4); }
     wasNear = close;
     return null;
   }
@@ -688,7 +688,7 @@ function airChip() {
   el.id = 'airChip';
   el.style.display = 'none';
   const cell = (name, unit) => `<span><b></b><small> ${unit}</small><em>${name}</em></span>`;
-  el.innerHTML = cell('Unchai', 'm') + cell('Raftaar', 'km/h');
+  el.innerHTML = cell('Height', 'm') + cell('Speed', 'km/h');
   (document.getElementById('hud') || document.body).append(el);
   const [h, v] = el.querySelectorAll('b');
   let shown = false, a = '', b = '';

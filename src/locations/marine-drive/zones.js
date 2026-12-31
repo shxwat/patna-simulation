@@ -9,7 +9,7 @@ export function installZones(W, { osm, river, streets, maidanRing, index }) {
     (p) =>
       /market|maidan|chowk|hospital|college|university|park|stadium|mandir|masjid|gurudwara|church|museum|court|secretariat|bhawan|bhavan|golambar|\bmor\b|club/i.test(
         p.n
-      ) && p.n.length < 34
+      ) && !/badminton|tennis|basketball|volleyball/i.test(p.n) && p.n.length < 34
   );
   // the named street under the player (Bailey Road, Ashok Rajpath, Fraser Road...): 40 m cells of segments,
   // sticky while still on it so a cross street at a junction does not flicker the banner
@@ -63,6 +63,8 @@ export function installZones(W, { osm, river, streets, maidanRing, index }) {
     if (maidanContains(maidanRing, x, z)) return 'Gandhi Maidan';
     const landmark = W.landmarkAt?.(x, z);
     if (landmark) return landmark.n;
+    // the station the player is let go from is called the same on the banner as in the message
+    for (const s of W.policeStations || []) if (Math.hypot(s.x - x, s.z - z) < 24) return s.name;
     let gb = null,
       gd = 420;
     for (const g of ghatNames) {
@@ -73,6 +75,9 @@ export function installZones(W, { osm, river, streets, maidanRing, index }) {
       }
     }
     if (gb) return gb.n;
+    const road = roadAt(x, z);
+    // on the riverfront road itself, not a school behind the trees
+    if (!road && index.about(x, z) < 40) return 'J.P. Ganga Path';
     let lb = null,
       ld = 450;
     for (const p of landmarks) {
@@ -82,7 +87,6 @@ export function installZones(W, { osm, river, streets, maidanRing, index }) {
         lb = p;
       }
     }
-    const road = roadAt(x, z);
     if (road) return lb && ld < 260 ? `${road} · ${lb.n}` : road;
     if (lb) return lb.n;
     let pb = null,
@@ -94,7 +98,7 @@ export function installZones(W, { osm, river, streets, maidanRing, index }) {
         pb = p;
       }
     }
-    return pb ? pb.n : index.about(x, z) > 1500 ? 'Patna' : 'JP Ganga Path';
+    return pb ? pb.n : index.about(x, z) > 1500 ? 'Patna' : 'J.P. Ganga Path';
   };
 
   return { places, ghatNames };

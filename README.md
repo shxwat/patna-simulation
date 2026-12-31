@@ -24,7 +24,7 @@
 - **Living streets.** Cars, bikes, autos, e-rickshaws, buses and trucks keep to their lanes and signals. People walk, shop, shelter from rain and run from trouble.
 - **Vehicles that behave like vehicles.** Each has its own weight, grip and engine. They dent, roll over and burn. Drive into a garage to have one repaired.
 - **Police that chase.** Wanted levels, patrols and arrest. You are released at the nearest police station.
-- **On foot too.** Walk, run, climb Golghar, take any vehicle, or jump from the tower with a parachute.
+- **On foot too.** Walk, run, visit Golghar, take any vehicle, or jump from the tower with a parachute.
 - **Day, night and weather.** Sunset, monsoon and winter fog, or the live weather in Patna.
 
 Playing as a guest saves in the browser. Signing in with Google keeps the save with the account. The game needs a computer: phones and tablets get a message for now.
