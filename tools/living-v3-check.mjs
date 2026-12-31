@@ -20,6 +20,11 @@ assert.equal(nav.route(paths[0],-10,paths[1],2),null);
 nav.blocked.set(paths[200],{s:25,until:15});
 assert.equal(nav.route(paths[0],1,paths[259],50,10),null);
 assert.equal(nav.route(paths[0],1,paths[259],50,16).turns.length,259);
+// A short street that hangs loose is closed to traffic from the start. One with a lane near its end is not, nor a long one.
+const street=(x,len)=>({open:true,len,n:len,sample:(s,out)=>Object.assign(out,{x,y:0,z:s,yaw:0}),nearest:(_,z)=>Math.max(0,Math.min(len,z))});
+const loose=[street(0,78),street(500,78),street(512,400),street(1000,300)],ends=new Navigation({paths:loose});
+while(ends.endCursor<loose.length) ends.warm();
+assert.deepEqual(loose.map(p=>!!p.blind),[true,false,false,false]);
 const sim={traffic,dispatch:{nav},t:20};
 sim.fares=new Fares(sim);
 const trips=new Journeys(sim), m=mind('owner'),seat={driver:false};

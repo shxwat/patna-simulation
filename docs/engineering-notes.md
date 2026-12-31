@@ -41,6 +41,14 @@ A second visit made three small requests and downloaded no assets. The aim of 40
 
 **A fast screen.** The simulation always runs at 60 Hz and every picture interpolates between two ticks, so game speed and physics are the same at 40, 80 or 120 pictures a second.
 
+**Eighty pictures that shook.** A picture that takes 10 ms on a 120 Hz screen stays for one refresh, the next for two. On average that is 80 a second, and it shakes. `keepBeat` in [`src/main.js`](../src/main.js) holds every picture for the same number of refreshes, at most a 60th of a second. It tries a faster beat only when the page's own thread has room for it. The switch is *Even frames*; the 120 FPS preset does without.
+
+**The first look at the map.** Drawing the whole city took 440 ms at the first press of M. It is now drawn about a millisecond per frame once play has settled, and in larger pieces behind "Loading map…" when M comes earlier. [`src/ui/fullmap.js`](../src/ui/fullmap.js)
+
+**The jeep that closed the crossing.** A patrol sent out again kept the turn it had planned on its last street. That turn never came, so it stood at the end of the new one with everybody behind it. Each round now starts without a plan, and a patrol past its last corner rolls back to it. [`src/sim/dispatch.js`](../src/sim/dispatch.js)
+
+**Cars that twitched in the queue.** A car that backed up took its place along the lane from the nearest sample, so it snapped forward by up to 25 cm. One far from its line was pulled onto it in a single frame. The place now comes from an exact projection, and a sideways step is limited to what the car can drive. [`src/vehicles/traffic.js`](../src/vehicles/traffic.js)
+
 ## Frames per second on a Mac
 
 **More programs than the browser remembers.** Chrome and Safari draw through a Metal layer that keeps about 96 pipelines. A street used 160 to 240 in every picture, so all of them were built anew in every picture. [`src/render/shared-programs.js`](../src/render/shared-programs.js) puts shaders that read the same vertices into one program each while the game loads. A picture now uses 78 to 94.

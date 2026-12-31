@@ -214,22 +214,33 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
   const tiles = new Map();
 
   // ------------------------------------------------------------ data
-  // The OSM files are fetched in the background; decoding and painting wait for the first open.
+  // The OSM files are fetched in the background. The city is decoded and painted a little per frame once the drive has
+  // settled, so that the first M shows the map at once. Opened before that, the rest is done behind "Loading map…".
   let osmP = null;
   const fetchOSM = () => (osmP ||= world.osm ? Promise.resolve(world.osm) : loadOSM());
   function load() {
     if (loading) return loading;
     loading = (async () => {
       const osm = await fetchOSM();
-      prepare(osm.district ? { ...osm, buildings: await osm.mapBuildings() } : osm);
+      D = await spread(prepare(osm.district ? { ...osm, buildings: await osm.mapBuildings() } : osm));
       dirty = true;
     })().catch((e) => { console.error('[fullmap]', e); D = null; loading = null; osmP = null; });
     return loading;
   }
   if (!real && !isIOS) setTimeout(() => fetchOSM().catch(() => { osmP = null; }), 2500);
 
-  function prepare(osm) {
-    const L = osm.land, d = D = { land: L }, src = L.img.data;
+  // Runs a job that yields between small pieces of work: a sliver of each frame in play, most of it while the map waits.
+  let hurry = 0;
+  async function spread(job) {
+    for (;;) {
+      const until = performance.now() + (M.open || hurry ? 24 : 1.2);
+      do { const piece = job.next(); if (piece.done) return piece.value; } while (performance.now() < until);
+      await new Promise((next) => requestAnimationFrame(next));
+    }
+  }
+
+  function* prepare(osm) {
+    const L = osm.land, d = { land: L }, src = L.img.data;
     d.X0 = L.x0; d.X1 = L.x1; d.Z0 = L.z0; d.Z1 = L.z1;
     d.classAt = (x, z) => { const col = Math.floor((z - L.z0) / L.cell), row = L.h - 1 - Math.floor((x - L.x0) / L.cell); return col < 0 || row < 0 || col >= L.w || row >= L.h ? 0 : src[row * L.w + col]; };
     // buildings
@@ -250,6 +261,7 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
           }
         }
         d.bGrid.add({x,z,data,start,end:i},[x0,z0,x1,z1]);
+        yield;
       }
     } else for (const b of osm.buildings) { const p = decodeDm(b[3]); d.bGrid.add({ p }, bbox(p)); }
     // streets
@@ -261,6 +273,7 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
       const it = {p, cls:road.cls, br:+!!road.br, n:road.name, width:road.w};
       d.sGrid.add(it,bbox(p));
       if (it.n && p.length>=4) d.named.push(it);
+      yield;
       if (road.br || road.cls>4) continue;
       // Cache bank crossings only. Check current water depth again when the map opens.
       for (let i=2;i<p.length;i+=2) {
@@ -296,7 +309,7 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
       const a = alongChain(b.p, L, len * .2), e = alongChain(b.p, L, len * .8);
       b.short = d.sGrid.query(Math.min(a.x, e.x) - 4, Math.min(a.z, e.z) - 4, Math.max(a.x, e.x) + 4, Math.max(a.z, e.z) + 4).some((s) => onLine(s.p, a) && onLine(s.p, e));
     }
-    d.landCanvas = landImage(L, d, osm.buildings);
+    d.landCanvas = yield* landImage(L, d, osm.buildings);
     // the J.P. Ganga Path overlays (centreline, compact-drive anchors, setu chains, road and river labels)
     // belong to the corridor locations; another place gets its streets, buildings and named places only
     if (corridor) {
@@ -306,15 +319,14 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
     d.jpL = chainLen(JP_SETU); d.atalL = chainLen(ATAL); d.gsL = chainLen(G_SETU);
     d.gsCross = project({ ...chainAsCenter(G_SETU) }, ANCHORS.at(-1)[1], ANCHORS.at(-1)[2]).s;
     }
-    d.labels = buildLabels(osm, d);
-    // overview canvas (level 0), painted lazily on first open
-    d.base = null;
+    d.labels = yield* buildLabels(osm, d);
+    d.base = yield* overview(d);
     return d;
   }
   // Land cover image (column = z, row 0 = north: the map's own orientation). The OSM landcover has no
   // sand class here, so the Ganga's sandbanks and floodplain are inferred: untagged land reachable from
   // the water without crossing the Ganga Path embankment or built-up blocks, shaded by distance.
-  function landImage(L, d, buildings) {
+  function* landImage(L, d, buildings) {
     const w = L.w, h = L.h, src = L.img.data, n = w * h, cell = L.cell;
     const block = new Uint8Array(n);
     const mark = (x, z, r) => {
@@ -325,22 +337,26 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
     if (buildings instanceof Int16Array) {
       for (const {data,start,end,x,z} of d.bGrid.query(d.X0,d.Z0,d.X1,d.Z1)) {
         for (let i=start;i<end;i+=1+2*data[i]) mark(x+data[i+1]/10,z+data[i+2]/10,2);
+        yield;
       }
     } else for (const b of buildings) { const f = b[3]; mark(f[0] / 10, f[1] / 10, 2); }
-    const MAXD = 190, dist = new Uint16Array(n).fill(65535), q = new Int32Array(n);
+    const BATCH = 16384, MAXD = 190, dist = new Uint16Array(n).fill(65535), q = new Int32Array(n);
     let qh = 0, qt = 0;
     // seed only from the river itself (big connected water bodies), not from city ponds and tanks
     const comp = new Int32Array(n);
     for (let i0 = 0, id = 0; i0 < n; i0++) {
+      if (i0 % BATCH === 0) yield;
       if (src[i0] !== 1 || comp[i0]) continue;
       id++; let h0 = qt, t0 = qt; q[t0++] = i0; comp[i0] = id;
       while (h0 < t0) {
+        if (h0 % BATCH === 0) yield;
         const i = q[h0++], r = (i / w) | 0, c = i - r * w;
         for (const j of [c > 0 ? i - 1 : -1, c < w - 1 ? i + 1 : -1, r > 0 ? i - w : -1, r < h - 1 ? i + w : -1]) if (j >= 0 && src[j] === 1 && !comp[j]) { comp[j] = id; q[t0++] = j; }
       }
       if (t0 - qt > 20000) { for (let k = qt; k < t0; k++) dist[q[k]] = 0; qt = t0; }
     }
     while (qh < qt) {
+      if (qh % BATCH === 0) yield;
       const i = q[qh++], dd = dist[i] + 1; if (dd > MAXD) continue;
       const r = (i / w) | 0, c = i - r * w;
       if (c > 0) visit(i - 1, dd); if (c < w - 1) visit(i + 1, dd); if (r > 0) visit(i - w, dd); if (r < h - 1) visit(i + w, dd);
@@ -349,12 +365,13 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
     const lc = document.createElement('canvas'); lc.width = w; lc.height = h;
     const lg = lc.getContext('2d', { willReadFrequently: true }), id = lg.createImageData(w, h), o = id.data;
     const SAND = [74, 66, 47], FLOOD = [40, 44, 36], LAND = LAND_RGB[0];
+    const shore = Array.from({ length: MAXD + 1 }, (_, far) => {
+      const t = far / MAXD, a = t < .35 ? t / .35 : 1, b = t < .35 ? 0 : (t - .35) / .65;
+      return a < 1 ? SAND.map((v, k) => v + (FLOOD[k] - v) * a * a) : FLOOD.map((v, k) => v + (LAND[k] - v) * b * b);
+    });
     for (let i = 0; i < n; i++) {
-      let c = LAND_RGB[src[i]] || LAND;
-      if (src[i] === 0 && dist[i] !== 65535) {
-        const t = Math.min(1, dist[i] / MAXD), a = t < .35 ? t / .35 : 1, b = t < .35 ? 0 : (t - .35) / .65;
-        c = a < 1 ? SAND.map((v, k) => v + (FLOOD[k] - v) * a * a) : FLOOD.map((v, k) => v + (LAND[k] - v) * b * b);
-      }
+      if (i % BATCH === 0) yield;
+      const c = src[i] === 0 && dist[i] !== 65535 ? shore[Math.min(MAXD, dist[i])] : LAND_RGB[src[i]] || LAND;
       o[i * 4] = c[0]; o[i * 4 + 1] = c[1]; o[i * 4 + 2] = c[2]; o[i * 4 + 3] = 255;
     }
     lg.putImageData(id, 0, 0);
@@ -389,8 +406,8 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
     const dx = x - c.x[bi], dz = z - c.z[bi];
     return { s: c.s[bi] + dx * c.tx[bi] + dz * c.tz[bi], u: dx * c.tz[bi] - dz * c.tx[bi] };
   }
-  function centreAt(s) {
-    const c = D.center; s = Math.max(0, Math.min(c.s[c.n - 1], s));
+  function centreAt(s, c = D.center) {
+    s = Math.max(0, Math.min(c.s[c.n - 1], s));
     let lo = 0, hi = c.n - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (c.s[m] <= s) lo = m; else hi = m; }
     const t = (s - c.s[lo]) / ((c.s[hi] - c.s[lo]) || 1), L = (a) => a[lo] + (a[hi] - a[lo]) * t;
     const tx = L(c.tx), tz = L(c.tz), l = Math.hypot(tx, tz) || 1;
@@ -425,14 +442,14 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
   }
 
   // ------------------------------------------------------------ labels
-  function buildLabels(osm, d) {
+  function* buildLabels(osm, d) {
     const out = [];
     const add = (o) => out.push(o);
     if (corridor) {
     for (const [t, x, z] of ZONE_LABELS) add({ t, x, z, kind: 'zone', pri: 0, kMin: 0 });
     // river names out on the water
     for (const s of [2600, 6000, 9600, 12900, 16200, 19500]) {
-      const c = centreAt(s); let run = 0, found = null;
+      const c = centreAt(s, d.center); let run = 0, found = null;
       for (let u = 40; u < 3000; u += 30) {
         const x = c.x + c.tz * u, z = c.z - c.tx * u;
         if (d.classAt(x, z) === 1) { if (++run === 12) { found = { x, z }; break; } } else run = 0;
@@ -440,7 +457,7 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
       if (found) add({ t: 'RIVER  GANGA', x: found.x, z: found.z, kind: 'river', pri: 1, kMin: 0, ang: -Math.atan2(c.tx, c.tz) });
     }
     // roads and bridges
-    for (const s of [2000, 4300, 7900, 11300, 14600, 18000]) { const c = centreAt(s); add({ t: 'J.P. GANGA PATH', x: c.x - c.tz * 70, z: c.z + c.tx * 70, kind: 'road', pri: 1, kMin: .08, ang: -Math.atan2(c.tx, c.tz) }); }
+    for (const s of [2000, 4300, 7900, 11300, 14600, 18000]) { const c = centreAt(s, d.center); add({ t: 'J.P. GANGA PATH', x: c.x - c.tz * 70, z: c.z + c.tx * 70, kind: 'road', pri: 1, kMin: .08, ang: -Math.atan2(c.tx, c.tz) }); }
     const mid = (p, L, f) => alongChain(p, L, L.at(-1) * f);
     for (const [t, x, z, kMin] of LANDMARKS) add({ t, x, z, kind: 'spot', pri: kMin < .3 ? 1.5 : 2.5, kMin });
     for (const [t, p, L, f] of [['JP SETU', JP_SETU, d.jpL, .55], ['JP SETU', JP_SETU, d.jpL, .1], ['JP SETU', JP_SETU, d.jpL, .3], ['JP SETU', JP_SETU, d.jpL, .8], ['MAHATMA GANDHI SETU', G_SETU, d.gsL, .6], ['ATAL PATH FLYOVER', ATAL, d.atalL, .45]]) {
@@ -473,6 +490,7 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
       add({ t: placeName(p.n), x: p.x, z: p.z, kind: 'poi', v, pri: big ? 3 : 4, kMin: big ? .35 : .7 });
     }
     for (const s of d.named) {
+      yield;
       // a long road carries its name all along, thinned out when drawn, a short one in its middle.
       // A name typed in small letters is a mapper's own description: the road's proper name goes
       // first, and so it does over the name of a flyover above it.
@@ -487,12 +505,12 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
   }
 
   // ------------------------------------------------------------ static painting
-  function paint(c, zA, xTop, mpp, w, h, lvl) {
+  function* paint(D, c, zA, xTop, mpp, w, h, lvl) {
     c.setTransform(1 / mpp, 0, 0, 1 / mpp, -zA / mpp, xTop / mpp);   // draw (z, -x) in metres
     c.fillStyle = PAL.land; c.fillRect(zA, -xTop, w * mpp, h * mpp);
     c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high';
     c.drawImage(D.landCanvas, D.Z0, -D.X1, D.Z1 - D.Z0, D.X1 - D.X0);
-    if (lvl) drawBank(c, zA, xTop, mpp, w, h);
+    if (lvl) drawBank(D, c, zA, xTop, mpp, w, h);
     const x0 = xTop - h * mpp - 60, x1 = xTop + 60, z0 = zA - 60, z1 = zA + w * mpp + 60;
     // buildings
     c.fillStyle = lvl === 0 ? '#252b35' : PAL.bld;
@@ -511,6 +529,7 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
         c.fill();
         if (lvl===2) c.stroke();
         c.beginPath();
+        yield;
       } else {
         const p=b.p;
         c.moveTo(p[1],-p[0]);
@@ -539,9 +558,10 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
           for (const p of paths) line(p);
           c.lineWidth = (pass === 0 ? wpx + (lvl ? 2.2 : 1.2) : wpx) * mpp;
           c.strokeStyle = pass === 0 ? PAL.casing : PAL.streets[cls]; c.stroke();
+          yield;
         }
       }
-      if (br === 0) drawJP(c, mpp, lvl, line);
+      if (br === 0) drawJP(D, c, mpp, lvl, line);
     }
     // rails first, then major bridges / flyovers: the road of JP Setu runs on top of its tracks
     const roadsB = D.bridges.filter((b) => b.k === 'road' && !b.short), rails = D.bridges.filter((b) => b.k !== 'road');
@@ -560,7 +580,7 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
   }
   // The land cover has 8 m cells, which show as steps along the river once the map is zoomed in. Where a tile has a
   // bank in it, the cells are smoothed into one line and the water is painted up to that.
-  function drawBank(c, zA, xTop, mpp, w, h) {
+  function drawBank(D, c, zA, xTop, mpp, w, h) {
     const L = D.land, cell = L.cell, src = L.img.data;
     const c0 = Math.floor((zA - L.z0) / cell) - 4, r0 = Math.floor((L.x1 - xTop) / cell) - 4;
     const cw = Math.ceil(w * mpp / cell) + 9, ch = Math.ceil(h * mpp / cell) + 9, n = cw * ch;
@@ -604,7 +624,7 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
     c.drawImage(land, z, x, cw * cell, ch * cell);
     c.drawImage(water, zA, -xTop, w * mpp, h * mpp);
   }
-  function drawJP(c, mpp, lvl, line) {
+  function drawJP(D, c, mpp, lvl, line) {
     for (const pass of [0, 1]) {
       c.strokeStyle = pass ? PAL.link : PAL.jpCase;
       for (const [metres, paths] of D.linkWidths) {
@@ -620,12 +640,11 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
       c.lineWidth = (pass ? wpx : wpx + [1.6, 2.6, 3][lvl]) * mpp; c.strokeStyle = pass ? PAL.jp : PAL.jpCase; c.stroke();
     }
   }
-  function ensureBase() {
-    if (D.base) return;
+  function* overview(D) {
     const mpp = LEVELS[0].mpp, w = Math.ceil((D.Z1 - D.Z0) / mpp), h = Math.ceil((D.X1 - D.X0) / mpp);
     const b = document.createElement('canvas'); b.width = w; b.height = h;
-    paint(b.getContext('2d'), D.Z0, D.X1, mpp, w, h, 0);
-    D.base = b;
+    yield* paint(D, b.getContext('2d'), D.Z0, D.X1, mpp, w, h, 0);
+    return b;
   }
   function tile(lvl, i, j) {
     const key = lvl * 1e6 + i * 1000 + j; let t = tiles.get(key);
@@ -634,7 +653,8 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
   }
   function makeTile(lvl, i, j) {
     const mpp = LEVELS[lvl].mpp, T = TILE * mpp, cv = document.createElement('canvas'); cv.width = cv.height = TILE;
-    paint(cv.getContext('2d'), D.Z0 + i * T, D.X1 - j * T, mpp, TILE, TILE, lvl);
+    const job = paint(D, cv.getContext('2d'), D.Z0 + i * T, D.X1 - j * T, mpp, TILE, TILE, lvl);
+    while (!job.next().done);
     tiles.set(lvl * 1e6 + i * 1000 + j, cv);
     while (tiles.size > MAX_TILES) tiles.delete(tiles.keys().next().value);
   }
@@ -698,7 +718,6 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
   let pending = [];
   function render() {
     if (!D) return;
-    ensureBase();
     const k = view.k, devMpp = 1 / (k * dpr);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.fillStyle = PAL.land; g.fillRect(0, 0, W, H);
@@ -1078,10 +1097,14 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
   trapFocus(root, () => M.open);
 
   // Called from the game step. Returns true while the map is open (the sim is paused).
+  let begun = 0;
   M.step = (once, keys) => {
     if (once.has('KeyM')) { once.delete('KeyM'); M.toggle(); }
     else if (M.open && once.has('Escape')) { once.delete('Escape'); close(); }
-    if (!M.open) return false;
+    if (!M.open) {
+      if (real && !loading && performance.now() - (begun ||= performance.now()) > 6000) load();
+      return false;
+    }
     if (D) {
       if (once.has('KeyC') || once.has('Space')) centreOnMe();
       if (once.has('KeyT')) { travelThere(); if (!M.open) return true; }
@@ -1120,7 +1143,7 @@ export function createFullMap({ real, police, living, world, scene, hud, getFocu
   M.toReal = (x, z, yaw) => D && toReal(x, z, yaw);
   M.toGame = (x, z) => D && toGame(x, z);
   M.setWaypoint = setWaypoint; M.clearWaypoint = clearWaypoint;
-  M.ready = () => load();
+  M.ready = async () => { hurry++; try { await load(); } finally { hurry--; } };
   M.view = view;
   M.setView = (cx, cz, k) => { if (cx != null) { view.cx = cx; view.cz = cz; } if (k) view.k = k; clampView(); dirty = true; };
   return M;

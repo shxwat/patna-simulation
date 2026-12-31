@@ -56,7 +56,7 @@ export class Dispatch {
   }
   spawn(at, medical, focus, obstacles) {
     const path = at.path || this.traffic.paths[at.lane];
-    if (!path || path.bikesOnly || path.residential || path.len < 100) return;
+    if (!path || path.bikesOnly || path.residential || path.blind || path.len < 100) return;
     let u = this.pool.find((q) => !q.active && q.medical === medical);
     if (!u && this.pool.filter((q) => q.medical === medical).length >= (medical ? 1 : 2)) return;
     const pose = { dims: u?.dims || { W: 2, L: 4.7, H: 2.1 } };
@@ -96,6 +96,16 @@ export class Dispatch {
         backAt: 0,
         checkAt: 0,
         reachable: false,
+        // Nothing of its last round: a turn kept from another street never came, and it stood at the end of this one.
+        plan: null,
+        progress: 0,
+        wayAt: 0,
+        waiting: 0,
+        lost: 0,
+        onScene: false,
+        lead: null,
+        passing: null,
+        yieldTo: null,
       });
       u.model.group.visible = true;
       return u;
@@ -382,12 +392,21 @@ export class Dispatch {
     } else {
       u.job = null;
       u.jobId = 0;
-      if (!u.progress && !u.plan?.onward) u.plan = null;
+      if (!u.progress && (!u.plan?.onward || u.plan.turns[0].path !== path || path.open && u.s > u.plan.turns[0].from + 0.01)) u.plan = null;
       // Its street runs out: on into the next one, like everybody else.
       if (!u.plan && path.open && path.len - u.s < 55 && t >= (u.wayAt || 0)) {
         u.wayAt = t + 2;
         const way = this.traffic.wayOn(u, path) || this.traffic.wayOn(u, path, true);
         if (way) u.plan = { turns: [way], onward: true };
+        else if (path.len - u.s < 12 && u.speed < 0.2 && !u.person && !u.yieldTo && !(u.backT > 0) && t >= (u.backAt || 0)) {
+          // Past its last corner, after a call at the very end of a street: back to where it can turn off.
+          let run = 7;
+          for (const exit of this.nav.exits(path)) if (u.s - exit.from < 12) run = Math.min(run === 7 ? 15 : run, Math.max(7, u.s - exit.from + 3));
+          u.backLeft = run;
+          u.backT = run / 0.85 + 1;
+          u.backAt = t + u.backT + 4;
+          u.wayAt = 0;
+        }
       }
       if (!u.plan && path.open) speed = Math.min(speed, Math.sqrt(4 * Math.max(0, path.len - u.s - 9)));
     }
@@ -525,7 +544,7 @@ export class Dispatch {
     return true;
   }
   update(t, dt, focus, obstacles, solids, scene) {
-    if (this.nav.buildCursor < this.traffic.paths.length && frameBudget.take(Job.graph)) this.nav.warm();
+    if (this.nav.endCursor < this.traffic.paths.length && frameBudget.take(Job.graph)) this.nav.warm();
     if (t >= this.regional.next && frameBudget.take(Job.regional)) this.regional.update(t, focus);
     if (t >= this.next) {
       this.next = t + 0.7;

@@ -26,7 +26,7 @@ export class Navigation {
       peak: 0,
       failures: {},
     };
-    this.buildCursor = 0;
+    this.buildCursor = this.endCursor = 0;
     traffic.paths.forEach((p, i) => {
       if (p && !p.residential) this.index.set(p, i);
     });
@@ -117,15 +117,48 @@ export class Navigation {
     this.links.clear();
     this.incoming.clear();
     this.regions.clear();
-    this.buildCursor = 0;
+    this.buildCursor = this.endCursor = 0;
   }
   warm() {
     const paths = this.traffic.paths;
     // one long road through the city can take many milliseconds, a lane almost none
-    for (const until = performance.now() + .7; this.buildCursor < paths.length && performance.now() < until;) {
+    const until = performance.now() + .7;
+    while (this.buildCursor < paths.length && performance.now() < until) {
       const p = paths[this.buildCursor++];
       if (this.index.has(p)) this.exits(p);
+      if (p?.nearest) this.bounds(p);
     }
+    while (this.buildCursor === paths.length && this.endCursor < paths.length && performance.now() < until) {
+      const p = paths[this.endCursor++];
+      if (this.stops(p)) p.blind = true;
+    }
+  }
+  bounds(p) {
+    const box = (p.box = { x0: Infinity, z0: Infinity, x1: -Infinity, z1: -Infinity }), at = {};
+    for (let s = 0; ; s += 8) {
+      p.sample(Math.min(s, p.len), at);
+      box.x0 = Math.min(box.x0, at.x); box.x1 = Math.max(box.x1, at.x);
+      box.z0 = Math.min(box.z0, at.z); box.z1 = Math.max(box.z1, at.z);
+      if (s >= p.len) return;
+    }
+  }
+  // The map leaves a few short pieces of street hanging: no corner on them and no other lane as close to their last
+  // metres as onward() looks. Whoever drove in stood at the end for good with a queue behind. Known from the start,
+  // nobody is sent there. A long one keeps its traffic: that leaves it out of sight.
+  stops(p) {
+    if (!p?.open || !p.box || p.mainline || p.len < 34 || p.len > 130 || !this.index.has(p) || this.exits(p).length) return false;
+    const reach = 27, at = {}, near = {};
+    for (const short of [4, 14, 28]) {
+      p.sample(p.len - 1.5 - short, at);
+      for (const q of this.traffic.paths) {
+        const b = q?.box;
+        if (!b || q === p || q.autoStand || at.x < b.x0 - reach || at.x > b.x1 + reach || at.z < b.z0 - reach || at.z > b.z1 + reach) continue;
+        q.sample(q.nearest(at.x, at.z, q.len / 2, q.n), near);
+        // The lane beside it that runs the same way ends there as well.
+        if (distance(at, near) < reach && Math.abs(at.y - near.y) <= 0.9 && !(q.open && q.len - q.nearest(at.x, at.z, q.len / 2, q.n) < short + 30 && Math.cos(near.yaw - at.yaw) > 0.9)) return false;
+      }
+    }
+    return true;
   }
   // Coarse directed reachability. Each record bounds the last departure
   // metre from which the goal could be reached. Ignore temporary obstructions

@@ -554,12 +554,25 @@ export class Traffic {
     return false;
   }
 
+  // The metre of the lane exactly abreast of a point, from one close to it. path.nearest() knows half metres only. A car
+  // that moved by itself and kept such a metre was drawn up to 25 cm off with its next step along the lane, and one that
+  // kept the old metre while it squeezed past somebody leapt by all it had gathered, up to 4 m.
+  footOn(path, x, z, s) {
+    const q = this._foot ||= {};
+    for (let k = 0; k < 2; k++) {
+      path.sample(s, q);
+      const on = s + (x - q.x) * Math.sin(q.yaw) + (z - q.z) * Math.cos(q.yaw);
+      s = path.open ? Math.max(0, Math.min(path.len, on)) : path.wrap(on);
+    }
+    return s;
+  }
+
   // Nose against the car it was steering round: roll back, straightening up, to take a longer run at it.
   backUp(v, path, dt, obstacles) {
     const x = v.x, z = v.z, y = v.y, d = .85 * dt;
     if (v.turnProgress > .025) return this.backTurn(v, d, obstacles);
     if (v.turnProgress) {   // out of the corner again: on back along the street it came from
-      v.s = path.nearest(v.x, v.z, v.turnEdge.from, 12);
+      v.s = this.footOn(path, v.x, v.z, path.nearest(v.x, v.z, v.turnEdge.from, 12));
       const q = path.sample(v.s, this._leaveAt ||= {});
       v.lat = (v.x - q.x) * Math.cos(q.yaw) - (v.z - q.z) * Math.sin(q.yaw) - v.latOff;
       v.pyaw = q.yaw; v.turnProgress = v.turnAside = 0; v.turnEdge = null;
@@ -574,7 +587,7 @@ export class Traffic {
     const around = this.near(x, z, 18, this._backNear ||= []);
     if (yaw !== v.yaw && (around.some(into) || obstacles.some(into))) yaw = v.yaw;
     v.x -= Math.sin(yaw) * d; v.z -= Math.cos(yaw) * d;
-    const s = path.nearest(v.x, v.z, v.s, 8), q = path.sample(s, this._backAt ||= {});
+    const s = this.footOn(path, v.x, v.z, path.nearest(v.x, v.z, v.s, 8)), q = path.sample(s, this._backAt ||= {});
     v.y = q.y || 0;
     const tail = this._backTail ||= {}; tail.dims = v.dims; tail.yaw = yaw; tail.y = v.y;
     tail.x = v.x; tail.z = v.z;
@@ -1044,19 +1057,21 @@ export class Traffic {
 
   // On a straight street the lane's line may lead into the flank of somebody alongside, who is drawn to the same line.
   // The one refused that step drives on beside the other, a little further out if there is room, instead of standing.
-  keepAbreast(v, path, obstacles, skin, previous, x, z, yaw) {
+  keepAbreast(v, path, ds, obstacles, skin, previous, x, z, yaw) {
     const b = this.blocker;
     if (!b?.dims || this.age - v.stillAt < 1.5 || v.change < 1) return false;
     const side = (b.x - x) * Math.cos(yaw) - (b.z - z) * Math.sin(yaw), ahead = (b.x - x) * Math.sin(yaw) + (b.z - z) * Math.cos(yaw);
     if (Math.abs(side) < (v.dims.W + b.dims.W) * .3 || Math.abs(ahead) > (v.dims.L + b.dims.L) / 2) return false;
-    const on = this._abreast ||= {}, step = Math.hypot(v.x - x, v.z - z);
+    const on = this._abreast ||= {}, step = Math.min(ds, Math.hypot(v.x - x, v.z - z));
     const fx = Math.sin(yaw), fz = Math.cos(yaw), out = -Math.sign(side) * step;
     on.dims = v.dims; on.y = v.y; on.yaw = yaw;
     for (const k of [.3, 0]) {
       on.x = x + fx * step + fz * out * k; on.z = z + fz * step - fx * out * k;
       if ((k && this.local && !this.local.clearAt(on)) || !this.roomAt(on, obstacles, skin, true, previous)) continue;
       v.x = on.x; v.z = on.z; v.yaw = yaw; v.steer = 0;
+      v.s = this.footOn(path, v.x, v.z, v.s);
       const q = path.sample(v.s, this._abreastAt ||= {});
+      v.pyaw = q.yaw;
       v.lat = (v.x - q.x) * Math.cos(q.yaw) - (v.z - q.z) * Math.sin(q.yaw) - v.latOff;
       return true;
     }
@@ -1076,7 +1091,7 @@ export class Traffic {
     if (v.backT > 0 || this.age < (v.backAt || 0)) return;
     // From exactly where it stands, so nothing jumps. Too far off the lane or too much across it, the steering could
     // not hold that: roll back some more first.
-    const s = path.nearest(v.x, v.z, edge.from, 12), q = path.sample(s, this._leaveAt ||= {});
+    const s = this.footOn(path, v.x, v.z, path.nearest(v.x, v.z, edge.from, 12)), q = path.sample(s, this._leaveAt ||= {});
     const side = (v.x - q.x) * Math.cos(q.yaw) - (v.z - q.z) * Math.sin(q.yaw);
     if (v.turnProgress * len > .6 && (Math.abs(side) > 4 || Math.abs(angleDelta(v.yaw, q.yaw)) > .7)) { v.leaving = null; return; }
     v.s = s; v.lat = side - v.latOff;
@@ -1179,7 +1194,9 @@ export class Traffic {
       e += Math.sin(angleDelta(mid, v.pyaw)) * ds;
     }
     // never wander more than a lane off its line, never point across the road
-    e = THREE.MathUtils.clamp(e, want - 4.5, want + 4.5);
+    // (one that already stands further off comes back by steering: it is not pulled over)
+    const most = Math.max(4.5, Math.abs(prevOff - want));
+    e = THREE.MathUtils.clamp(e, want - most, want + most);
     const rel = THREE.MathUtils.clamp(angleDelta(yaw, v.pyaw), -0.75, 0.75);
     v.yaw = v.pyaw + rel;
     v.lat = e - v.latOff;
@@ -1513,7 +1530,7 @@ export class Traffic {
       const facing = v.leadKind === 'side' && v.lead.lead === v && v.lead.leadKind === 'side' && v.speed < 1 && v.lead.speed < .2 &&
         Math.cos(v.yaw - v.lead.yaw) <= .91 && Math.max(v.stuck, v.lead.stuck) > 3;
       // Something that does not drive off stands on the way round the corner.
-      if (v.turnProgress && v.turnEdge && v.leadKind === 'obs' && leadV < .3 && v.lead && v.lead.active === undefined && v.speed < .4 &&
+      if (v.turnProgress && v.turnEdge && v.leadKind === 'obs' && leadV < .3 && v.lead && (v.lead.active === undefined || v.lead.stalled > 5) && v.speed < .4 &&
           !v.yieldTo && this.age - v.stillAt > 6) this.leaveTurn(v, path);
       const givesWay = facing && (v.gap < v.lead.gap || (v.gap === v.lead.gap && v.id > v.lead.id));
       if (facing && !givesWay) safe = Math.max(safe, .72);
@@ -1686,7 +1703,7 @@ export class Traffic {
         stood.x=oldX; stood.y=oldY; stood.z=oldZ; stood.yaw=oldYaw; stood.dims=v.dims;
         walled = this.local.clearAt(stood);
       }
-      if (walled || !(this.roomAt(v, obstacles, skin, true, previous) || (!turning && this.keepAbreast(v, path, obstacles, skin, previous, oldX, oldZ, oldYaw)))) {
+      if (walled || !(this.roomAt(v, obstacles, skin, true, previous) || (!turning && this.keepAbreast(v, path, ds, obstacles, skin, previous, oldX, oldZ, oldYaw)))) {
         if (turning) this.edgeOver(v);
         if (this.contactStep) {   // paint on paint: count it as standing, or neither of them ever thinks of backing off
           v.braking=true; v.refused=this.age; v.refusedBy=this.blocker;

@@ -2142,6 +2142,20 @@ function measureRefresh(raw) {
   for (const hz of [240, 165, 144, 120, 100, 90, 75, 72, 60, 50, 48, 30]) { const e = Math.abs(1 / hz - median); if (e < error) { error = e; best = 1 / hz; } }
   refresh = best;
 }
+// A picture that takes 10 ms on a 120 Hz screen is shown for 8 ms, then for 17, then for 8: that shakes, whatever the
+// average says. So each picture is held for the same number of refreshes, never for longer than a 60th of a second.
+// More of them are tried again only once this thread has time for it, less and less often when that fails.
+const beat = { every: 1, uneven: 0, called: 0, since: 0, tried: -1e9, wait: 20000 };
+function keepBeat(now) {
+  const most = settings.even && !fast ? Math.max(1, Math.floor((1 / 60 + .0004) / refresh)) : 1, own = ownTime / sampleCount / 1000;
+  const next = beat.every > most ? most
+    : beat.uneven > sampleCount * .12 && beat.every < most ? beat.every + 1
+    : beat.every > 1 && own < refresh * (beat.every - 1) * .62 && now - beat.since > beat.wait ? beat.every - 1 : beat.every;
+  if (next > beat.every && now - beat.tried < 4000) beat.wait = Math.min(240000, beat.wait * 2);
+  if (next < beat.every) beat.tried = now;
+  if (next !== beat.every) { beat.every = next; beat.since = now; }
+  beat.uneven = 0;
+}
 let padStart = false;
 // An exception inside one frame must not stop the loop (a frozen picture with no message). A frame that
 // keeps failing shows the crash screen instead of repeating the error sixty times a second.
@@ -2159,6 +2173,9 @@ function frame(now) {
   }
 }
 function playFrame(now) {
+  const between = (now - beat.called) / 1000; beat.called = now;
+  if (between > 0 && between < .30 && !document.hidden) measureRefresh(between);
+  if (beat.every > 1 && started && !menu.open && now - last < refresh * (beat.every - .5) * 1000) { requestAnimationFrame(frame); return; }
   const raw = Math.max(0, (now - last) / 1000); last = now;
   const start = !!gamepad()?.buttons[9]?.pressed;
   if (start && !padStart && !career?.open && started && !fullmap.open) menu.toggle();
@@ -2167,13 +2184,13 @@ function playFrame(now) {
   if (redraw) { redraw = false; if (menu.open && started && !contextLost) drawFrame(0); }
   // paused: the last frame stays on screen and nothing is simulated or drawn
   if (!started || raw === 0 || career?.open || menu.open || contextLost) { requestAnimationFrame(frame); return; }
-  // Present on every available refresh. Simulation stays fixed at 60 Hz
-  // and advanceSimulation interpolates between ticks on faster displays.
+  // Simulation stays fixed at 60 Hz, advanceSimulation interpolates
+  // between ticks on faster displays.
   const dt = Math.min(.055, raw);
   if (raw < .30 && !document.hidden) {
-    measureRefresh(raw);
     if (!sampleStart) sampleStart = now;
     sampleCount++;
+    if (raw > refresh * (beat.every + .5)) beat.uneven++;
     if (raw > (fast ? Math.max(1/120, refresh) : !quality.high ? 1/60 : Math.max(1/60, refresh)) + .001) lateFrames++;
     // Pressure also spaces out reflection updates and reduces distant work.
     const windowMs = quality.low ? 750 : 1000;
@@ -2210,6 +2227,7 @@ function playFrame(now) {
       if (Math.abs(next - renderScale) > (quality.ultra ? .02 : .035)) {
         renderScale = next; applyRenderScale(false); lastChange = now;
       }
+      keepBeat(now);
       sampleStart = now; sampleCount = lateFrames = ownTime = 0;
     }
   }
@@ -2613,7 +2631,7 @@ if (Q.has('capture') || Q.has('debug')) {
   window.__press = (c) => once.add(c);
   window.__game = { scene, shared, slim, living, get career(){return career;}, get car() { return car; }, get mode() { return mode; }, traffic, walker, world, weather, camS, camera, renderer, crowd, life, police, get hp() { return hp; }, set hp(v) { hp = v; }, interactions, get jack() { return interactions.active; }, get parked() { return parked; }, fullmap,
     // rx-light: headless camera checks (move the camera, refresh the shadow box, render with post)
-    city, ENV, sun, post, sound, get story() { return story; }, playStory: (id, options) => startStory(id, options), get pacing() { return { limited, halfRate: false, refresh, renderScale, budget: quality.budget }; },
+    city, ENV, sun, post, sound, get story() { return story; }, playStory: (id, options) => startStory(id, options), get pacing() { return { limited, halfRate: beat.every > 1, every: beat.every, refresh, renderScale, budget: quality.budget }; },
     setSceneryFocus(point) {
       if (!Q.has('capture')) return;
       if (point) hideArms();

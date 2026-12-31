@@ -27,6 +27,7 @@ const percent = (value) => Math.round(value * 100) + '%';
 const SETTINGS = {
   graphics: ['Graphics', [
     ...(fullscreen.available ? [['fullscreen', 'Fullscreen', 'The city fills the screen when you play. Alt + Enter changes it at any time.']] : []),
+    ['even', 'Even frames', 'On a fast screen, shows every picture for the same time. Off: as many pictures as possible. The 120 FPS preset always does that.'],
     ['laptop', 'Laptop mode', 'Runs cooler and quieter, with a smaller crowd. For Low and Balanced.'],
     ['ao', 'Ambient occlusion', 'Soft shade where things meet: under cars, along walls, in corners.'],
     ['bloom', 'Bloom', 'How far bright lights glow, most of all at night.', 0, 1.6, .05],
