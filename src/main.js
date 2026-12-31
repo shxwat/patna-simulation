@@ -392,7 +392,15 @@ function compileForScene(object, into = scene) {
   const previous = renderer.getRenderTarget();
   renderer.setRenderTarget(post ? sceneTarget : null);
   // three polls for programs that a lost context never finishes; warming up is optional, so stop waiting
-  try { return Promise.race([renderer.compileAsync(object, camera, into), lost]); } finally { renderer.setRenderTarget(previous); }
+  try { return Promise.race([translated(renderer.compile(object, camera, into)), lost]); } finally { renderer.setRenderTarget(previous); }
+}
+// renderer.compileAsync() waits like this too, but trips over materials that a restored context has forgotten.
+async function translated(materials) {
+  for (;;) {
+    for (const material of materials) if (renderer.properties.get(material).currentProgram?.isReady() !== false) materials.delete(material);
+    if (!materials.size) return;
+    await new Promise((done) => setTimeout(done, 10));
+  }
 }
 // The graphics card translates programs by itself while the city around them is still being made, so they are asked for as
 // early as the lights are known. Stand-ins go to the compiler: three.js shares programs by what is in them, and the real

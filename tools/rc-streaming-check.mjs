@@ -62,7 +62,7 @@ const checks = {
     const v = await visit((file) => /models\/traffic\.glb/.test(file) ? { status: 404 } : undefined), at = Date.now();
     const text = await v.settled();
     assert.match(text, /Couldn’t load/); assert.match(text, /retry/i);
-    assert.ok(Date.now() - at < 15000);
+    assert.ok(Date.now() - at < 15000, `the message took ${Date.now() - at} ms`);
     await v.close();
   },
   async offline() {

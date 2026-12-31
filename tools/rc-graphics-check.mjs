@@ -16,7 +16,7 @@ const common = '&capture&debug&mode=custom&simSeed=77&q=balanced&traffic=48' ;
 async function open(query) {
   const { browser, context } = await launch({ width: 1280, height: 720 });
   await context.addInitScript(() => { let n = 77; Math.random = () => ((n = (Math.imul(n, 1664525) + 1013904223) >>> 0) / 4294967296); });
-  const { page, errors } = await openPage(context, query + common, { sourceRoot: process.env.PATNA_BASE || undefined });
+  const { page, errors } = await openPage(context, query + common + '&slim=0', { sourceRoot: process.env.PATNA_BASE || undefined });
   await page.waitForFunction(() => window.__step, null, { timeout: 180000 });
   return { browser, page, errors };
 }
