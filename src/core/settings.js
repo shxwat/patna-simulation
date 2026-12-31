@@ -3,7 +3,7 @@
 const KEY = 'gangapath.settings.v1';
 const DEFAULTS = { quality: 'auto', laptop: null, ao: true, bloom: 1, grain: true, shake: 1, sensitivity: 1, volume: 0.8, sound: true, estimatedBuildings: true, fullscreen: true };
 const RANGES = { bloom: [0, 1.6], shake: [0, 1], sensitivity: [.3, 2.2], volume: [0, 1] };
-const QUALITIES = ['auto', 'low', 'balanced', 'high', 'ultra'];
+const QUALITIES = ['auto', 'low', 'balanced', 'performance', 'high', 'ultra'];
 
 function store() {
   try { const s = window.localStorage; s.getItem(KEY); return s; } catch { return null; }

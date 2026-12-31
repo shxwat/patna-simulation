@@ -147,6 +147,7 @@ The houses, the facade atlas (windows, grills, shutters, signboards, brick, tin)
 ## Code
 
 - `lib/addons/GTAOPass.js`, `Pass.js`, `GTAOShader.js`, `PoissonDenoiseShader.js`, `CopyShader.js`, `SimplexNoise.js`: three.js r170 examples (MIT). GTAOPass is patched to accept an external depth buffer without its own normal pass.
+- `lib/addons/libs/meshopt_simplifier.module.js`, `meshopt_encoder.module.js`: [meshoptimizer](https://github.com/zeux/meshoptimizer) 1.3 by Arseny Kapoulkine (MIT).
 ## Road realism kit (rx-road)
 - Poly Haven (CC0), in `assets/tex/road/` (2k, recompressed; rough maps 1k): asphalt_pit_lane (asphalt aggregate), aerial_asphalt_01 (macro wear, cracks and patches), concrete_wall_008 (barriers, kerbs, viaduct concrete, sign pedestals), dry_ground_01 (median earth). The asphalt shader also reuses coast_sand_01 and the median shader reuses grass_ground.
 - Fonts (SIL Open Font License 1.1, licence texts in `assets/fonts/`): Noto Sans Devanagari (Noto Project Authors) and Overpass (Delve Withrington, Dave Bailey, Thomas Jockin), used for the highway signs. The menus use Teko (The Teko Project Authors) and Hind (Indian Type Foundry), under the same licence.

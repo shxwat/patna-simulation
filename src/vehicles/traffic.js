@@ -194,6 +194,7 @@ export class Traffic {
       v.seats = []; v.active = true; v.lift = A.veh[v.variant].lift;
       (byVar[v.variant] ||= []).push(v);
     }
+    this.units = new Set(); this.unitsAfar = new Map();   // patrols and ambulances, and their far batches
     this.groups = [];
     // everybody on and in the vehicles: two-up.js and seat-crew.js
     this.crew = new SeatCrew(scene, this.vehicles.filter((v) => v.type === 'bike').length, this.vehicles.reduce((n, v) => n + v.seats.length, 0), quality);
@@ -1932,7 +1933,7 @@ export class Traffic {
     this.nextDetailScan = this.age + 0.17;
     const focalPixels = innerHeight / (2 * Math.tan(THREE.MathUtils.degToRad(this.cam.fov * .5)));
     const minPx = this.quality.ultra ? 64 : 104;
-    const maxN = this.quality.ultra ? 8 : Math.max(1, 5 - (this.quality.budget || 0));
+    const maxN = this.quality.ultra ? 8 : this.quality.fast ? 2 : Math.max(1, 5 - (this.quality.budget || 0));
     const scored = (this._detailScored ||= []);
     scored.length = 0;
     for (let i = 0; i < candidates.length; i++) {
@@ -2006,11 +2007,38 @@ export class Traffic {
 
   // A patrol or an ambulance has a model of its own. Its tyres go on the drawn road like those of the traffic.
   showUnit(u, clock) {
+    this.units.add(u);
     const cam = this.cam?.position, d = cam ? Math.hypot(u.x - cam.x, u.y - cam.y, u.z - cam.z) : Infinity;
     const y = u.y + this.surfaceOffset(u, d), own = u.pitch;
     u.pitch = (own || 0) + this.surfacePitch;
     u.model.showTraffic(u, this.night, clock, 1, y);
     u.pitch = own;
+  }
+
+  // Far down the road the cabin, the doors and the crew of such a model come to a few pixels, in twenty draw calls. There
+  // it is drawn as the traffic's far cars are, all of them together, and only the light bar stays its own.
+  showUnitsAfar(cam, night) {
+    for (const u of this.units) {
+      const { model } = u, seen = model.group.visible && model.group.parent, { position, quaternion } = model.group;
+      const d = seen ? position.distanceTo(cam.position) : 0;
+      const far = d > (u.afar ? 410 : 420) && !u.dead && !u.wreck && A.veh[model.variant]?.far;
+      if (!far) { if (u.afar) { for (const part of u.afar) part.visible = part !== u.seat || !u.condition?.blown; u.afar = null; } continue; }
+      if (!u.afar) {
+        u.afar = [...model.chassis.children, ...model.body.children].filter((o) => o !== model.body && o !== u.bar && o.visible);
+        for (const part of u.afar) part.visible = false;
+      }
+      let group = this.unitsAfar.get(far);
+      if (!group) this.unitsAfar.set(far, group = this.batch(this.scene, far, 24, false));
+      if (group.n >= 24) continue;
+      const slot = group.n++, { W, H, L } = u.dims, lift = far.lift * H / far.H;
+      this._e.set(model.slope || 0, 0, 0); this._q.setFromEuler(this._e).premultiply(quaternion);
+      this._p.copy(position); this._p.y += lift;
+      group.parts[0].setMatrixAt(slot, this._carTransform.compose(this._p, this._q, this._s.set(W / far.W, H / far.H, L / far.L)));
+      group.paint[0]?.setColorAt(slot, u.pcol);
+      const lamps = lampLevels(night, u.braking, this._level ||= {});
+      group.head?.setColorAt(slot, this._color.setScalar(lamps.head));
+      group.tail?.setColorAt(slot, this._color.setScalar(lamps.tail));
+    }
   }
 
   // alpha blends each moving vehicle between its last two ticks (see src/core/interp.js)
@@ -2076,8 +2104,8 @@ export class Traffic {
       }
       const detail = this.details.get(v);
       const useDetail = detail && detail._warmed;
-      const cutoff = this.paths[v.lane]?.localSpeed ? (this.quality.low ? 38 : 57)
-        : this.quality.ultra ? 205 : this.quality.high ? 145 : this.quality.low ? 58 : this.quality.limited ? 78 : 118;
+      const cutoff = this.paths[v.lane]?.localSpeed ? (this.quality.low ? 38 : this.quality.fast ? 40 : 57)
+        : this.quality.fast ? 46 : this.quality.ultra ? 205 : this.quality.high ? 145 : this.quality.low ? 58 : this.quality.limited ? 78 : 118;
       // Keep simulation density unchanged under load. Switch distant cars
       // to their lightweight mesh earlier, with hysteresis at the boundary.
       const lodRange = this.quality.high ? cutoff : cutoff * (1 - .125 * load);
@@ -2160,6 +2188,7 @@ export class Traffic {
       }
       if (blend) { v.x = simX; v.y = simY; v.z = simZ; v.yaw = simYaw; v.pitch = simPitch; v.roll = simRoll; v.wrot = simRot; }
     }
+    this.showUnitsAfar(cam, night);
     const upload = (attr, count) => {
       if (!attr || !count) return;
       attr.clearUpdateRanges();

@@ -1434,13 +1434,13 @@ export class Crowd {
     // respond to pressure. Keep nearby motion detailed and use the
     // existing cards for distant people, without changing simulation.
     this.pool.limit = this.quality.low ? this.pool.capacity - load * 4
-      : this.quality.limited ? 26 - load * 5 : Math.max(20, this.pool.capacity - load * 9);
-    this.pool.shadowRange = this.quality.limited ? 16 - load * 2 : 19;
+      : this.quality.fast ? 13 - load : this.quality.limited ? 26 - load * 5 : Math.max(20, this.pool.capacity - load * 9);
+    this.pool.shadowRange = this.quality.fast ? 11 : this.quality.limited ? 16 - load * 2 : 19;
     this.pool.nearPose = 18 - load * 2;
     this.pool.midPose = 34 - load * 3;
     this.pool.farPose = 36 - load * 3;
     this.pool.budgetMs = 4 - load * .65;
-    const nearRange = this.quality.ultra ? 74 : this.quality.high ? 58 - load*6 : this.quality.low ? 30 - load*3 : this.quality.limited ? 34 - load*5 : 48 - load*9;
+    const nearRange = this.quality.ultra ? 74 : this.quality.high ? 58 - load*6 : this.quality.low ? 30 - load*3 : this.quality.fast ? 17 - load*2 : this.quality.limited ? 34 - load*5 : 48 - load*9;
     const activeRange = camera.position.y > 32 ? 0 : nearRange;
     const dir = camera.getWorldDirection(this._dir ||= new THREE.Vector3());
     const flat = Math.hypot(dir.x, dir.z);
@@ -1483,8 +1483,8 @@ export class Crowd {
     // Keep active reactions and nearby traffic at full simulation rate.
     // Only calm background walkers use longer steps under frame pressure.
     const load = this.quality.high ? 0 : this.quality.budget || 0;
-    const near = this.quality.limited ? 30 - load * 5 : SIM_NEAR - load * 12;
-    const mid = this.quality.limited ? 65 - load * 8 : SIM_MID - load * 20;
+    const near = this.quality.limited || this.quality.fast ? 30 - load * 5 : SIM_NEAR - load * 12;
+    const mid = this.quality.limited || this.quality.fast ? 65 - load * 8 : SIM_MID - load * 20;
     let every = !calm || d2 < near * near ? 1
       : d2 < mid * mid && !(this.world.chunks?.lodAt(p.x, p.z) > 0) ? 2 : 4 + load;
     if (every === 1 && calm && d2 > 15 * 15 && camera) {   // close by but behind the camera: every 2nd frame

@@ -280,6 +280,8 @@ function* readAhead(texture, size) {
   A.renderer.readRenderTargetPixelsAsync(target, 0, 0, small.w, small.h, small.data).then(() => {
     if (!pixels.has(image)) pixels.set(image, small);
   }).catch(() => {}).finally(() => { there = true; target.dispose(); });
+  // three.js leaves its buffer bound while it waits; pixelsOf() would fail meanwhile and keep a black picture for good
+  const gl = A.renderer.getContext(); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
   yield 'copy';
   while (!there) yield WAIT;
 }

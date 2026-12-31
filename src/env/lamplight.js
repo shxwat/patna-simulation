@@ -5,7 +5,8 @@ import { LIGHT } from './city-life.js';
 // third pole, so people, carts and walls stood black on a lit pavement. Every lit material therefore also knows the
 // nearest lamps as plain numbers: light thrown back by the road and the walls around a lamp, and for lamps without
 // a real light a soft stand-in for its direct light. The numbers are shared by reference, so a lamp changing hands
-// never touches a program, and with the lamps off the loop ends on its first test.
+// never touches a program, and with the lamps off nothing is added up. The loop has no way out in its middle: with a break,
+// continue or return in it, Apple's compiler gives up on leaving out hidden pixels where programs are joined (shared-programs.js).
 export const LAMP_POOLS = 12;
 const pools = new Float32Array(LAMP_POOLS * 4);   // x, y, z, strength: flat, as it goes to every material
 export const BOUNCE = .5, DIRECT = .6;
@@ -18,17 +19,18 @@ export function installLamplight() {
   const chunks = THREE.ShaderChunk, ambient = 'vec3 irradiance = getAmbientLightIrradiance( ambientLightColor );';
   chunks.lights_pars_begin = `uniform vec4 streetLamps[${LAMP_POOLS}];
     vec3 lamplight(vec3 viewPosition, vec3 viewNormal) {
-      if (streetLamps[0].w <= 0.) return vec3(0.);
-      vec3 at = cameraPosition + (vec4(viewPosition, 0.) * viewMatrix).xyz, up = (vec4(viewNormal, 0.) * viewMatrix).xyz;
       float sum = 0.;
-      for (int i = 0; i < ${LAMP_POOLS}; i++) {
-        vec4 lamp = streetLamps[i];
-        if (lamp.w <= 0.) break;
-        vec3 way = lamp.xyz - at;
-        float far = dot(way, way);
-        if (far > 1600.) continue;
-        float reach = 1. - far * far / 2560000.;
-        sum += lamp.w * reach * reach * pow(max(far, 12.), -.7) * (.68 + (dot(up, way) > 0. ? .32 : .58) * dot(up, way) * inversesqrt(max(far, .01)));
+      if (streetLamps[0].w > 0.) {
+        vec3 at = cameraPosition + (vec4(viewPosition, 0.) * viewMatrix).xyz, up = (vec4(viewNormal, 0.) * viewMatrix).xyz;
+        for (int i = 0; i < ${LAMP_POOLS}; i++) {
+          vec4 lamp = streetLamps[i];
+          vec3 way = lamp.xyz - at;
+          float far = dot(way, way);
+          if (lamp.w > 0. && far <= 1600.) {
+            float reach = 1. - far * far / 2560000.;
+            sum += lamp.w * reach * reach * pow(max(far, 12.), -.7) * (.68 + (dot(up, way) > 0. ? .32 : .58) * dot(up, way) * inversesqrt(max(far, .01)));
+          }
+        }
       }
       #ifdef INDOORS
         sum *= .15;

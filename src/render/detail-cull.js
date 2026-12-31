@@ -6,7 +6,7 @@ import { ShadowBodies } from './shadow-bodies.js';
 // Door handles, number plates and shop signs keep their own draw calls all the way
 // to the horizon. Skip a mesh for one render when it covers less than a pixel of
 // the full canvas. Visibility is restored afterwards, so game code never sees it.
-const MIN_PIXELS = .7;
+const MIN_PIXELS = .7, COARSE = 2;   // a thing smaller than this isn't drawn; the second for the 120 FPS preset
 const GLOW = 3;             // lamps can bloom while smaller than a pixel
 const SHADOW_REACH = 220;   // no caster this far away can reach the sun's shadow map
 const PER_FRAME = 48;       // scene children examined per frame for new or replaced parts
@@ -92,7 +92,8 @@ function sendPoses(renderer, scene, casters) {
 }
 
 export class DetailCull {
-  constructor(tiles) {
+  constructor(tiles, coarse = false) {
+    this.least = coarse ? COARSE : MIN_PIXELS; this.coarse = coarse; this.kept = []; this.turn = 0;
     this.tiles = tiles;
     this.thin = new InstanceThin();
     if (tiles) tiles.thin = this.thin;
@@ -212,10 +213,14 @@ export class DetailCull {
     if (!this.enabled || camera.isArrayCamera || !camera.isPerspectiveCamera) return;
     this.sweep(scene);
     // Scene targets never exceed the canvas, and a reflection face is smaller still.
-    const pixels = renderer.getDrawingBufferSize(this.size).y * camera.projectionMatrix.elements[5] / MIN_PIXELS;
+    const pixels = renderer.getDrawingBufferSize(this.size).y * camera.projectionMatrix.elements[5] / this.least;
     const eye = camera.matrixWorld.elements, ex = eye[12], ey = eye[13], ez = eye[14];
     const sun = this.tiles?.light;
-    this.thin.begin(camera, pixels * MIN_PIXELS / 2, sun, horizon);
+    this.thin.begin(camera, pixels * this.least / 2, sun, horizon);
+    // At 120 pictures a second what was too small or behind a house a moment ago still is: only every second one looks again.
+    const again = this.coarse && (this.turn ^= 1) && this.kept.length && Math.hypot(ex - this.fromX, ez - this.fromZ) < 1;
+    if (again) { for (const mesh of this.kept) if (mesh.visible) { mesh.visible = false; this.hidden.push(mesh); } return; }
+    this.fromX = ex; this.fromZ = ez;
     this.roots.forEach((parts, root) => {
       if (!root.visible) return;
       // a person or a vehicle behind the houses, all of it at once, unless its shadow can be seen
@@ -251,6 +256,7 @@ export class DetailCull {
         this.hidden.push(mesh);
       }
     });
+    if (this.coarse) { this.kept.length = 0; for (const mesh of this.hidden) this.kept.push(mesh); }
   }
 
   end() {

@@ -31,7 +31,7 @@ class Patrol {
   leadV; lost; medical; mind; onScene; open; panelHits; passed; passing; path; patrol; person; phase; pitch;
   plan; playerChase; plumeTime; progress; reachable; refused; refusedBy; remote; retryAt; routeAt; s; skirt;
   slide; stalled; steer; stillAt; stillX; stillZ; stuck; surveyAt; until; vx; vz; waiting; wayAt; wear; wreck; x;
-  y; yaw; yawRate; yieldAt; yieldTo; yieldX; yieldZ; z;
+  y; yaw; yawRate; yieldAt; yieldTo; yieldX; yieldZ; z; afar; bar;
 }
 
 export class Police {
@@ -279,7 +279,7 @@ export class Police {
     } else this.markBolero(model);
     const seat = this.seatDriver(model, !medical);
     model.group.visible = false;
-    const unit = Object.assign(new Patrol(), { service, type: model.type, variant: model.variant, model, seat, lights, pcol, dims:model.dims, speed:0, v:{}, active:false, distance:0 });
+    const unit = Object.assign(new Patrol(), { service, type: model.type, variant: model.variant, model, seat, lights, bar: mount, pcol, dims:model.dims, speed:0, v:{}, active:false, distance:0 });
     if (service==='player') this.units.push(unit);
     return unit;
   }

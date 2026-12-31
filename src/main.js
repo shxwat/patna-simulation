@@ -28,6 +28,8 @@ import { createWeather } from './env/weather.js';
 import { TileBounds } from './render/tile-bounds.js';
 import { DetailCull } from './render/detail-cull.js';
 import { screenEffects } from './render/screen-effects.js';
+import { createSlim } from './render/slim.js';
+import { sharedPrograms } from './render/shared-programs.js';
 import { byShader } from './render/draw-order.js';
 import { skipIdleLights } from './render/light-work.js';
 import { settings, saveSettings, autoQuality, laptopMode, canSave, hasCoarsePointer, isIOS } from './core/settings.js';
@@ -114,13 +116,15 @@ const mobile = hasCoarsePointer() || Q.get('mobile') === '1';
 const automaticQuality = Q.get('mobile') === '1' ? 'low' : autoQuality();
 const preferredQuality = () => settings.quality !== 'auto' ? settings.quality : automaticQuality;
 const profile = Q.get('q') ?? preferredQuality();
-const qualityName = ['low', 'balanced', 'ultra'].includes(profile) ? profile : 'high';
+const qualityName = ['low', 'balanced', 'performance', 'ultra'].includes(profile) ? profile : 'high';
 let lookGain = settings.sensitivity, bloomGain = settings.bloom;
 // Device hints are conservative startup defaults. Browsers that omit them
 // still get the frame-time governor. Explicit High / Ultra stay untouched.
 const laptop = laptopMode();
-const limited = (profile === 'balanced' || profile === 'low') && laptop;
-const quality = { limited, balanced: profile === 'balanced', high: profile !== 'balanced' && profile !== 'low', low: profile === 'low', ultra: profile === 'ultra' };
+// `fast` is Balanced for a 120 Hz screen: the same city and traffic, lighter shapes nearer to the player and a resolution that gives way
+const fast = profile === 'performance', balanced = fast || profile === 'balanced';
+const limited = (balanced || profile === 'low') && laptop;
+const quality = { limited, fast, balanced, high: !balanced && profile !== 'low', low: profile === 'low', ultra: profile === 'ultra' };
 const requestedTraffic = Number(Q.get('traffic') ?? (REAL ? (quality.low || limited ? LOC.traffic?.perLaneLow ?? 44 : LOC.traffic?.perLane ?? 76) : quality.low ? 38 : 62));
 const perLane = Number.isFinite(requestedTraffic) ? Math.max(0, Math.min(144, Math.round(requestedTraffic))) : 58;
 const loadProgress = createLoadingBar();
@@ -141,6 +145,9 @@ try {
 } catch (error) {
   startupFailed(error, 'webgl');
 }
+// Safari and Chrome on a Mac forget a pipeline after 96 others (shared-programs.js); other systems keep them all.
+const shared = /Mac|iPhone|iPad/.test(navigator.platform) && !/Firefox/.test(navigator.userAgent) && Q.get('shared') !== '0' ? sharedPrograms(renderer) : null;
+const slim = createSlim(renderer, fast);
 // The GPU can drop the context (driver reset, sleep, too many tabs). The game pauses and says so; if the
 // browser restores the context three.js rebuilds its GPU state and play continues.
 let contextLost = false, signalLost, lost = new Promise(resolve => { signalLost = resolve; });
@@ -166,7 +173,7 @@ const scenePixelRatio = (pixels) => Math.min(pixelLimit(), Math.sqrt(pixels / (v
 // renderScale is the pixel ratio the world is drawn at. With post-processing the canvas stays at the
 // limit and only the scene target shrinks; without it the canvas itself is resized.
 let renderScale = quality.ultra && usePost ? scenePixelRatio(ULTRA_PIXELS)
-  : quality.balanced && usePost ? scenePixelRatio(limited ? 1250000 : 2200000) : pixelLimit();
+  : quality.balanced && usePost ? scenePixelRatio(limited || fast ? 1250000 : 2200000) : pixelLimit();
 function applyRenderScale(resized) {
   const cap = pixelLimit();
   if (!post) renderer.setPixelRatio(renderScale);
@@ -226,6 +233,8 @@ class CityScene extends THREE.Scene {
     const children = this.children;
     for (let i = 0; i < children.length; i++) {
       const child = children[i];
+      // most of the city: a single piece that stays where it is
+      if (!child.matrixAutoUpdate && !child.matrixWorldNeedsUpdate && !child.children.length) continue;
       if (!child.visible || child.userData.restingPose) continue;
       child.updateMatrixWorld(false);
       // Pool poses change on simulation ticks, not on every display refresh.
@@ -284,7 +293,8 @@ sun.shadow.bias = -0.0002; sun.shadow.normalBias = 0.025;
 scene.add(sun, sun.target);
 if (REAL) {
   scene.tileBounds = new TileBounds(sun);
-  scene.detailCull = new DetailCull(scene.tileBounds);
+  scene.detailCull = new DetailCull(scene.tileBounds, fast);
+  scene.detailCull.thin.slim = slim;
 }
 scene.fog = new THREE.FogExp2(0x0b1018, 0.002);
 
@@ -377,7 +387,7 @@ traffic.wreckHits = (x, z, v) => world.bounds?.(x, z, v.dims.W / 2, false, undef
 // Programs are keyed by where they draw: with post-processing the world goes into a linear HDR target, so
 // compiling against the canvas (sRGB + tone mapping) would build variants that are never used and leave
 // the real ones to compile on first sight. Compile against a target of the same kind instead.
-const sceneTarget = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
+const sceneTarget = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: post ? samples : 0 });
 function compileForScene(object, into = scene) {
   const previous = renderer.getRenderTarget();
   renderer.setRenderTarget(post ? sceneTarget : null);
@@ -443,6 +453,7 @@ bootMark('attached');
 const crowd = REAL ? realLife.crowd : new Crowd(scene, world.stallSpots, world, quality);
 if (crowd.layout) crowd.layout.traffic = traffic;
 const life = REAL ? realLife.life : new LifeFX(scene, world, quality);
+for (const jeep of life.jeeps || []) traffic.units.add(jeep);
 const updateShoes = REAL ? shoeContacts(scene) : null;
 const updateContacts = REAL ? null : streetContacts(scene,world,quality);
 traffic.cam = camera; traffic.people = () => crowd.people;
@@ -1958,7 +1969,9 @@ function releaseSubjects() {
   }
   blendOut(walker);
 }
+let presenting = false;   // the picture itself is being drawn, not what is made ready for it
 function drawFrame(dt = t - presentedTime, alpha = 1) {
+  presenting = false;
   if (fullmap.open) return;
   if (story?.betweenShots) {
     presentedTime = t;
@@ -1979,7 +1992,7 @@ function drawFrame(dt = t - presentedTime, alpha = 1) {
       const moved = (camera.position.x - shadowCamX) ** 2 + (camera.position.z - shadowCamZ) ** 2 > 0.04 || Math.abs(camS.yaw - shadowCamYaw) > 0.015;
       // Laptop mode has one ambient timer above. Still refresh immediately
       // for camera motion and interpolated motion of the player's car.
-      if (moved ? ms - shadowDrawn > 13.5 : !limited && ms - shadowDrawn > 32 * (1 + quality.budget)) {
+      if (moved ? ms - shadowDrawn > (fast ? 24 : 13.5) : !limited && ms - shadowDrawn > 32 * (1 + quality.budget)) {
         shadowCamX = camera.position.x; shadowCamZ = camera.position.z; shadowCamYaw = camS.yaw;
         renderer.shadowMap.needsUpdate = true; shadowDrawn = ms;
       }
@@ -2022,6 +2035,7 @@ function drawFrame(dt = t - presentedTime, alpha = 1) {
   refreshOrder(performance.now());
   scene.siftLast();
   inspector.renderStart();
+  presenting = true;
   if (post) post(scene,camera,weather.wetness,quality.budget);
   else renderer.render(scene,camera);
   if (story?.drawsCamera) story.afterRender(renderer.domElement);
@@ -2052,7 +2066,7 @@ function streetNotice() {
 const carName = (t) => ({ hatch: 'Hatchback', sedan: 'Sedan', suv: 'SUV', auto: 'Auto-rickshaw', bus: 'Bus', truck: 'Truck', bike: 'Motorbike' }[t]);
 
 // React to sustained missed frames. A single streamed model cannot change the resolution.
-let sampleStart = 0, sampleCount = 0, lateFrames = 0, healthyWindows = 0, lastChange = 0;
+let ownTime = 0, sampleStart = 0, sampleCount = 0, lateFrames = 0, healthyWindows = 0, lastChange = 0;
 quality.budget = limited ? 1 : 0;
 const tick = 1/60;
 // The game keeps real time down to ten pictures a second: a slow frame is followed by as many ticks as it lasted. Three are
@@ -2118,7 +2132,7 @@ function playFrame(now) {
     measureRefresh(raw);
     if (!sampleStart) sampleStart = now;
     sampleCount++;
-    if (raw > (!quality.high ? 1/60 : Math.max(1/60, refresh)) + .001) lateFrames++;
+    if (raw > (fast ? Math.max(1/120, refresh) : !quality.high ? 1/60 : Math.max(1/60, refresh)) + .001) lateFrames++;
     // Pressure also spaces out reflection updates and reduces distant work.
     const windowMs = quality.low ? 750 : 1000;
     if (now - sampleStart >= windowMs && sampleCount >= 12) {
@@ -2127,13 +2141,16 @@ function playFrame(now) {
       healthyWindows = missed < .035 ? healthyWindows + 1 : 0;
       const cap = pixelLimit();
       const floor = quality.ultra && post ? Math.min(cap, scenePixelRatio(ULTRA_FLOOR))
+        : fast ? Math.min(cap, Math.max(.5 * cap, scenePixelRatio(700000)))
         : limited ? Math.min(cap, Math.max(.64 * cap, scenePixelRatio(580000)))
         : quality.balanced && post ? Math.min(cap, Math.max(.65 * cap, scenePixelRatio(780000)))
         : Math.min(cap, quality.low ? cap * .7 : post && quality.budget >= 1 ? .82 * Math.min(1,cap) : 1);
       let next = renderScale;
       const tolerance = quality.balanced ? .08 : .12;
       const cooldown = quality.low ? 700 : quality.balanced ? 950 : quality.ultra ? 1200 : 1250;
-      if (missed > tolerance && now - lastChange > cooldown) {
+      // Fewer pixels only help while the card is what the picture waits for, not when this thread fills the frame by itself.
+      const mine = ownTime / sampleCount, waits = !fast || mine < (now - sampleStart) / sampleCount * .85;
+      if (missed > tolerance && waits && now - lastChange > cooldown) {
         quality.budget = Math.min(2, quality.budget + 1);
         // Balanced sheds extra contact shading and distant CPU work first.
         // Keep the native image unless another window misses the budget.
@@ -2151,13 +2168,14 @@ function playFrame(now) {
       if (Math.abs(next - renderScale) > (quality.ultra ? .02 : .035)) {
         renderScale = next; applyRenderScale(false); lastChange = now;
       }
-      sampleStart = now; sampleCount = lateFrames = 0;
+      sampleStart = now; sampleCount = lateFrames = ownTime = 0;
     }
   }
   if (!document.hidden) {
-    frameBudget.begin();
+    const begun = performance.now(); frameBudget.begin();
     try { drawFrame(dt, advanceSimulation(Math.min(.1, raw))); }
     finally { frameBudget.end(); }
+    ownTime += performance.now() - begun;
   }
   else accumulator = 0;
   if (!Q.has('capture')) requestAnimationFrame(frame);
@@ -2253,6 +2271,8 @@ const pause = async () => {
   renderer.getContext().getError(); await breath(); since = performance.now(); wait = Math.min(since - asked, 400);
   return contextLost;
 };
+// Time for the page between pieces of work that don't concern the card
+const breathe = async () => { if (performance.now() - since > 14) { await breath(); since = performance.now(); } };
 async function uploadTextures(progress) {
   const maps = new Set();
   scene.traverseVisible((o) => {
@@ -2301,6 +2321,77 @@ async function uploadSlowly() {
       if (await pause()) return;
     }
   } finally { for (const [o, mask] of masks) o.layers.mask = mask; }
+}
+// Who is not in the street yet, or far away, wears programs the card has translated but not finished. It does that when something
+// is first drawn with them, and in play every one of those held up a picture for 20 to 400 ms. So one example of each is drawn
+// behind the loading screen. `met` holds the programs that have been used.
+const met = new Set();
+function watchPrograms(on) {
+  const gl = renderer.getContext();
+  if (!on) { gl.useProgram = watchPrograms.use; met.clear(); return; }
+  const use = watchPrograms.use = gl.useProgram;
+  gl.useProgram = function (program) { met.add(program); use.call(this, program); };
+}
+async function meetPrograms() {
+  const drawn = [], unmet = [], asked = new Set(), lent = [];
+  const lend = (o, key, value) => { if (o[key] !== value) { lent.push([o, key, o[key]]); o[key] = value; } };
+  scene.traverse((o) => {
+    if (!o.material || !(o.isMesh || o.isPoints || o.isLine || o.isSprite)) return;
+    drawn.push([o, o.layers.mask]);
+    for (const material of [o.material].flat()) {
+      const key = material.uuid + (o.isInstancedMesh ? o.instanceColor ? 2 : 1 : 0);
+      if (asked.has(key) || ![...renderer.properties.get(material).programs?.values() || []].some(({ program }) => !met.has(program))) continue;
+      asked.add(key); unmet.push(drawn.at(-1)); break;
+    }
+  });
+  const target = renderer.getRenderTarget();
+  try {
+    for (const [o] of drawn) o.layers.mask = 0;
+    for (const [o] of unmet) {
+      for (let at = o; at; at = at.parent) { lend(at, 'visible', true); if (at.isLOD) lend(at, 'autoUpdate', false); }
+      lend(o, 'frustumCulled', false);
+      if (o.isInstancedMesh && !o.count) lend(o, 'count', 1);
+    }
+    for (let i = 0, size = Math.ceil(unmet.length / 6); i < unmet.length; i += size) {
+      const some = unmet.slice(i, i + size);
+      for (const [o, mask] of some) o.layers.mask = mask;
+      renderer.setRenderTarget(post ? sceneTarget : null);
+      renderer.render(scene, camera);
+      for (const [o] of some) o.layers.mask = 0;
+      if (await pause()) return;
+    }
+  } finally {
+    renderer.setRenderTarget(target);
+    for (const [o, key, value] of lent.reverse()) o[key] = value;
+    for (const [o, mask] of drawn) o.layers.mask = mask;
+  }
+}
+// The renderer asks for some programs only when it draws: those of the shadows, and of the effects over the finished picture.
+// This goes through a picture without drawing it and has them made ahead, for shared-programs.js to put together.
+function askForPrograms() {
+  const draw = renderer.renderBufferDirect, asked = new Map(), target = renderer.getRenderTarget(), { fog } = scene, hook = scene.onBeforeRender;
+  // What is drawn only once and kept, such as the cards of distant people and the colours of the riders, is made for good.
+  scene.onBeforeRender = (...given) => { const before = presenting; presenting = false; try { hook.apply(scene, given); } finally { presenting = before; } };
+  renderer.renderBufferDirect = (eye, from, geometry, material, object, group) => {
+    if (!presenting) return draw.call(renderer, eye, from, geometry, material, object, group);
+    const shadow = material.isMeshDepthMaterial, into = renderer.getRenderTarget();
+    if (from === scene) return;   // compileForScene() has these
+    const kind = [material.uuid, material.version, material.side, material.map?.uuid, material.alphaTest, object.isInstancedMesh ? object.instanceColor ? 2 : 1 : 0, !!object.isSkinnedMesh, Object.keys(geometry.morphAttributes).length, !!geometry.attributes.color, !into].join();
+    // the renderer lends its own shadow materials from object to object
+    if (!asked.has(kind)) asked.set(kind, { material: shadow && !object.customDepthMaterial ? material.clone() : material, object, into, from: shadow ? scene : from });
+  };
+  try {
+    renderer.shadowMap.needsUpdate = true;
+    drawFrame(0);
+  } finally { renderer.renderBufferDirect = draw; scene.onBeforeRender = hook; renderer.shadowMap.needsUpdate = true; }
+  scene.fog = null;   // there is none in a shadow's picture
+  try {
+    for (const { material, object, into, from } of asked.values()) {
+      const visit = (see) => see(Object.create(object, { material: { value: material } }));
+      renderer.setRenderTarget(into);
+      renderer.compile({ traverse: visit, traverseVisible() {} }, camera, from || scene);
+    }
+  } finally { scene.fog = fog; renderer.setRenderTarget(target); }
 }
 async function prewarm() {
   const shown = [], unculled = [];
@@ -2359,6 +2450,13 @@ async function prewarm() {
   try {
     await fed;
     const compiled = compileForScene(scene);
+    for (const mesh of depthSamples.values()) mesh.castShadow=true;
+    if (shared && post) {
+      if (world.houses?.examples) compileForScene(world.houses.examples);
+      for (const [mesh, material] of undressed) compileForScene(Object.assign(new THREE.Group(), { traverse: (see) => see(Object.create(mesh, { material: { value: material } })), traverseVisible() {} }));
+      askForPrograms();
+    }
+    await shared?.gather(breathe);
     await uploadTextures((part) => loadProgress(.97 + .005 * part, 'Preparing the city'));   // while the card translates
     await compiled;
     if (FADE_MATS.size) {
@@ -2367,12 +2465,14 @@ async function prewarm() {
       const fadeGrp = new THREE.Group();
       for (const fm of FADE_MATS) fadeGrp.add(new THREE.Mesh(dummyGeo, fm));
       scene.add(fadeGrp);
-      await compileForScene(fadeGrp, scene);
+      const faded = compileForScene(fadeGrp, scene);
+      await shared?.gather(breathe);
+      await faded;
       scene.remove(fadeGrp);
       dummyGeo.dispose();
     }
     renderer.setRenderTarget(sceneTarget);
-    for (const mesh of depthSamples.values()) mesh.castShadow=true;
+    watchPrograms(true);
     await chunks.quietly(() => briefly(uploadSlowly));
     renderer.setRenderTarget(sceneTarget);
     renderer.shadowMap.needsUpdate = true;
@@ -2460,7 +2560,7 @@ if (Q.has('capture') || Q.has('debug')) {
   };
   window.__advance = advanceSimulation;
   window.__press = (c) => once.add(c);
-  window.__game = { scene, living, get career(){return career;}, get car() { return car; }, get mode() { return mode; }, traffic, walker, world, weather, camS, camera, renderer, crowd, life, police, get hp() { return hp; }, set hp(v) { hp = v; }, interactions, get jack() { return interactions.active; }, get parked() { return parked; }, fullmap,
+  window.__game = { scene, shared, slim, living, get career(){return career;}, get car() { return car; }, get mode() { return mode; }, traffic, walker, world, weather, camS, camera, renderer, crowd, life, police, get hp() { return hp; }, set hp(v) { hp = v; }, interactions, get jack() { return interactions.active; }, get parked() { return parked; }, fullmap,
     // rx-light: headless camera checks (move the camera, refresh the shadow box, render with post)
     city, ENV, sun, post, sound, get story() { return story; }, playStory: (id, options) => startStory(id, options), get pacing() { return { limited, halfRate: false, refresh, renderScale, budget: quality.budget }; },
     setSceneryFocus(point) {
@@ -2489,6 +2589,9 @@ async function settle(limit, play = false) {
   const { houses } = world, until = performance.now() + limit, nextFrame = () => new Promise(requestAnimationFrame);
   const tickOnce = () => { step(1 / 60, false); drawFrame(1 / 60); };   // one picture for a tick, as in play
   houses.rush = play ? 70 : 24;   // while loading, only this draws: fewer pictures of the half-built street
+  // What still comes brings programs of its own. They are put together before anything is drawn with them.
+  const draw = renderer.renderBufferDirect, together = play && shared && post;
+  if (together) renderer.renderBufferDirect = function (eye, from, geometry, material, ...more) { if (from !== scene && !material.isMeshDepthMaterial) draw.call(this, eye, from, geometry, material, ...more); };
   try {
     let quiet = 0;
     do {
@@ -2500,6 +2603,13 @@ async function settle(limit, play = false) {
     // The motorbike riders of the streamed people: who is not made here is made in the first seconds of play. Most of it is
     // waiting for the card to hand back a picture, so nothing is drawn meanwhile.
     while (play && traffic.crew.tailoring && performance.now() < until && !contextLost) { traffic.crew.tailor(20); await new Promise(resolve => setTimeout(resolve, 4)); }
+    if (together) {
+      renderer.renderBufferDirect = draw;
+      const compiled = compileForScene(scene);
+      askForPrograms();
+      await shared.gather(breathe, true);
+      await compiled;
+    }
     const eye = camera.clone(), target = renderer.getRenderTarget();
     eye.far = 700; eye.updateProjectionMatrix();
     for (let side = 1; side < 6 && !contextLost; side++) {
@@ -2510,7 +2620,7 @@ async function settle(limit, play = false) {
       try { renderer.render(scene, eye); } finally { renderer.setRenderTarget(target); }
     }
     for (let i = 0; play && i < 4; i++) { await nextFrame(); tickOnce(); }
-  } finally { houses.rush = 0; }
+  } finally { houses.rush = 0; renderer.renderBufferDirect = draw; }
 }
 let storySelected = false;
 // From the title into the drive: down from the sky to the player (src/render/arrival.js). ?debug does without, ?debug&arrive does not.
@@ -2751,8 +2861,11 @@ await runOpening();
 readyDents(car, renderer);   // a crash in the first second of play costs no more than a later one
 if (!Q.has('capture')) {
   loadProgress(.985, mode === 'foot' ? 'Entering Patna' : 'Starting the engine');
-  step(1 / 60);
+  step(1 / 60, !(shared && post && world.houses));   // settle() draws once the last programs are put together
   await settle(6000, true);
+  await shared?.gather(breathe, true);
+  await chunks.quietly(() => briefly(meetPrograms));
+  watchPrograms(false);
   await new Promise(resolve => requestAnimationFrame(resolve));
   last = performance.now();
   requestAnimationFrame(frame);

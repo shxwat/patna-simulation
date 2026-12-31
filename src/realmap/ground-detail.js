@@ -5,8 +5,7 @@
 //  - 3D dry grass: instanced blade clumps with wind, dense to ~25 m and thinning out by ~60 m,
 //    only where the ground splat paints grass or weeds (yellow-green to straw, Bihar dry season)
 //  - small detail: stones, broken brick pieces, dry leaves and litter near paths and house bases
-// Everything is placed on the GPU from the near-field texture: a handful of draw calls, no per-frame
-// instance uploads.
+// Everything is placed on the GPU from the near-field texture, one draw call each.
 import * as THREE from 'three';
 import { groundSet } from '../render/ground-pbr.js';
 const toHalfFloat = THREE.DataUtils.toHalfFloat;
@@ -41,6 +40,7 @@ export class NearField {
         if (this.key[slot] !== i * 65537 + j) continue;
         this.key[slot] = 0x7fffffff;
         this.data.fill(0, slot * 4 + 1, slot * 4 + 4);
+        this.bounds?.touch(i & (N - 1), j & (N - 1));
         dirty = true;
       }
     }
@@ -69,6 +69,7 @@ export class NearField {
       const sample = this.sample((i + 0.5) * CELL, (j + 0.5) * CELL);
       this.key[slot] = key;
       for (let c = 0; c < 4; c++) this.data[slot * 4 + c] = toHalfFloat(sample[c]);
+      this.bounds?.touch(a, b);
       n++;
     }
     if (n) this.tex.needsUpdate = true;
@@ -139,26 +140,54 @@ function grassClump(R, blades, wide) {
   g.setIndex(I);
   return g;
 }
-function makeQuadrants(baseGeo, spacing, win) {
-  const n = Math.round(win / spacing), halfN = Math.floor(n / 2);
-  const ranges = [[-halfN, 0], [0, n - halfN]];
-  const qSpan = (n * spacing) * 0.25 + spacing;
-  const radius = Math.hypot(qSpan, 24, qSpan);
-  const quads = [];
-  for (const [ix0, ix1] of ranges) for (const [iz0, iz1] of ranges) {
-    const g = baseGeo.clone();
-    const nx = ix1 - ix0, nz = iz1 - iz0, a = new Float32Array(nx * nz * 2);
-    let k = 0;
-    for (let i = ix0; i < ix1; i++) for (let j = iz0; j < iz1; j++) {
-      a[k++] = (i + 0.5) * spacing;
-      a[k++] = (j + 0.5) * spacing;
+// Where anything can stand: the most grass and debris in every square of BLOCK metres of the near field, and its lowest and
+// highest ground. A shader that finds nothing to place has already worked out every point of the clump; so squares that
+// are bare, out of sight or too far away are not sent at all. What is sent looks the same, the shader still decides.
+const BLOCK = 4, SIDE = N / BLOCK, EDGE = 2;   // EDGE: a clump may stand this far outside the square its place belongs to
+class Bounds {
+  constructor(field) { this.field = field; this.most = new Float32Array(SIDE * SIDE * 4); this.dirty = new Uint8Array(SIDE * SIDE).fill(1); this.version = 0; }
+  // texel (a, b) has changed
+  touch(a, b) { for (const da of [-EDGE, EDGE]) for (const db of [-EDGE, EDGE]) this.dirty[(((a + da) & (N - 1)) >> 2) * SIDE + (((b + db) & (N - 1)) >> 2)] = 1; }
+  refresh() {
+    const { data } = this.field, read = THREE.DataUtils.fromHalfFloat; let any = false;
+    for (let k = 0; k < this.dirty.length; k++) if (this.dirty[k]) {
+      this.dirty[k] = 0; any = true;
+      const a0 = Math.floor(k / SIDE) * BLOCK, b0 = k % SIDE * BLOCK; let grass = 0, debris = 0, low = Infinity, high = -Infinity;
+      for (let a = a0 - EDGE; a < a0 + BLOCK + EDGE; a++) for (let b = b0 - EDGE; b < b0 + BLOCK + EDGE; b++) {
+        const at = ((a & (N - 1)) * N + (b & (N - 1))) * 4, y = read(data[at]);
+        grass = Math.max(grass, read(data[at + 1])); debris = Math.max(debris, read(data[at + 2])); low = Math.min(low, y); high = Math.max(high, y);
+      }
+      this.most.set([grass, debris, low, high], k * 4);
     }
-    g.setAttribute('aCell', new THREE.InstancedBufferAttribute(a, 2));
-    g.instanceCount = nx * nz;
-    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), radius);
-    quads.push({ geo: g, ox: ((ix0 + ix1) * 0.5) * spacing, oz: ((iz0 + iz1) * 0.5) * spacing, count: nx * nz });
+    if (any) this.version++;
   }
-  return quads;
+}
+const cone = new THREE.Frustum(), into = new THREE.Matrix4();
+class Layer {
+  constructor(geometry, spacing, win, uCenter, far, channel, least) {
+    const n = Math.round(win / spacing), half = Math.floor(n / 2);
+    Object.assign(this, { spacing, uCenter, far, channel, least, first: -half, last: n - half - 1, count: n * n, geometry });
+    this.places = new THREE.InstancedBufferAttribute(new Float32Array(n * n * 2), 2).setUsage(THREE.DynamicDrawUsage);
+    geometry.setAttribute('aCell', this.places); geometry.instanceCount = 0;
+  }
+  // the places round (cx, cz) that can carry something this camera sees
+  fill(cx, cz, x, z, bounds) {
+    const { spacing: sp, places: { array }, channel, least, first, last } = this, { most } = bounds, reach = this.far + 2; let n = 0;
+    for (let bx = Math.floor((cx + (first + .5) * sp) / BLOCK); bx * BLOCK <= cx + (last + .5) * sp; bx++) for (let bz = Math.floor((cz + (first + .5) * sp) / BLOCK); bz * BLOCK <= cz + (last + .5) * sp; bz++) {
+      const at = ((bx & (SIDE - 1)) * SIDE + (bz & (SIDE - 1))) * 4; if (most[at + channel] <= least) continue;
+      const x0 = bx * BLOCK - EDGE, x1 = x0 + BLOCK + EDGE * 2, z0 = bz * BLOCK - EDGE, z1 = z0 + BLOCK + EDGE * 2;
+      const dx = Math.max(x0 - x, x - x1, 0), dz = Math.max(z0 - z, z - z1, 0); if (dx * dx + dz * dz > reach * reach) continue;
+      let seen = true;
+      for (const { normal: p, constant } of cone.planes) if (p.x * (p.x > 0 ? x1 : x0) + p.y * (p.y > 0 ? most[at + 3] + 1.5 : most[at + 2] - .5) + p.z * (p.z > 0 ? z1 : z0) + constant < -2) { seen = false; break; }
+      if (!seen) continue;
+      const i0 = Math.max(first, Math.ceil((bx * BLOCK - cx) / sp - .5)), i1 = Math.min(last, Math.ceil(((bx + 1) * BLOCK - cx) / sp - .5) - 1);
+      const j0 = Math.max(first, Math.ceil((bz * BLOCK - cz) / sp - .5)), j1 = Math.min(last, Math.ceil(((bz + 1) * BLOCK - cz) / sp - .5) - 1);
+      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { array[n++] = (i + .5) * sp; array[n++] = (j + .5) * sp; }
+    }
+    this.geometry.instanceCount = n / 2;
+    if (n) { this.places.clearUpdateRanges(); this.places.addUpdateRange(0, n); this.places.needsUpdate = true; }
+    return n / 2;
+  }
 }
 
 export function buildGroundDetail(scene, { sample, quality = {}, R }) {
@@ -168,21 +197,13 @@ export function buildGroundDetail(scene, { sample, quality = {}, R }) {
   { const S = groundSet(); S.near.tex = field.tex; S.near.size.value = WIN; S.near.on.value = 1; }
   const U = { uNear: { value: field.tex }, uTime: { value: 0 } };
   const meshes = [], layers = [];
-  const mk = (geo, spacing, win, mat, name, nearR, far) => {
+  const mk = (geo, spacing, win, mat, name, nearR, far, channel, least) => {
     const uCenter = new THREE.Vector2();
     mat.userData.u = { ...U, uCenter: { value: uCenter }, uWin: { value: win }, uFar: { value: far }, uNearR: { value: nearR } };
-    const quads = makeQuadrants(geo, spacing, win);
-    let total = 0;
-    const spheres = [];
-    for (const q of quads) {
-      const m = new THREE.Mesh(q.geo, mat);
-      m.frustumCulled = true; m.receiveShadow = true; m.userData.noReflect = true; m.name = name;
-      scene.add(m); meshes.push(m);
-      spheres.push([q.geo.boundingSphere, q.ox, q.oz]);
-      total += q.count;
-    }
-    layers.push({ spacing, uCenter, spheres });
-    return total;
+    const layer = new Layer(geo.clone(), spacing, win, uCenter, far, channel, least), m = layer.mesh = new THREE.Mesh(layer.geometry, mat);
+    m.frustumCulled = false; m.receiveShadow = true; m.userData.noReflect = true; m.name = name;
+    scene.add(m); meshes.push(m); layers.push(layer);
+    return layer.count;
   };
 
   // ---------- grass: a dense inner patch and a sparse outer ring ----------
@@ -233,8 +254,8 @@ export function buildGroundDetail(scene, { sample, quality = {}, R }) {
     return m;
   };
   const innerSp = low ? 0.65 : 0.5, innerWin = low ? 32 : 40, outerSp = 1.8;
-  let grassN = mk(grassClump(R, low ? 6 : 7, 1), innerSp, innerWin, grassMat(innerSp, true), 'grass near', 0, innerWin / 2);
-  if (!low) grassN += mk(grassClump(R, 6, 1.9), outerSp, WIN, grassMat(outerSp, false), 'grass far', innerWin / 2 - 2, 62);
+  let grassN = mk(grassClump(R, low ? 6 : 7, 1), innerSp, innerWin, grassMat(innerSp, true), 'grass near', 0, innerWin / 2, 0, .3);
+  if (!low) grassN += mk(grassClump(R, 6, 1.9), outerSp, WIN, grassMat(outerSp, false), 'grass far', innerWin / 2 - 2, 62, 0, .3);
 
   // ---------- debris: stones, brick bits, dry leaves, litter ----------
   const debrisVS = (spacing, thr, sink, kind) => `
@@ -321,27 +342,31 @@ export function buildGroundDetail(scene, { sample, quality = {}, R }) {
     return g;
   })();
   let debrisN = 0;
-  debrisN += mk(stoneGeo, 0.7, dwin, dMat(0.7, 0.55, 0.025, 0, stoneFS, { flatShading: true }), 'ground stones', 0, dwin / 2);
-  debrisN += mk(brickGeo, 1.5, dwin, dMat(1.5, 0.7, 0.03, 1, brickFS, { flatShading: true }), 'brick bits', 0, dwin / 2);
-  debrisN += mk(leafGeo, 0.9, dwin, dMat(0.9, 0.8, 0.0, 2, leafFS, { side: THREE.DoubleSide }), 'dry leaves', 0, dwin / 2);
-  debrisN += mk(litterGeo, 2.2, dwin, dMat(2.2, 0.35, 0.0, 3, '', { side: THREE.DoubleSide, roughness: 0.6 }), 'litter', 0, dwin / 2);
+  debrisN += mk(stoneGeo, 0.7, dwin, dMat(0.7, 0.55, 0.025, 0, stoneFS, { flatShading: true }), 'ground stones', 0, dwin / 2, 1, 0);
+  debrisN += mk(brickGeo, 1.5, dwin, dMat(1.5, 0.7, 0.03, 1, brickFS, { flatShading: true }), 'brick bits', 0, dwin / 2, 1, 0);
+  debrisN += mk(leafGeo, 0.9, dwin, dMat(0.9, 0.8, 0.0, 2, leafFS, { side: THREE.DoubleSide }), 'dry leaves', 0, dwin / 2, 1, 0);
+  debrisN += mk(litterGeo, 2.2, dwin, dMat(2.2, 0.35, 0.0, 3, '', { side: THREE.DoubleSide, roughness: 0.6 }), 'litter', 0, dwin / 2, 1, 0);
 
-  const camPos = new THREE.Vector3();
-  let first = true;
+  const camPos = new THREE.Vector3(), bounds = field.bounds = new Bounds(field);
+  let first = true, last = [];
   return {
     field, meshes, stats: { grass: grassN, debris: debrisN },
     update(camera, t) {
       camera.getWorldPosition(camPos);
       field.update(camPos.x, camPos.z, first ? N * N : low ? 400 : 900); first = false;
       U.uTime.value = t;
-      for (let i = 0; i < layers.length; i++) {
-        const L = layers[i], sp = L.spacing;
-        const cx = Math.round(camPos.x / sp) * sp, cz = Math.round(camPos.z / sp) * sp;
-        L.uCenter.set(cx, cz);
-        for (let q = 0; q < L.spheres.length; q++) {
-          const s = L.spheres[q];
-          s[0].center.set(cx + s[1], camPos.y - 2, cz + s[2]);
-        }
+      bounds.refresh();
+      const e = camera.matrixWorld.elements, p = camera.projectionMatrix.elements;
+      const moved = Math.abs(e[12] - last[0]) + Math.abs(e[13] - last[1]) + Math.abs(e[14] - last[2]) > .5 || Math.abs(e[8] - last[3]) + Math.abs(e[9] - last[4]) + Math.abs(e[10] - last[5]) > .01 || p[0] !== last[6] || bounds.version !== last[7];
+      if (moved) {
+        last = [e[12], e[13], e[14], e[8], e[9], e[10], p[0], bounds.version];
+        cone.setFromProjectionMatrix(into.multiplyMatrices(camera.projectionMatrix, into.copy(camera.matrixWorld).invert()), camera.coordinateSystem);
+      }
+      for (const layer of layers) {
+        const sp = layer.spacing, cx = Math.round(camPos.x / sp) * sp, cz = Math.round(camPos.z / sp) * sp;
+        if (!moved && cx === layer.uCenter.x && cz === layer.uCenter.y) continue;
+        layer.uCenter.set(cx, cz);
+        layer.mesh.visible = layer.fill(cx, cz, camPos.x, camPos.z, bounds) > 0;
       }
     },
   };

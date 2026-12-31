@@ -1132,8 +1132,15 @@ export function realHouses(scene, { buildings, groundAt, streets, pois, streetCl
   let cursor = 0;
   const stats = { built: 0, live: 0 };
   const BUDGET = 2.5;   // ms of house building per frame
+  // One speck in every material: the first houses are only built later, their shaders can be translated before that.
+  const examples = new THREE.Group();
+  for (const material of [wallMat, detailMat, trimMat, grillMat, signMat, wireMat, aoMat, poolMat]) {
+    const speck = new THREE.BufferGeometry();
+    for (const [name, size] of [['position', 3], ['normal', 3], ['uv', 2], ['color', material === aoMat ? 4 : 3]]) speck.setAttribute(name, new THREE.BufferAttribute(new Float32Array(size * 3), size));
+    const mesh = new THREE.Mesh(speck, material); mesh.receiveShadow = material !== aoMat && material !== wireMat && material !== poolMat; examples.add(mesh);
+  }
   const api = {
-    stats, tiles: list, plaster: detailMat, poleNear: poleBeside,
+    stats, examples, tiles: list, plaster: detailMat, poleNear: poleBeside,
     stepAt,
     rush: 0,   // behind the loading screen or the travel shade: ms of building per frame
     // metres to the nearest block whose houses are still to come (from the last update)

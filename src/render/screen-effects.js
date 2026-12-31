@@ -66,14 +66,14 @@ export function screenEffects(renderer, compact, force, options = {}) {
         + texture2D(source, screenUV + vec2(p.x, -p.y)).rgb + texture2D(source, screenUV - vec2(p.x, -p.y)).rgb;
       gl_FragColor = vec4(c / 16., 1.);
     }`, shrink);
-  const blur = { source: { value: null }, step: { value: new THREE.Vector2() } };
+  const blur = { source: { value: null }, stride: { value: new THREE.Vector2() } };
   const blurPass = pass(`
-    varying vec2 screenUV; uniform sampler2D source; uniform vec2 step;
+    varying vec2 screenUV; uniform sampler2D source; uniform vec2 stride;
     void main(){
       vec3 c = texture2D(source, screenUV).rgb * .14533
-        + (texture2D(source, screenUV + step * 1.4523).rgb + texture2D(source, screenUV - step * 1.4523).rgb) * .24895
-        + (texture2D(source, screenUV + step * 3.3902).rgb + texture2D(source, screenUV - step * 3.3902).rgb) * .13424
-        + (texture2D(source, screenUV + step * 5.3316).rgb + texture2D(source, screenUV - step * 5.3316).rgb) * .04414;
+        + (texture2D(source, screenUV + stride * 1.4523).rgb + texture2D(source, screenUV - stride * 1.4523).rgb) * .24895
+        + (texture2D(source, screenUV + stride * 3.3902).rgb + texture2D(source, screenUV - stride * 3.3902).rgb) * .13424
+        + (texture2D(source, screenUV + stride * 5.3316).rgb + texture2D(source, screenUV - stride * 5.3316).rgb) * .04414;
       gl_FragColor = vec4(c, 1.);
     }`, blur);
 
@@ -397,9 +397,9 @@ export function screenEffects(renderer, compact, force, options = {}) {
       shrink.source.value = glow[i - 1].texture; shrink.pixel.value.set(1 / glow[i - 1].width, 1 / glow[i - 1].height);
       run(shrinkPass, glow[i]);
     }
-    blur.source.value = glow[2].texture; blur.step.value.set(1 / glow[2].width, 0);
+    blur.source.value = glow[2].texture; blur.stride.value.set(1 / glow[2].width, 0);
     run(blurPass, glow[3]);
-    blur.source.value = glow[3].texture; blur.step.value.set(0, 1 / glow[2].height);
+    blur.source.value = glow[3].texture; blur.stride.value.set(0, 1 / glow[2].height);
     run(blurPass, glow[2]);
     run(material, display);
     finish.pixel.value.set(1 / w, 1 / h);

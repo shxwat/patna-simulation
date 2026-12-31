@@ -4,7 +4,7 @@
 //
 // createMenu({ settings, save, apply, quality, actions: { map, progress, reset, restart, status }, onToggle })
 //   apply(settings)  pushes the live settings (bloom, grain, volume, ...) into the running game
-//   quality          the preset running now ('low' | 'balanced' | 'high' | 'ultra'); a different
+//   quality          the preset running now ('low' | 'balanced' | 'performance' | 'high' | 'ultra'); a different
 //                    choice needs a reload, which the menu offers
 //   actions.status() { place, vehicle, time } for the corner of the first page
 // Mouse, touch, keyboard (arrows, Enter, Esc) and a gamepad (menu.pad, once a frame) all move the same focus.
@@ -13,11 +13,12 @@ import { account } from './account.js';
 import { fullscreen } from './fullscreen.js';
 import { sendFeedback, KINDS } from './feedback.js';
 
-const PRESETS = [['auto', 'Auto'], ['low', 'Low'], ['balanced', 'Balanced'], ['high', 'High'], ['ultra', 'Ultra']];
+const PRESETS = [['auto', 'Auto'], ['low', 'Low'], ['balanced', 'Balanced'], ['performance', '120 FPS'], ['high', 'High'], ['ultra', 'Ultra']];
 const NOTES = {
   auto: 'Picks a preset for this device.',
   low: 'For phones and older laptops: no post-processing, shorter view.',
   balanced: 'Adaptive contact shadows, bloom and wet roads. Targets 60 FPS.',
+  performance: 'For 120 Hz screens. Lowers resolution when needed and simplifies people and vehicles sooner.',
   high: 'Everything on. Resolution adapts to keep frames smooth.',
   ultra: 'Sharpest shadows, most people and trees; resolution adapts to hold the frame rate.',
 };
@@ -132,7 +133,7 @@ export function createMenu({ settings, save, apply, quality, automaticQuality = 
     const chosen = settings.quality, target = chosen === 'auto' ? (chosePreset ? automaticQuality : quality) : chosen;
     const laptopSwitch = $('[data-key="laptop"]');
     laptopSwitch.checked = requestedLaptop;
-    laptopSwitch.disabled = target !== 'balanced' && target !== 'low';
+    laptopSwitch.disabled = target !== 'balanced' && target !== 'performance' && target !== 'low';
     $('[data-key="ao"]').disabled = quality === 'low';
     const differs = target !== quality || (!laptopSwitch.disabled && laptopSwitch.checked !== laptop);
     const reload = $('[data-act="reload"]');

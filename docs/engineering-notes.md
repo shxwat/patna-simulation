@@ -39,7 +39,19 @@ A second visit made three small requests and downloaded no assets. The aim of 40
 
 **A crash that stuttered.** Denting a car body took 4 to 46 ms in one frame. Dents now wait in a queue that may use 1.2 ms of a frame, uploads included. [`src/vehicles/damage.js`](../src/vehicles/damage.js)
 
-**A fast screen and a frame that is a little late.** At 120 Hz, frames of 9–17 ms land on alternate refreshes and the picture judders. The game measures this and then draws evenly at half the rate. The simulation always runs at 60 Hz and the drawing interpolates between ticks.
+**A fast screen.** The simulation always runs at 60 Hz and every picture interpolates between two ticks, so game speed and physics are the same at 40, 80 or 120 pictures a second.
+
+## Frames per second on a Mac
+
+**More programs than the browser remembers.** Chrome and Safari draw through a Metal layer that keeps about 96 pipelines. A street used 160 to 240 in every picture, so all of them were built anew in every picture. [`src/render/shared-programs.js`](../src/render/shared-programs.js) puts shaders that read the same vertices into one program each while the game loads. A picture now uses 78 to 94.
+
+**Triangles nobody can see.** Of 3.5 million triangles in a picture 64 % were smaller than half a pixel, and they cost more than all the pixels together. A worker makes lists with fewer triangles over the same points ([`src/render/slim.js`](../src/render/slim.js)); each draw takes the lightest whose surface moves by less than 0.35 of a pixel, or 0.05 on paint and glass. `node tools/slim-check.mjs` compares the pictures with and without them.
+
+**The distant people who went missing.** While loading, one picture is walked through without drawing it, only to learn which shaders it needs. The cards of distant people are drawn once, and it was in that picture. Whatever is drawn once and kept now draws for real. Two pictures that looked the same at first glance had hidden this; counting changed pixels did not.
+
+**What did not help.** Sorting by program, a shorter path through three.js, own vertex layouts and joining neighbouring pieces into one multi-draw all measured the same as before and were taken out again.
+
+**What limits it now.** The page's own thread: about 1,100 orders to draw plus the simulation. Low is held back by the same thing, so fewer pixels alone do not make the game faster. The optional preset *120 FPS* therefore also simplifies people and vehicles sooner. It is Balanced otherwise, with the same traffic and the same number of people.
 
 ## Vehicles and people
 

@@ -119,7 +119,7 @@ export class LifeFX {
       const red = new THREE.MeshBasicMaterial({ color: 0xff2020, toneMapped: false }), blue = new THREE.MeshBasicMaterial({ color: 0x2050ff, toneMapped: false });
       const r1 = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 0.22), red), b1 = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 0.22), blue);
       r1.position.x = -0.3; b1.position.x = 0.3; bar.add(r1, b1, new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.05, 0.26), new THREE.MeshStandardMaterial({ color: 0x222 })));
-      bar.position.set(0, vd.H + 0.06, -0.1); model.body.add(bar);
+      bar.position.set(0, vd.H + 0.06, -0.1); model.body.add(bar); jeep.bar = bar; (this.jeeps ||= []).push(jeep);
       this.lightbars.push({ red, blue, jeep });
       // Pedestrians still use the post's OBB. Vehicles resolve against the
       // marked shell below, so physics can identify which vehicle was hit.

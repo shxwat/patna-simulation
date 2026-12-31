@@ -7,7 +7,8 @@ import * as THREE from 'three';
 // Pieces the sun needs come first in it, so the shadow pass simply draws fewer.
 // The batch itself stays as its owner made it: the swap lasts for one render, like the visibility in detail-cull.js.
 const CELL = 48;            // metres
-const FEWEST = 48;          // pieces: smaller batches are not worth the look
+const FEWEST = 48;          // pieces: smaller batches are not worth the look,
+const HEAVY = 20000;        // unless they have this many triangles all together
 const SPREAD = 90;          // metres of radius: a batch that is close together is seen whole anyway
 const FAINT = .1;            // of a pixel: a square whose pieces cover less than this all together leaves no mark
 const LAMP = 9;             // a lit piece counts as this much larger, it can bloom
@@ -45,6 +46,8 @@ function outside(box, frustum, margin) {
   return false;
 }
 
+const few = ({ count, geometry }) => count < FEWEST && (count < 6 || count * (geometry.index || geometry.attributes.position).count < HEAVY * 3);
+
 export class InstanceThin {
   constructor() {
     this.enabled = new URLSearchParams(location.search).get('thin') !== '0';   // off to compare
@@ -58,7 +61,7 @@ export class InstanceThin {
   // Only plain, fixed batches. What a shader places by itself, or an owner moves, cannot be read here.
   consider(mesh) {
     if (!mesh.isInstancedMesh || mesh.children.length || this.batches.has(mesh) || this.refused.has(mesh)) return;
-    if (mesh.count < FEWEST || !mesh.boundingSphere) return;   // may still be filled
+    if (few(mesh) || !mesh.boundingSphere) return;   // may still be filled
     const own = (name) => Object.hasOwn(mesh, name);
     let plain = mesh.instanceMatrix.usage === THREE.StaticDrawUsage && !mesh.morphTexture && mesh.frustumCulled && !mesh.customDepthMaterial?.userData.keep &&
       !own('onBeforeRender') && !own('onAfterRender') && !own('onBeforeShadow') && !own('onAfterShadow');
@@ -95,7 +98,7 @@ export class InstanceThin {
     if (reach.getSize(size).length() / 2 < SPREAD) return null;
     const matrices = new THREE.InstancedBufferAttribute(new Float32Array(count * 16), 16).setUsage(THREE.DynamicDrawUsage);
     const from = mesh.instanceColor, colors = from && new THREE.InstancedBufferAttribute(new from.array.constructor(count * from.itemSize), from.itemSize, from.normalized).setUsage(THREE.DynamicDrawUsage);
-    const batch = { mesh, count, squares: [...squares.values()], reach, area: surface(geometry) * largest * largest, materials: [mesh.material].flat(), shines: /stud|reflect/i.test(mesh.name), matrices, colors,
+    const batch = { mesh, count, squares: [...squares.values()], reach, area: surface(geometry) * largest * largest, scale: largest, parts: [], materials: [mesh.material].flat(), shines: /stud|reflect/i.test(mesh.name), matrices, colors,
       version: instanceMatrix.version, colorVersion: from?.version, rewrites: 0, filled: false, on: false, sent: 0, shade: 0 };
     batch.world = matrixWorld.clone();
     reach.getCenter(size); batch.x = size.x; batch.y = size.y; batch.z = size.z; batch.r = reach.getSize(size).length() / 2;
@@ -116,7 +119,7 @@ export class InstanceThin {
     for (const [mesh, batch] of this.batches) {
       if (!mesh.visible || !mesh.parent) continue;
       if (mesh.count !== batch.count || mesh.instanceMatrix.version !== batch.version || mesh.instanceColor?.version !== batch.colorVersion || !batch.world.equals(mesh.matrixWorld)) {
-        const next = batch.rewrites < RESTLESS && mesh.count >= FEWEST && !!mesh.instanceColor === !!batch.colors ? this.sort(mesh) : null;
+        const next = batch.rewrites < RESTLESS && !few(mesh) && !!mesh.instanceColor === !!batch.colors ? this.sort(mesh) : null;
         if (!next) { this.batches.delete(mesh); this.refused.add(mesh); continue; }
         next.rewrites = batch.rewrites + 1;
         if (next.count === batch.count) { next.matrices = batch.matrices; next.colors = batch.colors; }
@@ -135,7 +138,11 @@ export class InstanceThin {
     if (!seen && !shaded) { this.swapped.push(batch); batch.on = false; mesh.visible = false; return; }
     // square of the distance at which one piece becomes too faint; a square of n pieces shows n times as much
     const last = batch.area * (batch.shines || lit(batch.materials) ? LAMP : 1) * pixels * pixels / FAINT, all = batch.squares;
-    let fresh = !batch.filled, wanted = 0;
+    // Far pieces can do with fewer triangles (slim.js). They are laid behind the near ones, by weight; the squares then keep
+    // the weight they were laid with until one of them needs a finer one.
+    const levels = seen && this.slim?.levels(mesh.geometry), limit = levels && this.slim.limit(batch.materials[0]) / (pixels * batch.scale);
+    const weight = (gap) => { let level = 0; while (level + 1 < levels.length && levels[level + 1].error < limit * gap) level++; return level; };
+    let fresh = !batch.filled || batch.levels !== levels && seen, wanted = 0;
     for (const s of all) {
       s.need = 0;
       if (shaded && !outside(s.box, light.planes, 0)) s.need = 2;
@@ -143,6 +150,11 @@ export class InstanceThin {
         const { min, max } = s.box, gx = Math.max(min.x - ex, ex - max.x, 0), gy = Math.max(min.y - ey, ey - max.y, 0), gz = Math.max(min.z - ez, ez - max.z, 0);
         if (gx * gx + gy * gy + gz * gz < last * s.pieces.length && !horizon?.hidesBox(s.box)) s.need = 1;
       }
+      if (levels) {
+        const { min, max } = s.box, gx = Math.max(min.x - ex, ex - max.x, 0), gy = Math.max(min.y - ey, ey - max.y, 0), gz = Math.max(min.z - ez, ez - max.z, 0);
+        s.gap = Math.sqrt(gx * gx + gy * gy + gz * gz);
+        if (s.need && s.state && s.weight > 0 && weight(s.gap) < s.weight) fresh = true;
+      } else s.weight = 0;
       if (s.need > s.state) fresh = true;
       if (s.need) wanted += s.pieces.length;
     }
@@ -150,21 +162,25 @@ export class InstanceThin {
     if (fresh || batch.sent > wanted * 1.5 + 96) {
       this.stats.fills++;
       const to = batch.matrices.array, from = mesh.instanceMatrix.array, cTo = batch.colors?.array, cFrom = mesh.instanceColor?.array, cn = batch.colors?.itemSize;
-      let n = 0;
+      let n = 0; const { parts } = batch; batch.levels = levels; parts.length = 0;
+      if (levels) for (const s of all) s.weight = weight(s.gap * .85);   // some way to go before it has to be done again
+      const lay = (list) => { if (levels) list.sort((a, b) => a.weight - b.weight); for (const s of list) { const first = n; put(s); const part = parts.at(-1); if (part?.level === s.weight) part.count += n - first; else parts.push({ level: s.weight, first, count: n - first }); } };
       const put = (s) => { for (const i of s.pieces) {
         for (let k = 0, a = n * 16, b = i * 16; k < 16; k++) to[a + k] = from[b + k];
         if (cTo) for (let k = 0; k < cn; k++) cTo[n * cn + k] = cFrom[i * cn + k];
         n++;
       } };
-      for (const s of all) if ((s.state = s.need === 2 || (casts && !outside(s.box, light.planes, MARGIN)) ? 2 : 0)) put(s);
-      batch.shade = n;
+      const laid = [];
+      for (const s of all) if ((s.state = s.need === 2 || (casts && !outside(s.box, light.planes, MARGIN)) ? 2 : 0)) laid.push(s);
+      lay(laid); batch.shade = n; laid.length = 0;
       for (const s of all) if (!s.state && (s.need || !outside(s.box, planes, MARGIN))) {
         if (!s.need) {
           const { min, max } = s.box, gx = Math.max(min.x - ex, ex - max.x, 0), gz = Math.max(min.z - ez, ez - max.z, 0);
           if (gx * gx + gz * gz >= last * s.pieces.length || horizon?.hidesBox(s.box)) continue;
         }
-        s.state = 1; put(s);
+        s.state = 1; laid.push(s);
       }
+      lay(laid);
       batch.sent = n; batch.filled = true;
       batch.matrices.clearUpdateRanges(); batch.matrices.addUpdateRange(0, n * 16); batch.matrices.needsUpdate = true;
       if (cTo) { batch.colors.clearUpdateRanges(); batch.colors.addUpdateRange(0, n * cn); batch.colors.needsUpdate = true; }
@@ -175,7 +191,7 @@ export class InstanceThin {
     batch.on = true;
     batch.wasCast = mesh.castShadow; batch.ownMatrix = mesh.instanceMatrix; batch.ownColor = mesh.instanceColor;
     mesh.instanceMatrix = batch.matrices; if (batch.colors) mesh.instanceColor = batch.colors;
-    mesh.count = batch.sent; mesh.frustumCulled = false;
+    mesh.count = batch.sent; mesh.frustumCulled = false; mesh.slimParts = levels && batch.levels === levels ? batch.parts : null;
     if (!(shaded && batch.shade)) mesh.castShadow = false;
   }
 
@@ -185,7 +201,7 @@ export class InstanceThin {
       mesh.visible = true;
       if (!batch.on) continue;
       batch.on = false;
-      mesh.castShadow = batch.wasCast; mesh.count = batch.count; mesh.frustumCulled = true;
+      mesh.castShadow = batch.wasCast; mesh.count = batch.count; mesh.frustumCulled = true; mesh.slimParts = null;
       mesh.instanceMatrix = batch.ownMatrix; mesh.instanceColor = batch.ownColor;
     }
     this.swapped.length = 0;

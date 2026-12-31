@@ -151,21 +151,23 @@ export function setuCage(origins, yaw, material) {
   full.name = 'J.P. Setu steel'; plain.name = 'J.P. Setu steel (far)';
   full.castShadow = full.receiveShadow = plain.receiveShadow = true;
   full.frustumCulled = plain.frustumCulled = false;
+  let side = 1.2, wasSide = 0;   // from the middle of the picture to its corner, in radians
   const eye = new THREE.Vector3(1e9, 0, 0), look = new THREE.Vector3(), was = new THREE.Vector3(), wasLook = new THREE.Vector3(9, 0, 0), dir = new THREE.Vector3();
   // The lens of the picture just drawn decides the lists of the next one.
   plain.onBeforeRender = (renderer, scene, camera) => {
     if (!camera.isPerspectiveCamera || renderer.getRenderTarget()?.isWebGLCubeRenderTarget) return;
     eye.setFromMatrixPosition(camera.matrixWorld); look.set(0, 0, -1).transformDirection(camera.matrixWorld);
+    side = Math.atan(Math.hypot(1 / camera.projectionMatrix.elements[0], 1 / camera.projectionMatrix.elements[5]));
   };
   const update = (force = false) => {
-    if (!force && eye.distanceToSquared(was) < 9 && look.distanceToSquared(wasLook) < .002) return;
-    was.copy(eye); wasLook.copy(look);
+    if (!force && eye.distanceToSquared(was) < 9 && look.distanceToSquared(wasLook) < .002 && Math.abs(side - wasSide) < .03) return;
+    was.copy(eye); wasLook.copy(look); wasSide = side;
     const order = middles.map(([x, z], k) => [Math.hypot(x - eye.x, z - eye.z), k]).sort((a, b) => a[0] - b[0]);
     let a = 0, b = 0;
     for (const [d, k] of order) {
       if (a < 8 && d < 330) { full.setMatrixAt(a++, matrices[k]); continue; }
       dir.set(middles[k][0] - eye.x, 0, middles[k][1] - eye.z).normalize();
-      if (d > 5200 || (d > 200 && Math.abs(look.y) < .8 && dir.dot(look) < -.1)) continue;
+      if (d > 5200 || (d > 200 && dir.dot(look) < Math.cos(Math.min(3, side + .12 + Math.asin(Math.min(1, SPAN / d)))))) continue;
       plain.setMatrixAt(b++, matrices[k]);
     }
     // A list that is empty would never be drawn, and then never learn where the lens has gone.
