@@ -431,7 +431,7 @@ body.touch .envSlider input{height:40px;margin:0}
         // fills for the rest of the loading. The file plays twelve times over by itself (tools/film/repeat.mjs).
         const gone = window.__filmGone = new AbortController();
         const show = async (name) => {
-          const response = await fetch('./assets/ui/loading/' + name + '.mp4', { credentials: 'omit', priority: 'high', signal: gone.signal });
+          const response = await fetch(window.__films?.[name] ?? './assets/ui/loading/' + name + '.mp4', { credentials: 'omit', priority: 'high', signal: gone.signal });
           if (!/^video/.test(response.headers.get('content-type') ?? '') || !response.ok) throw new TypeError('No film');
           const file = await response.blob();
           if (gone.signal.aborted) return;
@@ -446,8 +446,9 @@ body.touch .envSlider input{height:40px;margin:0}
         });
         film.dataset.on = 'true';
         const here = show(first).catch(() => {});   // without it the still stays
-        // The game's own hundred megabytes wait for the film, two and a half seconds at most (src/main.js).
-        window.__filmAhead = Promise.race([here, new Promise((go) => setTimeout(go, 2500))]);
+        // The game's own hundred megabytes wait for the film (src/main.js): beside them it came after twenty seconds on a
+        // line of 12 Mbit/s. Six seconds at most, and not at all once Play is pressed.
+        window.__filmAhead = Promise.race([here, new Promise((go) => setTimeout(go, 6000 - performance.now()))]);
       })();
     </script>
     <div class="loadBrand">
@@ -502,6 +503,7 @@ body.touch .envSlider input{height:40px;margin:0}
   const poster = loading.querySelector('.loadHero > img');
   window.__watchImage?.(poster, poster.src);
   const enter = window.__showSlides = () => {
+    window.__filmGone?.abort();   // a film still on its way is no longer wanted; one that runs goes on under the first slide
     // the first two at once, each of the others a slide ahead: the city itself has the line
     const pictures = [...show.querySelectorAll('img')]; fetchSlides(pictures.slice(0, 2));
     pictures.slice(2).forEach((img, i) => setTimeout(() => { if (img.isConnected) fetchSlides([img]); }, 5000 + i * 7000));

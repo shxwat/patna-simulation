@@ -252,11 +252,14 @@ async function loadMapSource(entry) {
   return { location, data: await location.loadData(survey) };
 }
 await window.__nearAsked;   // which server is nearer (index.html)
+// The code alone took two seconds: the line is the narrow place, and what goes over it first costs nothing. The title's
+// film first then; on a fast line the map does not wait for it.
+if (performance.now() > 2000) await window.__filmAhead;
 const mapSource = REAL ? loadMapSource(LOC) : null, skyLighting = retryLoad(loadSkyLighting), mapHere = mapFirst(mapSource);
 // small, and the builder comes to them before the vehicles are here
 const barriers = REAL ? loadRoadBarriers() : null, fonts = loadRoadFonts();
 for (const early of [skyLighting, barriers]) early?.catch(() => {});   // reported by whoever waits for them
-await window.__filmAhead;   // a few seconds of the title's film
+await window.__filmAhead;   // the title's film
 // The city goes up while the vehicles and people are still on the line; its builder waits for them where it needs them.
 let filesIn = false;
 const assets = mapHere.then(() => loadAll(renderer, quality, requestedCar, REAL)).then(() => { filesIn = true; });

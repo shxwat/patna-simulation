@@ -90,6 +90,7 @@ if (target === 'main' && process.env.MAINTENANCE === '1') {
   // the page asks for its assets there when it answers (index.html).
   const page = join(DIST, 'index.html');
   writeFileSync(page, readFileSync(page, 'utf8').replace('<script>', `<script>window.__assetHost='${PAGES_ORIGIN[target]}';window.__assetFolder='/${version}/assets/';window.__accounts=true;window.__build='${commit.slice(0, 7)}';</script>\n<script>`));
+  const films = {};
   for (const file of walk(join(DIST,version))) {
     const rel = posix(relative(DIST, file));
     const size = statSync(file).size;
@@ -102,11 +103,15 @@ if (target === 'main' && process.env.MAINTENANCE === '1') {
       else if (await inR2(key)) console.log(`R2 up to date  ${key}`);
       else { console.log(`R2 upload      ${key}`); upload(file, key); }
       redirects.push(`/${rel} ${MEDIA_ORIGIN}/${key} 302`);
+      if (LOADING_FILM.test(rel)) films[path.split('/').pop().slice(0, -ext.length)] = `${MEDIA_ORIGIN}/${key}`;
       unlinkSync(file);
       continue;
     }
     files++; bytes += size;
   }
+  // The title's film is asked for at its own address: over the two redirects the browser no longer says which site asks,
+  // and the media host refuses it.
+  writeFileSync(page, readFileSync(page, 'utf8').replace('<script>', `<link rel="preconnect" href="${MEDIA_ORIGIN}" crossorigin>\n<script>window.__films=${JSON.stringify(films)};</script>\n<script>`));
   // Preserve links from prior builds and tools using the source paths.
   redirects.push(`/assets/* /${version}/assets/:splat 302`, `/lib/* /${version}/lib/:splat 302`,
     `/src/* /${version}/${code}/:splat 302`);

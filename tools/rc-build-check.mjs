@@ -35,6 +35,9 @@ function refer(from, target) {
   check(target.endsWith('/') ? files.some((f) => f.startsWith(full)) : has.has(full) || moved.has(full), `${from} refers to missing ${target}`);
 }
 const html = text('index.html');
+// the title's film goes straight to the media host: a redirect through the mirror loses the page's name and is refused
+const films = JSON.parse(html.match(/window\.__films=(\{.*?\});/)?.[1] ?? '{}');
+for (const name of ['title', 'title-hevc', 'title-mobile']) check(redirects.some(([from, to]) => from.endsWith(`/ui/loading/${name}.mp4`) && to === films[name]), 'no address for the film ' + name);
 for (const [, url] of html.matchAll(/(?:src|href|poster)="([^"]+)"/g)) refer('index.html', url);
 for (const [, url] of html.matchAll(/url\("?([^")]+)"?\)/g)) refer('index.html', url);
 for (const url of Object.values(JSON.parse(html.match(/<script type="importmap">(.*?)<\/script>/s)[1]).imports)) refer('index.html', url);
