@@ -49,6 +49,8 @@ A second visit made three small requests and downloaded no assets. The aim of 40
 
 **Cars that twitched in the queue.** A car that backed up took its place along the lane from the nearest sample, so it snapped forward by up to 25 cm. One far from its line was pulled onto it in a single frame. The place now comes from an exact projection, and a sideways step is limited to what the car can drive. [`src/vehicles/traffic.js`](../src/vehicles/traffic.js)
 
+**A drive that was not saved.** Only a player on foot had a place in the save, so closing the page at the wheel lost the drive. The save now holds the vehicle as well, and the game goes on with the player in it. A chase, a fire or a jump keeps the last safe place. `savedRide` in [`src/main.js`](../src/main.js), checked by [`tools/resume-check.mjs`](../tools/resume-check.mjs)
+
 ## Frames per second on a Mac
 
 **More programs than the browser remembers.** Chrome and Safari draw through a Metal layer that keeps about 96 pipelines. A street used 160 to 240 in every picture, so all of them were built anew in every picture. [`src/render/shared-programs.js`](../src/render/shared-programs.js) puts shaders that read the same vertices into one program each while the game loads. A picture now uses 78 to 94.

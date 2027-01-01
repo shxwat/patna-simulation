@@ -53,7 +53,7 @@ export function createCareer(game) {
   function save() {
     if (account.leaving) return;
     if (roaming() && !storyPlaying) {
-      const pose = game.safeFootPose?.();
+      const pose = game.safePose?.();
       if (pose) s.freePose = pose;
     }
     s.at = Date.now();
@@ -333,7 +333,7 @@ export function createCareer(game) {
     },
     continueWorld() {
       active = true;
-      if (s.freePose) game.resumeFoot(s.freePose);
+      if (s.freePose) game.resumeAt(s.freePose);
     },
     enterStory: playArrival,
     get workshopFee() {

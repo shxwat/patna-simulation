@@ -110,5 +110,10 @@ export function restore(raw) {
     )
       delete owner[key];
   }
+  const ride = s.freePose?.ride;
+  if (ride != null && !(typeof ride.type === 'string' && typeof ride.variant === 'string' && Number.isSafeInteger(ride.plateId) &&
+    (ride.paint === null || Number.isSafeInteger(ride.paint)) && [ride.x, ride.y, ride.z, ride.yaw, ride.health].every(Number.isFinite) &&
+    Math.abs(ride.x) <= 30000 && Math.abs(ride.z) <= 30000 && Math.abs(ride.y) <= 200 && ride.health > 0 && ride.health <= 100))
+    delete s.freePose.ride;
   return s;
 }

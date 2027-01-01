@@ -1039,6 +1039,30 @@ function restoreVehicles(focus) {
   }
 }
 const vehDir = new THREE.Vector3();
+// The vehicle of the save. One in the air, on its side, on fire or burnt out is not worth coming back to.
+function savedRide() {
+  const engine = engineState(car, t);
+  if (!car.variant || car.npc || car.fallen || (car.rigid?.airTime ?? 0) > .1 || Math.abs(car.roll) > .35 || Math.abs(car.pitch) > .4 ||
+    engine === 'fire' || engine === 'disabled') return null;
+  return { type: car.type, variant: car.variant, plateId: car.plateId, x: car.x, y: car.y, z: car.z, yaw: car.yaw,
+    paint: car.paintColor?.getHex?.() ?? null, taken: !!car.taken, policeBar: !!car.policeBar, health: car.condition?.health ?? 100 };
+}
+// Back on the road in the place of the starting car. False when this build has no such vehicle.
+function bringRide(s) {
+  if (!A.veh[s.variant] || !TYPES[s.type]) return false;
+  const old = car;
+  if (s.variant !== old.variant || s.plateId !== old.plateId || s.paint !== (old.paintColor?.getHex?.() ?? null)) {
+    car = new PlayerVehicle(scene, s.type, s.variant, { plateId: s.plateId, paint: s.paint == null ? undefined : new THREE.Color(s.paint), detailed: !quality.low });
+    parked[parked.indexOf(old)] = car;
+    old.dispose();
+    if (s.policeBar) fitPoliceBar(car);
+  }
+  Object.assign(car, { x: s.x, y: world.heightAt(s.x, s.z, s.y), z: s.z, yaw: s.yaw, vx: 0, vz: 0, speed: 0, vf: 0, taken: s.taken });
+  if (s.health < 100) car.condition = { health: s.health, burnUntil: 0 };
+  for (const v of traffic.vehicles) if (Math.hypot(v.x - s.x, v.z - s.z) < 12) traffic.hide(v);
+  remember(car); car.groundVisuals(world, true); car.render(0, traffic.lights ?? traffic.night);
+  return true;
+}
 
 function promoteTraffic(v) {
   const pv = new PlayerVehicle(scene,v.type,v.variant,{plateId:vehiclePlate(v),paint:v.pcol,detailed:!quality.low});
@@ -2771,7 +2795,7 @@ async function runOpening() {
     const actor = mode === 'foot' ? walker : car;
     for (const vehicle of traffic.near(actor.x, actor.z, 30)) traffic.hide(vehicle);
     camS.init = false;
-    camS.yaw = mode === 'foot' ? walker.yaw : 0;
+    camS.yaw = (mode === 'foot' ? walker : car).yaw;
     updateCamera(.016);
     chunks.update(camera, 0);
     world.updateScenery(camera, 0, actor);
@@ -2876,12 +2900,20 @@ if (unified) career=createCareer({
   world, scene, traffic, fullmap, hud, police, env:envCore, original:startingCar,
   cinema:!reducedMotion, sync:()=>envPanel.syncSliders(),
   get car(){return car;}, get driving(){return mode==='car';},
-  safeFootPose() {
-    if (mode !== 'foot' || !walker.ground || wasted || interactions.active || police?.level || police?.detained || story?.active) return null;
+  // Where the save puts the player: on their feet or at the wheel, with the vehicle they last drove.
+  safePose() {
+    if (wasted || interactions.active || garages?.busy || police?.level || police?.detained || story?.active) return null;
+    const ride = savedRide();
+    if (mode === 'car') return ride && { x: car.x, y: car.y, z: car.z, yaw: car.yaw, driving: true, ride };
+    if (!walker.ground || tower?.airborne) return null;
     const { x, y, z, yaw } = walker;
-    return { x, y, z, yaw };
+    return { x, y, z, yaw, ...(ride && { ride }) };
   },
-  resumeFoot(pose) { storyHandles.toFoot({ ...pose, y: world.walkAt(pose.x, pose.z, pose.y) }); },
+  resumeAt(pose) {
+    const back = pose.ride && bringRide(pose.ride);
+    if (pose.driving && back) storyHandles.toVehicle(car);
+    else storyHandles.toFoot({ x: pose.x, z: pose.z, yaw: pose.yaw, y: world.walkAt(pose.x, pose.z, pose.y) });
+  },
   get nearCar(){return Math.abs(walker.y-car.y)<3 && Math.hypot(walker.x-car.x,walker.z-car.z)<7;},
   repair:repairCurrent,assist:assistEngine,burning:()=>engineState(car,t)==='fire',
   get down(){return wasted>0;}, get busy(){return interactions.active;},

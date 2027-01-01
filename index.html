@@ -215,6 +215,7 @@
       signal?.removeEventListener('abort', cancel);
     }
   }
+  const isPage = (response) => /^text\/html/i.test(response.headers.get('content-type') || '');
   window.fetch = async (input, init) => {
     const request = input instanceof Request ? input : null;
     const method = init?.method || request?.method || 'GET';
@@ -231,6 +232,8 @@
     };
     try {
       const response = await get(nearby, 12000);
+      // The holding page answers every address while a release reaches all of Cloudflare's servers. It is no asset.
+      if (isPage(response) && nearby) throw new TypeError('A page in place of an asset');
       if (response.ok || (!nearby && response.status < 500)) return response;
     } catch (error) {
       if (signal?.aborted) throw error;
@@ -239,7 +242,7 @@
     return get(!nearby, 30000);
   };
   const answer = direct(host + folder + 'ui/loading/slides.json', { method: 'HEAD', credentials: 'omit', cache: 'no-store' })
-    .then((r) => { if (r.ok) window.__nearHost = host; }).catch(() => {});
+    .then((r) => { if (r.ok && !isPage(r)) window.__nearHost = host; }).catch(() => {});
   window.__nearAsked = Promise.race([answer, new Promise((go) => setTimeout(go, 1500))]);
 })();
 </script>
