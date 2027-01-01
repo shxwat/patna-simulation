@@ -22,13 +22,15 @@ export function createLoadingBar() {
   const film = document.getElementById('loadFilm');
   // index.html starts the film before this module is there. It runs behind the title and ends when Play brings the
   // slides, or with an error.
-  if (film?.hasAttribute('src')) {
+  if (film?.dataset.on) {
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
     const stop = () => {
-      if (!film.hasAttribute('src')) return;
+      if (!film.isConnected) return;
+      window.__filmGone?.abort();   // it may still be on its way
       observer.disconnect();
       reduced.removeEventListener('change', stop);
       film.pause();
+      URL.revokeObjectURL(film.src);
       film.removeAttribute('src');
       film.load();
       film.remove();

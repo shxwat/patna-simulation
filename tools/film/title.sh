@@ -8,5 +8,7 @@ ffmpeg -v error -y -i $D/title-master.mp4 $C -c:v libx265 -preset medium -crf 24
 ffmpeg -v error -y -i $D/title-master.mp4 $C -c:v libx264 -preset slow -profile:v high -crf 23 -maxrate 5200k -bufsize 9000k $O/title.mp4 &
 ffmpeg -v error -y -i $D/title-master.mp4 $C -c:v libx264 -preset slow -profile:v high -crf 26 -maxrate 1600k -bufsize 3000k -vf scale=1280:720:flags=lanczos $O/title-mobile.mp4 &
 wait
+# twelve times over from one copy of the pictures: no seam for the browser to seek over
+for f in title-hevc title title-mobile; do node tools/film/repeat.mjs $O/$f.mp4 $D/$f-long.mp4 12; mv $D/$f-long.mp4 $O/$f.mp4; done
 ffmpeg -v error -y -i $D/title-master.mp4 -frames:v 1 $D/first.png; python3 -I -c "from PIL import Image; Image.open('$D/first.png').convert('RGB').save('$O/title.webp', quality=84, method=6)"
 ls -la $O/title*; ffprobe -v error -show_entries format=duration,bit_rate -of csv=p=0 $O/title.mp4

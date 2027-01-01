@@ -76,6 +76,8 @@ for (const [width, height, mobile] of [
       return {
         clip,
         playing: film?.currentTime > 0,
+        // all of it is here before it moves, and its seam is far away: neither the line nor a busy page can hold it up
+        whole: !film?.src || (film.src.startsWith('blob:') && film.duration > 180),
         codec: document.createElement('video').canPlayType('video/mp4'),
       };
     });
@@ -84,6 +86,7 @@ for (const [width, height, mobile] of [
     if (calm || width === 640 || width === 960) assert(!net.files.some(([f]) => f.endsWith('.mp4')));
     else if (status.codec) {
       assert(status.playing);
+      assert(status.whole);
       assert(net.files.some(([f]) => (mobile ? /title-mobile\.mp4$/ : /title(-hevc)?\.mp4$/).test(f)));
     }
 

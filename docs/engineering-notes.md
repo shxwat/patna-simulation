@@ -25,6 +25,8 @@ A second visit made three small requests and downloaded no assets. The aim of 40
 
 **The film took the last place in the queue.** On a 30 Mbit/s line the film behind the title stood still for 17 seconds, because a video only gets what the game's own download leaves over. It now comes from the media host over a connection of its own. (`72ae6c1`)
 
+**The film still stuck at its seam and on slow lines.** Measured in a browser trace: at 12 Mbit/s the film stopped four times in its first three seconds and jumped back to its start, and where it looped it stood still for up to 1.6 seconds, because a browser's loop is a seek that waits for the page, and the page was building the city. Now the film is downloaded whole before it moves, and its file names the same pictures twelve times over (`tools/film/repeat.mjs`), so there is no seek. At 12 Mbit/s the longest gap between two pictures went from 1,613 ms to 99 ms. Until the film is here its first picture stands.
+
 ## Heights
 
 **Under a flyover is not on it.** The first world answered "how high is the ground here?" with one number. At a flyover there are two right answers, so cars jumped up to the deck and walkers fell through it. Height and collision questions now carry the height of the one who asks. The same rule holds for police sight, traffic, parking and garages. When you add a check for distance, compare heights as well.
