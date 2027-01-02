@@ -506,59 +506,147 @@ export function dyeShirt(root, hex, { plain = .9, low = .55, arms = .5 } = {}) {
     m.material = m.material.clone(); m.material.map = map;
   });
 }
-// The end of the saree drawn over the head, as worn at the door in Patna. Every row of the cloth runs from one temple round
-// the back of the hair to the other. The crown follows the head; the fall lies on the back and follows that.
-export function drapeHead(root) {
+// Cloth or hair made for a body: shaped in the rest pose around the head bone (x across, y up, z ahead, metres) and skinned
+// so that the crown follows the head and what falls lower lies on the back.
+function headwear(root) {
   let body = null; const bone = {};
   root.traverse((o) => {
     if (o.isSkinnedMesh) body ??= o;
     const name = o.isBone && /(?:^|[:_ ]|mixamorig)(Head|Neck|Spine2)(?:_\d+)?$/i.exec(o.name)?.[1]; if (name) bone[name] ??= o;
   });
   const { Head, Neck, Spine2 } = bone, bones = body?.skeleton.bones;
-  if (!Head || !Neck || !Spine2) return;
+  if (!Head || !Neck || !Spine2) return null;
   root.updateMatrixWorld(true);
   const at = root.worldToLocal(Head.getWorldPosition(new THREE.Vector3())), three = [Head, Neck, Spine2].map((b) => bones.indexOf(b));
   const posed = three.map((i) => bones[i].matrixWorld.clone().multiply(body.skeleton.boneInverses[i]).multiply(body.bindMatrix));
-  // height over the head bone, half width, back, front edge
-  const rows = [[.2, .008, .0, .02], [.198, .05, -.036, .05], [.188, .086, -.064, .074], [.16, .112, -.09, .082], [.115, .126, -.106, .07], [.06, .131, -.116, .054],
-    [0, .134, -.13, .04], [-.06, .136, -.152, .03], [-.12, .14, -.172, .018], [-.18, .15, -.184, .008], [-.25, .168, -.186, 0], [-.33, .182, -.178, -.006], [-.42, .186, -.168, -.012]];
-  const N = 56, last = rows.length - 1, position = [], uv = [], skin = [], weight = [], index = [], p = new THREE.Vector3(), M = new THREE.Matrix4();
-  rows.forEach(([y, wide, back, front], r) => {
-    const low = THREE.MathUtils.smoothstep(-y, .02, .22), mid = 4 * low * (1 - low) * .5, w = [(1 - low) * (1 - mid), mid, low * (1 - mid)];
-    M.elements.fill(0); posed.forEach((m, i) => m.elements.forEach((v, j) => { M.elements[j] += v * w[i]; }));
-    M.invert();
-    for (let k = 0; k <= N; k++) {
-      const t = k / N * 2 - 1, turn = t * Math.PI / 2, fall = THREE.MathUtils.smoothstep(r, 4, last), fold = (Math.sin(t * 19 + y * 9) + .6 * Math.sin(t * 33 + 1)) * .007 * fall;
-      p.set(at.x + Math.sin(turn) * (wide + fold), at.y + y + .004 * Math.sin(t * 13) * fall, at.z + front - Math.cos(turn) * (front - back + fold));
-      p.applyMatrix4(root.matrixWorld).applyMatrix4(M);
-      position.push(p.x, p.y, p.z); skin.push(...three, 0); weight.push(...w, 0); uv.push(k / N, r / last);
-      if (r && k) { const d = r * (N + 1) + k, u = d - N - 1; index.push(u - 1, d - 1, d, u - 1, d, u); }
+  const p = new THREE.Vector3(), M = new THREE.Matrix4();
+  return (geometry, material, name) => {
+    const { position } = geometry.attributes, n = position.count, skin = new Uint16Array(n * 4), weight = new Float32Array(n * 4);
+    for (let i = 0; i < n; i++) {
+      p.fromBufferAttribute(position, i);
+      const low = THREE.MathUtils.smoothstep(-p.y, .02, .22), mid = 2 * low * (1 - low), w = [(1 - low) * (1 - mid), mid, low * (1 - mid)];
+      M.elements.fill(0); posed.forEach((m, k) => m.elements.forEach((v, j) => { M.elements[j] += v * w[k]; }));
+      p.add(at).applyMatrix4(root.matrixWorld).applyMatrix4(M.invert());
+      position.setXYZ(i, p.x, p.y, p.z); skin.set(three, i * 4); weight.set(w, i * 4);
+    }
+    geometry.setAttribute('skinIndex', new THREE.BufferAttribute(skin, 4));
+    geometry.setAttribute('skinWeight', new THREE.BufferAttribute(weight, 4));
+    geometry.computeVertexNormals();
+    const mesh = new THREE.SkinnedMesh(geometry, material);
+    mesh.name = name; mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false;
+    mesh.position.copy(body.position); mesh.quaternion.copy(body.quaternion); mesh.scale.copy(body.scale);
+    body.parent.add(mesh); mesh.updateMatrixWorld(true);
+    mesh.bind(body.skeleton, body.bindMatrix);
+    return mesh;
+  };
+}
+// rows of points round the back of the head, from one side to the other, closed into a sheet
+function sheet(rows, across, point) {
+  const position = [], uv = [], index = [];
+  rows.forEach((row, r) => {
+    for (let k = 0; k <= across; k++) {
+      position.push(...point(row, k / across * 2 - 1, r)); uv.push(k / across, r / (rows.length - 1));
+      if (r && k) { const d = r * (across + 1) + k, u = d - across - 1; index.push(u - 1, d - 1, d, u - 1, d, u); }
     }
   });
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skin, 4));
-  geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weight, 4));
-  geometry.setIndex(index); geometry.computeVertexNormals();
-  // dark maroon, woven flowers, a gold border along every edge that shows
-  const canvas = document.createElement('canvas'), W = canvas.width = canvas.height = 1024, pen = canvas.getContext('2d');
-  pen.fillStyle = '#4a0f16'; pen.fillRect(0, 0, W, W);
-  for (let i = 0; i < W; i += 3) { pen.fillStyle = i % 2 ? 'rgba(0,0,0,.13)' : 'rgba(255,170,130,.045)'; pen.fillRect(0, i, W, 1); pen.fillRect(i, 0, 1, W); }
-  for (let y = 0; y < 15; y++) for (let x = 0; x < 13; x++) {
-    const cx = (x + (y % 2 ? .75 : .25)) * W / 13, cy = (y + .5) * W / 15;
-    pen.fillStyle = '#94682c'; for (let k = 0; k < 5; k++) { const a = k * Math.PI * .4; pen.beginPath(); pen.arc(cx + Math.cos(a) * 5.5, cy + Math.sin(a) * 5.5, 3.4, 0, 7); pen.fill(); }
-  }
-  const border = (x, y, w, h) => { pen.fillStyle = '#8d6527'; pen.fillRect(x, y, w, h); pen.fillStyle = '#5b1117'; if (w < h) for (let i = 6; i < h; i += 16) pen.fillRect(x + w * .3, i, w * .4, 8); else for (let i = 6; i < w; i += 16) pen.fillRect(i, y + h * .3, 8, h * .4); };
-  border(0, 0, 30, W); border(W - 30, 0, 30, W); border(0, W - 34, W, 34);
-  const map = new THREE.CanvasTexture(canvas); map.colorSpace = THREE.SRGBColorSpace; map.flipY = false; map.anisotropy = 4;
-  const mesh = new THREE.SkinnedMesh(geometry, new THREE.MeshStandardMaterial({ map, roughness: .7, side: THREE.DoubleSide, envMapIntensity: .7, name: 'outfit pallu' }));
-  mesh.name = 'pallu'; mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false;
-  mesh.position.copy(body.position); mesh.quaternion.copy(body.quaternion); mesh.scale.copy(body.scale);
-  body.parent.add(mesh); mesh.updateMatrixWorld(true);
-  mesh.bind(body.skeleton, body.bindMatrix);
+  return geometry.setIndex(index);
 }
-export function maroonSaree(root) {
+function painted(size, draw) {
+  const canvas = document.createElement('canvas'); canvas.width = canvas.height = size;
+  draw(canvas.getContext('2d'), size);
+  const map = new THREE.CanvasTexture(canvas); map.colorSpace = THREE.SRGBColorSpace; map.flipY = false; map.anisotropy = 4;
+  return map;
+}
+
+// The end of the saree drawn over the head, as worn at the door in Patna.
+export function drapeHead(root) {
+  const wear = headwear(root); if (!wear) return;
+  // height over the head bone, half width, back, front edge
+  const rows = [[.2, .008, .0, .02], [.198, .05, -.036, .05], [.188, .086, -.064, .074], [.16, .112, -.09, .082], [.115, .126, -.106, .07], [.06, .131, -.116, .054],
+    [0, .134, -.13, .04], [-.06, .136, -.152, .03], [-.12, .14, -.172, .018], [-.18, .15, -.184, .008], [-.25, .168, -.186, 0], [-.33, .182, -.178, -.006], [-.42, .186, -.168, -.012]];
+  const cloth = sheet(rows, 56, ([y, wide, back, front], t, r) => {
+    const turn = t * Math.PI / 2, fall = THREE.MathUtils.smoothstep(r, 4, rows.length - 1), fold = (Math.sin(t * 19 + y * 9) + .6 * Math.sin(t * 33 + 1)) * .007 * fall;
+    return [Math.sin(turn) * (wide + fold), y + .004 * Math.sin(t * 13) * fall, front - Math.cos(turn) * (front - back + fold)];
+  });
+  // dark maroon, woven flowers, a gold border along every edge that shows
+  const map = painted(1024, (pen, W) => {
+    pen.fillStyle = '#4a0f16'; pen.fillRect(0, 0, W, W);
+    for (let i = 0; i < W; i += 3) { pen.fillStyle = i % 2 ? 'rgba(0,0,0,.13)' : 'rgba(255,170,130,.045)'; pen.fillRect(0, i, W, 1); pen.fillRect(i, 0, 1, W); }
+    for (let y = 0; y < 15; y++) for (let x = 0; x < 13; x++) {
+      const cx = (x + (y % 2 ? .75 : .25)) * W / 13, cy = (y + .5) * W / 15;
+      pen.fillStyle = '#94682c'; for (let k = 0; k < 5; k++) { const a = k * Math.PI * .4; pen.beginPath(); pen.arc(cx + Math.cos(a) * 5.5, cy + Math.sin(a) * 5.5, 3.4, 0, 7); pen.fill(); }
+    }
+    const border = (x, y, w, h) => { pen.fillStyle = '#8d6527'; pen.fillRect(x, y, w, h); pen.fillStyle = '#5b1117'; if (w < h) for (let i = 6; i < h; i += 16) pen.fillRect(x + w * .3, i, w * .4, 8); else for (let i = 6; i < w; i += 16) pen.fillRect(i, y + h * .3, 8, h * .4); };
+    border(0, 0, 30, W); border(W - 30, 0, 30, W); border(0, W - 34, W, 34);
+  });
+  wear(cloth, new THREE.MeshStandardMaterial({ map, roughness: .7, side: THREE.DoubleSide, envMapIntensity: .7, name: 'outfit pallu' }), 'pallu');
+}
+
+// Long hair parted in the middle and combed back into a plait, with a string of jasmine where the plait begins. It takes
+// the place of the loose, straight cut hair of the crowd model.
+export function plaitHair(root) {
+  const loose = []; root.traverse((m) => { if (m.isSkinnedMesh && /^haircut/.test(m.material.name)) loose.push(m); });
+  const wear = loose.length && headwear(root); if (!wear) return;
+  for (const m of loose) { m.removeFromParent(); m.geometry.dispose(); }
+  // height, half width, half depth, middle, how far round it reaches (degrees from the back; 180: closed over the forehead)
+  const rows = [[.187, .006, .008, .012, 180], [.1845, .034, .04, .012, 180], [.176, .056, .064, .012, 180], [.162, .072, .081, .012, 180], [.147, .081, .09, .0115, 175], [.13, .087, .096, .01, 170],
+    [.105, .092, .1, .007, 158], [.075, .0945, .101, .003, 138], [.045, .093, .099, 0, 108], [.015, .088, .096, -.002, 80], [-.015, .079, .091, -.004, 64], [-.045, .064, .086, -.008, 56], [-.07, .044, .08, -.012, 50], [-.088, .02, .076, -.018, 46]];
+  const cap = sheet(rows, 72, ([y, wide, deep, mid, reach], t) => {
+    const a = t * reach * Math.PI / 180, edge = THREE.MathUtils.smoothstep(Math.abs(t), .86, 1), k = (1 - .085 * edge) * (1 + .008 * Math.sin(t * 46 + y * 40) * (1 - edge));
+    const part = Math.max(0, 1 - Math.abs(Math.abs(a) - Math.PI) * 9) * THREE.MathUtils.smoothstep(y, .12, .15);
+    return [Math.sin(a) * wide * k, y - .004 * part, mid - Math.cos(a) * deep * k];
+  });
+  let seed = 7; const R = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const strand = (pen, x0, y0, x1, y1, bend) => {
+    const v = R(), light = v > .82; pen.strokeStyle = light ? `rgba(${92 + v * 30 | 0},${62 + v * 18 | 0},${44 + v * 10 | 0},${.12 + R() * .2})` : `rgba(4,2,2,${.2 + R() * .35})`;
+    pen.lineWidth = 1 + R() * 2; pen.beginPath(); pen.moveTo(x0, y0); pen.quadraticCurveTo((x0 + x1) / 2, y0 + bend, x1, y1); pen.stroke();
+  };
+  const map = painted(1024, (pen, W) => {
+    pen.fillStyle = '#1b110d'; pen.fillRect(0, 0, W, W);
+    for (let k = 0; k < 2600; k++) { const left = k % 2, x0 = R() * W * .22, y0 = R() * W * .8, x1 = W * (.5 - R() * .12); strand(pen, left ? x0 : W - x0, y0, left ? x1 : W - x1, Math.min(W, y0 + W * (.25 + R() * .5)), W * .05); }
+    for (const x of [0, W]) { const g = pen.createLinearGradient(x - 9, 0, x + 9, 0); g.addColorStop(0, 'rgba(120,82,62,0)'); g.addColorStop(.5, 'rgba(128,88,66,.9)'); g.addColorStop(1, 'rgba(120,82,62,0)'); pen.fillStyle = g; pen.fillRect(x - 9, W * .06, 18, W * .27); }
+  });
+  const hair = new THREE.MeshStandardMaterial({ map, roughness: .46, side: THREE.DoubleSide, envMapIntensity: .55, name: 'plait' });
+  wear(cap, hair, 'combed hair');
+
+  const pieces = [], put = (g, x, y, z, rx, ry, rz) => { g.rotateZ(rz).rotateX(rx).rotateY(ry).translate(x, y, z); pieces.push(g); };
+  const back = (y) => -.1 - .032 * THREE.MathUtils.smoothstep(-y, .06, .2) + .03 * THREE.MathUtils.smoothstep(-y, .3, .56);   // clear of the blouse
+  const N = 32;
+  for (let i = 0; i < N; i++) {
+    const f = i / (N - 1), y = -.055 - f * .46, s = 1 - .45 * f, side = i % 2 ? 1 : -1, g = new THREE.SphereGeometry(1, 14, 10), { uv } = g.attributes;
+    g.scale(.0165 * s, .031 * s, .0155 * s);
+    for (let k = 0; k < uv.count; k++) uv.setXY(k, .36 + .1 * uv.getX(k), .45 + .25 * uv.getY(k));
+    put(g, side * .0125 * s, y, back(y) - .003, 0, 0, side * .62);
+  }
+  { const y = -.545, g = new THREE.ConeGeometry(.0125, .085, 12, 3); g.rotateX(Math.PI); const { uv } = g.attributes; for (let k = 0; k < uv.count; k++) uv.setXY(k, .36 + .1 * uv.getX(k), .5 + .2 * uv.getY(k)); put(g, 0, y - .01, back(y), .08, 0, 0); }
+  wear(join(pieces), hair, 'plait');
+  const ribbon = [new THREE.CylinderGeometry(.0125, .0125, .022, 14).translate(0, -.522, back(-.522))];
+  wear(join(ribbon), new THREE.MeshStandardMaterial({ color: 0xa3202c, roughness: .6, name: 'ribbon' }), 'ribbon');
+
+  // jasmine buds in three rows round the beginning of the plait
+  const buds = [];
+  for (let row = 0; row < 3; row++) for (let k = 0; k < 19; k++) {
+    const t = (k + (row % 2) * .5) / 18.5 * 2 - 1, a = t * 1.02, g = new THREE.SphereGeometry(.0044 + R() * .0019, 7, 6);
+    g.scale(1, 1.5, 1).rotateZ(R() * 3).translate(Math.sin(a) * (.073 - row * .004) + R() * .003, -.048 + .05 * t * t - row * .0105 + R() * .005, -.008 - Math.cos(a) * (.1 + row * .002) - R() * .006); buds.push(g);
+  }
+  wear(join(buds), new THREE.MeshStandardMaterial({ color: 0xf1ecd9, roughness: .75, name: 'jasmine' }), 'jasmine');
+}
+function join(list) {
+  const position = [], uv = [], index = [];
+  for (const g of list) {
+    const from = position.length / 3; position.push(...g.attributes.position.array); uv.push(...g.attributes.uv.array);
+    for (const i of g.index.array) index.push(from + i); g.dispose();
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3)); geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  return geometry.setIndex(index);
+}
+export const maroonSaree = (root) => dyeSaree(root, (r, g, b) => [.95 * b + .62 * r, .56 * r, .46 * g]);
+export const greenSaree = (root) => dyeSaree(root, (r, g, b) => [.34 * g + .34 * r, 1.05 * b + .7 * r, .76 * b + .56 * g]);
+function dyeSaree(root, mix) {
   root.traverse((m) => {
     if (!m.isMesh || !m.material.name.startsWith('outfit') || !m.material.map?.image) return;
     const { image } = m.material.map, canvas = document.createElement('canvas');
@@ -567,8 +655,8 @@ export function maroonSaree(root) {
     pen.drawImage(image, 0, 0);
     const pixels = pen.getImageData(0, 0, canvas.width, canvas.height), { data } = pixels;
     for (let i = 0; i < data.length; i += 4) {
-      const r = data[i], g = data[i + 1], b = data[i + 2];
-      data[i] = Math.min(255, .95 * b + .62 * r); data[i + 1] = .56 * r; data[i + 2] = .46 * g;
+      const c = mix(data[i], data[i + 1], data[i + 2]);
+      for (let k = 0; k < 3; k++) data[i + k] = Math.min(255, c[k]);
     }
     pen.putImageData(pixels, 0, 0);
     const map = m.material.map.clone();

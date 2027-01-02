@@ -254,12 +254,13 @@ export function createStoryUI() {
 
   // ------------------------------------------------------------ title card
   let titleToken = 0;
-  async function showTitle({ kicker = '', text = '', sub: subText = '', hindi = '', duration = 3.6 } = {}) {
+  async function showTitle({ kicker = '', text = '', sub: subText = '', hindi = '', duration = 3.6, place = '' } = {}) {
     const token = ++titleToken;
     const parts = [];
     if (hindi) { const h = el('div', 'hi', hindi); h.lang = 'hi'; parts.push(h); }
     parts.push(el('div', 'kick', kicker), el('h2', null, text), el('i', 'rule'), el('small', null, subText));
     title.replaceChildren(...parts);
+    title.dataset.place = place;   // 'low': along the foot of the picture, under the faces
     await frame(); if (token !== titleToken) return;
     title.setAttribute('data-show', '');
     await sleep(duration * 1000); if (token !== titleToken) return;

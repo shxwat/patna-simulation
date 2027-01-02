@@ -86,7 +86,9 @@ export function updateCrowdWeather(system, dt, focus, camera, rr) {
       continue;
     }
     if (p.exDriver || p.zone === 'road') continue;
-    const want = keepOf(p) < thrOf(p);
+    // a film set stands on this pitch: its stallholder and customers stay away with the stall
+    const set = system.world?.clearStalls;
+    const want = !(set && Math.hypot(p.x - set.x, p.z - set.z) < set.r + .6) && keepOf(p) < thrOf(p);
     // first look at a person (just spawned, out of view or at load): unwanted ones never appear at all
     if (!p.envSeen) {
       p.envSeen = true;

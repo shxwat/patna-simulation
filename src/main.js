@@ -375,6 +375,7 @@ function updateLampLights(fx, fz, dt) {
   for (let i = 0; i < LAMP_N; i++) {
     const l = lampLights[i], slot = lampSlots[i], p = slot.lamp;
     const pool = ROAD_LAMPS.value[i];
+    if (l.userData.stage) { slot.gain = pool.w = 0; continue; }   // lent to a story scene (src/story/lights.js)
     if (!p) { l.intensity = 0; pool.w = 0; continue; }
     l.position.set(p[0], p[1], p[2]);
     l.intensity = slot.gain * lampN * 55 * p[3] * (p.stall ? LIGHT.open.value : 1) * Math.min(1, Math.max(0, 1.4 - Math.hypot(p[0] - fx, p[2] - fz) / 80));
@@ -1635,6 +1636,7 @@ function updateCondition(dt, focus) {
 // One of the borrowed street lamps lights the scene for a fire, so no shader is ever recompiled for it.
 function fireLight() {
   const l = lampLights[LAMP_N - 1], { flare } = plume;
+  if (l.userData.stage) return;
   if (flare.power > 0) {
     ROAD_LAMPS.value[LAMP_N - 1].w = 0;
     l.position.set(flare.x, flare.y, flare.z); l.color.setRGB(1, .47, .16); l.distance = 60; l.intensity = flare.power * 130; l.userData.fire = true;
@@ -2818,6 +2820,9 @@ const storyHandles = {
   applyNight: () => applyNight(),
   syncEnv: () => envPanel.syncSliders(),
   updateSunShadow: (x, y, z) => updateSunShadow(x, y, z),
+  // real lights a story scene may borrow: the lamp in the player's home first, then the street lamps
+  lendLights: () => [...scene.children.filter(o => o.isPointLight && o.name === 'Home ceiling light'), ...lampLights.toReversed()],
+  compile: (object) => compileForScene(object),
   // cutscene on: input released, HUD and touch controls away, the walker hidden; off: back to play
   cutscene(on) {
     clearInput();

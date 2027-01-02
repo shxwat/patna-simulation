@@ -3,6 +3,7 @@
 // winding mud path with grassy verges, instanced mustard (sarson) and wheat fields, a small brick/mud
 // hut with thatch roof, neem tree, paanipuri thela with glowing lamp, hand pump, charpai and bicycle.
 import * as THREE from 'three';
+import { StageLight } from '../lights.js';
 import { A } from '../../core/asset-registry.js';
 import {
   Owned, Batch, box, cyl, rod, metreUV, canvasTex, speckle, glowTex,
@@ -225,7 +226,7 @@ export async function buildVillage(game, place = {}) {
   const lampGlow = new THREE.Sprite(lampGlowMat);
   lampGlow.position.set(...lampPos); lampGlow.scale.setScalar(1.3);
   group.add(lampGlow);
-  const lampLight = new THREE.PointLight(0xffb454, 2.2, 8.5, 1.7);
+  const lampLight = new StageLight(0xffb454, 2.2, 8.5, 1.7);
   lampLight.position.set(...lampPos);
   group.add(lampLight);
 

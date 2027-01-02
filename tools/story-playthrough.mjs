@@ -133,7 +133,7 @@ try {
           const turn = Math.atan2(Math.sin(angle), Math.cos(angle)) - 0.15 * a.steer;
           const speed =
             Math.abs(turn) > 0.32 ? 3 : (index >= 10 && index <= 16) || (index >= 38 && index <= 43) ? 4 : 8;
-          if (d(...route.at(-1)) < 5.5 && index === route.length - 1) {
+          if (d(...route.at(-1)) < 4.6 && index === route.length - 1) {
             if (a.speed > 0.7) keys.push('s');
           } else if (a.speed < speed) keys.push('w');
           else if (a.speed > speed + 1) keys.push('s');
@@ -142,7 +142,7 @@ try {
           // Recover with normal controls. Never move the rider or clear traffic.
           const driver = window.driver;
           if (d(driver.x, driver.z) > 1.5) Object.assign(driver, { since: s.clock, x: a.x, z: a.z });
-          if (s.clock - driver.since > 3 && s.clock > driver.recovery && d(...route.at(-1)) > 6) {
+          if (s.clock - driver.since > 3 && s.clock > driver.recovery && d(...route.at(-1)) > 4.62) {
             if (++driver.attempts > 5) throw Error('Blocked on ' + id + ' near ' + a.x + ', ' + a.z);
             driver.recovery = s.clock + 2.25;
             driver.since = driver.recovery;

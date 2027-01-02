@@ -4,6 +4,7 @@
 // Exposes heightAt(x, z, y) so actors climb the outside steps cleanly, plus all contract anchors.
 import { buildChaiStall } from './chai-stall.js';
 import * as THREE from 'three';
+import { StageLight } from '../lights.js';
 import {
   Owned, Batch, box, cyl, rod, rbox, place as putAt, metreUV, canvasTex, glowTex, tint, rng, Frame, LATIN, DEVA,
 } from './kit.js';
@@ -31,7 +32,7 @@ export async function buildMamaHouse(game, place = {}) {
   const S = surfaces(own);
   const R = rng(41);
   const plaster = S.plaster(0xf1dfba), accentWall = S.plaster(0xe2b394), trim = S.plaster(0xf4efe2, 1.45);
-  const brick = S.brick(0xffe2d2), render = S.render(), pavers = S.pavers(), conc = S.concrete();
+  const brick = S.brick(0xffe2d2), pavers = S.pavers(), conc = S.concrete();
   const asphalt = S.render(0x7b7774, .95);
   const wood = own.std({ color: 0x5b3820, roughness: .62 }), doorPaint = own.std({ color: 0x1f5a55, roughness: .5 });
   const iron = own.std({ color: 0x23282c, metalness: .55, roughness: .46 });
@@ -315,7 +316,7 @@ export async function buildMamaHouse(game, place = {}) {
   B.add(wood, cyl(.014, .014, 1.15, 6, 3.9, .7, 1.42, -.08)); B.add(rope, cyl(.045, .11, .42, 10, 3.9, .3, 1.47, -.08));
 
   // The lane and the yard lie in the shade of a low sun: light comes back from the walls and the ground.
-  const bounce = new THREE.PointLight(0xffe6c4, 15, 9);
+  const bounce = new StageLight(0xffe6c4, 15, 9);
   bounce.position.set(1.2, 3.65, 5.3);
   group.add(bounce);
   B.build(group, own, { name: 'mama house' });

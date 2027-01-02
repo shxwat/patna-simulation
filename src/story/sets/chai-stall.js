@@ -183,7 +183,7 @@ export async function buildChaiStall(game, spot = {}) {
     return m;
   });
 
-  own.obb(world, cx, cz, 0.42, 0.78, yaw, cy, 2.5);
+  own.obb(world, cx, cz, 0.8, 0.44, yaw, cy, 2.5);
 
   const mk = (lx, lz, lyaw = 0, ly = 0) => ({ x: f.wx(lx, lz), y: cy + ly, z: f.wz(lx, lz), yaw: yaw + lyaw });
   const park = spot.park ? { x: spot.park.x, y: spot.park.y ?? cy, z: spot.park.z, yaw: spot.park.yaw ?? yaw } : mk(2.8, 2.8, PI / 2);

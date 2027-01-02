@@ -13,7 +13,7 @@ import { poseHand } from '../people/hand-pose.js';
 import { Avatar, orientHand } from '../people/avatar.js';
 import { measureGaits, fallbackMotion, reach } from '../people/rig.js';
 import { applyPortrait } from '../pedestrians/portraits.js';
-import { dyeShirt, fitSaree, maroonSaree, drapeHead, sewSeams } from '../pedestrians/suits.js';
+import { dyeShirt, fitSaree, maroonSaree, greenSaree, drapeHead, plaitHair, sewSeams } from '../pedestrians/suits.js';
 
 const ROOT = new URL('../../', import.meta.url).href;
 export const CAST = ['raghu', 'mamaji', 'girl', 'teen', 'pickpocket', 'autoDriver', 'hawker'];
@@ -27,7 +27,8 @@ const BODIES = {
   youth3: { file: 'crowd/man_pattern', base: 'man_pattern', face: 'man_pattern' },
   youth4: { file: 'crowd/man_kurta2', base: 'man_kurta2', face: 'man_kurta2', dress: (root) => dyeShirt(root, 0x39435a, { low: .3, arms: .7, plain: .55 }) },
   customer: { file: 'crowd/woman_saree', base: 'woman_saree', face: 'woman_saree', dress: (root) => { maroonSaree(root); drapeHead(root); } },
-  girl: { file: 'story/girl', base: 'woman_saree', face: 'woman_saree' },
+  customer2: { file: 'crowd/woman_saree', base: 'woman_saree', face: 'woman_saree', dress: (root) => { greenSaree(root); plaitHair(root); } },
+  girl: { file: 'story/girl', base: 'woman_saree', face: 'woman_saree', dress: plaitHair },
   teen: { file: 'crowd/teen', base: 'teen' },
   pickpocket: { file: 'story/pickpocket', base: 'man_tshirt', face: 'man_tshirt' },
   autoDriver: { file: 'story/autoDriver', base: 'man_plain', face: 'man_plain' },
@@ -365,7 +366,7 @@ class Body {
       // Open outside the partner's shoulders before closing behind the back. girth: how much deeper the partner's clothes stand.
       const wrap = THREE.MathUtils.smoothstep(k, .65, 1);
       for (const [side, sign] of [['Left',1],['Right',-1]]) {
-        const x = sign * (.48 - wrap*.318 + (sign<0 ? girth*wrap : 0)) + .035*wrap;
+        const x = sign * (.48 - wrap*.3 + (sign<0 ? girth*wrap : 0)) + .035*wrap;
         arm(side, local(x, y + (sign>0 ? .095 : -.136), .295+(.137+girth*(sign>0 ? .6 : 1.25))*wrap), Math.min(1,k*1.5), sign, -.04, -.1);
         const across = v1.set(-sign,-.16,.1+(sign<0 ? girth*4 : 0)).normalize().applyQuaternion(gq);
         const span = v2.set(.34*sign,-1,0).normalize().applyQuaternion(gq);

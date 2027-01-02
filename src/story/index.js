@@ -10,6 +10,7 @@ import { sameLevel } from '../core/collision.js';
 import { voiceFor } from './voices.js';
 import { carryLuggage } from './luggage.js';
 import { GRADES, createDirector } from './cutscene.js';
+import { stageLights } from './lights.js';
 
 export { StorySkip, Actor, StoryVehicle, GRADES };
 export const CHAPTERS = { arrival: () => import('./chapter1.js') };
@@ -127,6 +128,7 @@ export function createStory(game) {
   let modules = null, ui = null, audio = silentAudio, places = {}, set = null, setName = null;
   let openingCovered = false;
   let chapter = null, scene_ = null, token = null, clock = 0, mode = 'idle', revealPending = false;
+  const lamps = stageLights(game.scene, () => game.lendLights?.() ?? []);
   let timers = [], exposure = 1, grade = null, gradeName = 'day', userLens = null, baseBloom = null, baseThreshold = null, baseWarmth = null;
   let playState = null, marker = null, savedEnv = null, stallCovered = false, aborted = false, prompt = null;
   const obstacles = [];
@@ -177,6 +179,15 @@ export function createStory(game) {
       for (const v of traffic.near(p.x, p.z, radius)) {
         if (v.parked || (p.y != null && !sameLevel(p.y, at.dims?.H ?? 1.8, v))) continue;
         if ((v.x - p.x) ** 2 + (v.z - p.z) ** 2 < radius ** 2) traffic.hide(v);
+      }
+    },
+    // Passers-by leave the picture before a close shot; those who belong there come back once nobody is looking.
+    // seconds: how long to keep looking, for a place whose people are still coming in from the stream
+    clearPeople(at, radius = 5, seconds = 0) {
+      const p = resolvePoint(story, at), { crowd } = game;
+      if (seconds > 0) story.wait(.2).then(() => story.clearPeople(p, radius, seconds - .2), () => {});
+      for (const q of crowd?.people ?? []) {
+        if (!q.away && Math.abs(q.y - p.y) < 2 && (q.x - p.x) ** 2 + (q.z - p.z) ** 2 < radius ** 2) crowd.hide(q);
       }
     },
     // a promise bound to the running scene: it rejects with StorySkip when the scene is skipped
@@ -455,6 +466,7 @@ export function createStory(game) {
         for (let t = 0; t < seconds && !at.every((p) => tiles.readyAt(p.x, p.z)); t += .1) await ctx.wait(.1);
       },
       clearTraffic: (at, radius) => story.clearTraffic(at, radius),
+      clearPeople: (at, radius, seconds) => story.clearPeople(at, radius, seconds),
       playable: (opts) => playable(opts, own),
     };
     own.ctx = ctx;
@@ -598,6 +610,7 @@ export function createStory(game) {
     if (set) { try { set.dispose(); } catch (error) { console.warn('[story] set dispose', error); } }
     set = null; setName = null;
     marker?.dispose(); marker = null;
+    lamps.release();
     director.clear();
     story.prefetchPoints = [];
     setGrade('day');
@@ -663,6 +676,7 @@ export function createStory(game) {
     if (mode === 'idle' || mode === 'loading') return false;
     for (const v of vehicles.values()) v.present(alpha);
     for (const a of actors.values()) if (!a.hidden) a.present(alpha);
+    lamps.update();
     const post = game.post;
     if (post) post.exposure = mode === 'cutscene' ? exposure : 1;
     if (post && baseBloom != null) {

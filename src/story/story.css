@@ -149,6 +149,9 @@ body.touch .st-next::after { content: "" }
   --reveal: 0;
 }
 .st-title[data-show] { opacity: 1; --reveal: 1 }
+.st-title[data-place=low] { align-content: end; padding-bottom: calc(var(--st-gh) * .155); background: linear-gradient(0deg, #050d15c4 12%, #050d1566 34%, transparent 52%) }
+.st-title[data-place=low] h2 { font-size: clamp(30px, min(calc(var(--st-gw) * .066), calc(var(--st-gh) * .12)), 96px) }
+.st-title[data-place=low] .rule { margin: .55em 0 .4em }
 .st-title .hi { font: 700 clamp(15px, calc(var(--st-gh) * .04), 30px)/1.2 var(--body); color: #f3be78; opacity: .85; margin-bottom: .35em }
 .st-title .kick { font: 800 clamp(11px, calc(var(--st-gh) * .022), 15px)/1.4 var(--body); letter-spacing: .42em; text-indent: .42em; text-transform: uppercase; color: #f3be78 }
 .st-title h2 {

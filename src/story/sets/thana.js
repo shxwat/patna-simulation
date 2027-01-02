@@ -2,6 +2,7 @@
 // visitors come in through the door in the +Z wall. Cameras stand inside the room, so nothing tall may be put within
 // 3 m of the desk on the visitors' side.
 import * as THREE from 'three';
+import { StageLight } from '../lights.js';
 import { Batch, box, cyl, rod, rbox, place, metreUV, canvasTex, tint, rng, DEVA, LATIN } from './kit.js';
 import { surfaces, SCALE, grimeMaterial, grime, kit, paper } from './dressing.js';
 
@@ -9,7 +10,7 @@ const PI = Math.PI, W = 8.76, D = 9.46, H = 3.45;
 
 export function buildThana(own, parent) {
   const B = new Batch(), S = surfaces(own), R = rng(1907);
-  const cream = S.plaster(0xe9ddbd, 1.42), dado = S.plaster(0x4f7f7c, 1.25), white = S.plaster(0xf3f0e6, 1.5), conc = S.concrete();
+  const cream = S.plaster(0xe9ddbd, 1.42), dado = S.plaster(0x4f7f7c, 1.25), white = S.plaster(0xf3f0e6, 1.5);
   const wood = own.std({ color: 0x6a4226, roughness: .5 }), darkWood = own.std({ color: 0x3f2717, roughness: .45 });
   const iron = own.std({ color: 0x262b2e, metalness: .6, roughness: .45 }), steel = own.std({ color: 0xc6cacd, metalness: .85, roughness: .27 });
   const almirah = own.std({ color: 0x77837c, metalness: .35, roughness: .48 }), dark = own.std({ color: 0x0f1010, roughness: 1 });
@@ -229,7 +230,7 @@ export function buildThana(own, parent) {
   B.build(parent, own, { name: 'thana' });
   const fans = [K.fan(parent, own, 0, H, -.35, .5), K.fan(parent, own, 0, H, 3.3, .5)];
   B.build(parent, own, { name: 'thana fans' });
-  const light = (color, power, reach, x, y, z) => { const l = new THREE.PointLight(color, power, reach); l.position.set(x, y, z); parent.add(l); };
+  const light = (color, power, reach, x, y, z) => { const l = new StageLight(color, power, reach); l.position.set(x, y, z); parent.add(l); };
   light(0xf4f6ea, 22, 9, .5, 3.05, -1.6); light(0xf4f6ea, 20, 9, .4, 3.05, 1.5); light(0xffe9c8, 9, 7, 3.3, 1.9, .2); light(0xffeed2, 10, 7, 0, 1.7, 4.2);
   // his mobile lies on the blotter until he takes a call
   const deskPhone = new THREE.Mesh(own.geo(rbox(.074, .145, .009, .004, 3)), black);

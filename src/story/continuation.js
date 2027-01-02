@@ -13,11 +13,10 @@ import {
   kerbPath,
   vehicle,
   ride,
-  block,
-  sign,
   company,
   receiveOrder,
 } from './act-one-kit.js';
+import { buildFoodCounter } from './sets/food-counter.js';
 import { cityTransform } from '../locations/patna-junction/geo.js';
 import { earnings } from './progress.js';
 import { nightScenes } from './raat-ka-haadsa.js';
@@ -221,47 +220,65 @@ async function mandir(ctx) {
 }
 
 // Two different days on the riverfront. Orders require a stopped bike and a hand-off on foot.
-function shift(id, hour, start, finish, label) {
+function shift(id, hour, start, finish, label, board, who) {
   return scene(
     id,
     hour,
-    ['raghu', 'customer', 'hawker'],
+    ['raghu', who, 'hawker'],
     async (ctx) => {
       const end = openKerb(ctx, finish);
       const stall = river(ctx, start, 7.8);
       stall.y = ctx.world.walkAt(stall.x, stall.z, stall.y);
       const destination = river(ctx, end, 7.9);
       destination.y = ctx.world.walkAt(destination.x, destination.z, destination.y);
-      const r = person(ctx, 'raghu', offset(stall, 0, -3.5));
-      const vendor = person(ctx, 'hawker', offset(stall, 0.6, 0));
-      const customer = person(ctx, 'customer', destination);
-      face(vendor, r);
+      // the counter's front looks at the road
+      const counter = buildFoodCounter({ own: ctx.owned, scene: ctx.stage, world: ctx.world, at: { ...stall, yaw: stall.yaw - Math.PI / 2 }, ...board, company, night: hour > 17 });
+      ctx.cleanup(counter.dispose);
+      const flicker = ctx.tick;
+      ctx.tick = (dt, time) => { flicker(dt, time); counter.tick(time); };
+      const up = (p, height) => ({ ...p, y: stall.y + height });
+      const pickup = { ...counter.spot(0.1, 0.98, Math.PI), y: stall.y };
+      const r = person(ctx, 'raghu', offset(stall, -2.3, -3.6));
+      const vendor = person(ctx, 'hawker', counter.spot(0.06, -0.62));
+      const customer = person(ctx, who, destination);
+      face(vendor, pickup);
+      r.face(vendor, { instant: true });
       face(customer, river(ctx, end, 4));
-      const counter = block(ctx, ctx.stage, 0x6f4731, 0.65, 0.87, 1.45, stall.x, stall.y + 0.435, stall.z);
-      counter.rotation.y = stall.yaw;
-      sign(ctx, counter, label, 1.28, 0.29, -0.33, 0.12, 0, '#792815').rotation.y = -Math.PI / 2;
-      const bag = block(ctx, counter, 0xce9b5d, 0.23, 0.28, 0.19, 0, 0.58, 0);
+      ctx.clearPeople(stall, 6.5, 0.6);
+      await ctx.wait(0.5);
       await ctx.parallel(
-        into(ctx, offset(stall, -3.5, -4.4, 1.85), vendor, 2.3),
+        into(ctx, up(counter.spot(-1.7, 3.9), 1.62), up(counter.spot(0.02, -0.1), 1.02), 2.6, 38),
         ctx.title({
           kicker: hour < 12 ? '10:00 AM · PEHLA ORDER' : 'KUCH DIN BAAD · 6:15 PM',
           text: label,
           sub: company + ' · Pickup',
-          duration: 2.2,
+          duration: 2.5,
+          place: 'low',
         })
       );
       await ctx.playable({
         mode: 'foot',
-        marker: stall,
+        marker: pickup,
         objective: label + ' se order lo',
         action: { label: 'F  ·  Order lo', radius: 2.1 },
       });
+      // Across the counter: the vendor slides the bag over and Raghu lifts it by its handles.
+      r.place(pickup);
       face(r, vendor);
+      face(vendor, r);
+      ctx.clearPeople(stall, 6.5);
       vendor.play('interact');
-      r.play('interact');
-      await shot(ctx, offset(stall, -2, -3, 1.4), vendor, 1.15);
-      bag.visible = false;
+      const counterEye = up(counter.spot(-2.1, 1.95), 1.56), across = up(counter.spot(0.1, 0.26), 1.3);
+      await shot(ctx, counterEye, across, 0.85, 42);
+      counter.order.visible = false;
+      const putAway = receiveOrder(ctx, r);
+      vendor.play('idle');
+      vendor.pose('warm', 0.6);
+      r.pose('warm', 0.6);
+      await shot(ctx, counterEye, across, 1.15, 42);
       await ctx.fade('black', 0.35);
+      putAway();
+      r.pose('warm', 0);
       const route = kerbPath(ctx, openKerb(ctx, start), end);
       const bike = await ride(ctx, route, 'Order pahunchao · marker par bike roko');
       await ctx.playable({
@@ -272,19 +289,23 @@ function shift(id, hour, start, finish, label) {
       });
       face(r, customer);
       face(customer, r);
+      ctx.clearPeople(customer, 7);
       if (Math.hypot(r.x - customer.x, r.z - customer.z) > 0.97)
         await r.moveTo(offset(customer, 0, 0.94), { face: customer });
       customer.play('interact');
       r.play('interact');
       receiveOrder(ctx, customer);
-      await shot(ctx, offset(customer, 2.5, 2.4, 1.65), customer, 1.25);
+      customer.pose('warm', 0.6);
+      await shot(ctx, offset(customer, 2.3, 1.8, 1.5), offset(customer, 0, 0.42, 1.27), 1.25, 38);
       ctx.cue('phoneChime');
-      r.pose('warm', 0.7);
+      r.pose('warm', 0.7).play('idle');
+      customer.play('idle');
       await ctx.title({
         kicker: 'ORDER DELIVERED',
         text: '₹' + earnings[id].amount,
         sub: 'Aaj ki kamai',
         duration: 2.2,
+        place: 'low',
       });
       await shot(ctx, offset(bike, -2, 3, 1.4), r, 1.3);
     },
@@ -296,7 +317,7 @@ export const continuation = [
   scene('convoy', 8.55, [...family, 'hawker'], convoy, { set: 'chaiStall' }),
   scene('twoWeeks', 10, family, twoWeeks, { set: 'mamaHouse', exposure: 1.2 }),
   scene('mandir', 17, family.concat('customer', 'hawker'), mandir),
-  shift('firstShift', 10, 28, 245, 'Digha · Nashta Ghar'),
-  shift('eveningShift', 18.25, 315, 628, 'Ganga Path · Rasoi'),
+  shift('firstShift', 10, 28, 245, 'Digha · Nashta Ghar', { hindi: 'दीघा नाश्ता घर', latin: 'Digha Nashta Ghar' }, 'customer'),
+  shift('eveningShift', 18.25, 315, 628, 'Ganga Path · Rasoi', { hindi: 'गंगा पथ रसोई', latin: 'Ganga Path Rasoi' }, 'customer2'),
   ...nightScenes,
 ];

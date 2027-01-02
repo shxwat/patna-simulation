@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { StageLight } from './lights.js';
 import { encounterCar } from './encounter-car.js';
 import { roadsideAction } from './roadside-action.js';
 import { earnings } from './progress.js';
@@ -27,7 +28,7 @@ const group = ['youth1', 'youth2', 'youth3', 'youth4'];
 const family = ['raghu', 'mamaji'];
 const speak = (ctx, n, text) => ctx.say(group[n - 1], text, { name: 'Ladka ' + n });
 function lamp(ctx, at, intensity = 12, color = 0xffdbac) {
-  const light = new THREE.PointLight(color, intensity, 10);
+  const light = new StageLight(color, intensity, 10);
   light.position.set(at.x, at.y, at.z);
   ctx.stage.add(light);
 }
@@ -326,7 +327,8 @@ async function morning(ctx) {
     transfer.weight = 1 - THREE.MathUtils.smoothstep(ctx.clock - take, 0, 0.65);
   };
   r.body.sip?.(0.76);
-  await shot(ctx, offset(s.hugSpot, 1.17, -0.77, 1.18), offset(s.hugSpot, 0, -0.08, 1.14), 3.72, 41);
+  // from his left: the hand with the tumbler is open to this side
+  await shot(ctx, offset(s.hugSpot, -1.02, -0.86, 1.2), offset(s.hugSpot, 0.02, -0.1, 1.12), 3.72, 41);
   ctx.afterPose = null;
   // Cut to Mamaji while the tumbler is put down. Keep it in subsequent angles.
   await shot(ctx, offset(s.hugSpot, 1.12, 0.2, 1.4), m, 0.48, 40);
@@ -393,6 +395,8 @@ async function thana(ctx) {
   officer.lookAt(m);
   const reverse = (speaker = m) => shot(ctx, at(-.32, -.62, 1.54), speaker, .33, 43);
   const desk = () => shot(ctx, at(1.32, 1.2, 1.52), at(0, -0.91, 1.18), 0.55, 44);
+  // the receiver is at his left ear: seen from his right the face stays clear of the hand
+  const call = () => shot(ctx, at(-0.9, 0.46, 1.2), at(0.02, -0.9, 1.02), 0.6, 38);
   const police = (text) => ctx.say('inspector', text, { name: 'Daroga ji' });
   await reverse();
   await ctx.say('mamaji', 'Namaste, daroga ji.');
@@ -424,7 +428,7 @@ async function thana(ctx) {
   await police('Kahan pe hua? Dhyan se dekha tha kisi ko?');
   await reverse(r);
   await ctx.say('raghu', 'Digha ki taraf. Wahi ladke delivery ke waqt bhi mile the.');
-  await shot(ctx, at(1.13, -0.22, 1.41), at(0.03, -0.89, 1.12), 0.7, 44);
+  await call();
   officer.lookAt(null).play('phoneTalk');
   ctx.deskPhone.visible = false;
   await ctx.wait(2.3);
@@ -455,7 +459,7 @@ async function thana(ctx) {
     r.moveTo(at(0.65, 4.08)),
     shot(ctx, at(-2.92, -1.16, 1.51), at(0, 1, 1.33), 2.55, 32)
   );
-  await desk();
+  await call();
   officer.lookAt(null).play('phoneTalk');
   ctx.deskPhone.visible = false;
   await ctx.say('inspector', 'Haan bhaiya, ho gaya. Bhej diya unko.', { name: 'Daroga ji' });

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { circleOBB, separatePedestrian } from '../core/collision.js';
 import { poseHand } from '../people/hand-pose.js';
 import { Owned, rbox } from './sets/kit.js';
+import { orderBag } from './sets/food-counter.js';
 
 // Raghu's employer. A made-up name: no real delivery company appears in the story.
 export const company = 'MealMile';
@@ -58,7 +59,6 @@ export function scene(id, hour, cast, run, options = {}) {
       ctx.cleanup(() => {
         ctx.tick = null;
         ctx.afterPose = null;
-        ctx.actors.get('customer')?.body.reach?.('Right', null);
         for (const a of ctx.actors.values()) {
           if (a.seated) a.leaveSeat();
           for (const name of [...a.props.keys()]) drop(a, name);
@@ -177,25 +177,26 @@ export function vehicle(ctx, model, id, at, paint, patrol = false) {
 }
 // Hang the parcel vertically from the receiving hand. A rigid mount on the
 // wrist turns the package upside down as the customer rotates their hand.
-export function receiveOrder(ctx, customer) {
-  const hand = customer.body.bone('RightHandMiddle1') || customer.body.bone('RightHand');
-  if (!hand) return;
-  const bag = new THREE.Group();
+export function receiveOrder(ctx, actor) {
+  const hand = actor.body.bone('RightHandMiddle1') || actor.body.bone('RightHand');
+  if (!hand) return () => {};
+  const bag = orderBag(ctx.owned, company);
   ctx.stage.add(bag);
-  block(ctx, bag, 0xbd8047, 0.226, 0.267, 0.16, 0, -0.238, 0);
-  block(ctx, bag, 0xd8a063, 0.233, 0.035, 0.162, 0, -0.12, 0);
-  for (const side of [-1, 1]) {
-    block(ctx, bag, 0x654835, 0.012, 0.116, 0.009, side * 0.051, -0.053, 0);
-  }
-  block(ctx, bag, 0x654835, 0.114, 0.012, 0.01, 0, 0.002, 0);
-  sign(ctx, bag, company, 0.17, 0.048, 0, -0.228, 0.082, '#0d6b64');
-  const p = offset(customer, -0.17, 0.33, 1.1);
-  customer.body.reach?.('Right', new THREE.Vector3(p.x, p.y, p.z));
-  ctx.afterPose = () => {
-    if (customer.body.bones) poseHand(customer.body.bones, 'Right', 'handle');
+  const p = offset(actor, -0.17, 0.33, 1.1);
+  actor.body.reach?.('Right', new THREE.Vector3(p.x, p.y, p.z));
+  const hang = () => {
+    if (actor.body.bones) poseHand(actor.body.bones, 'Right', 'handle');
     hand.getWorldPosition(bag.position);
-    bag.rotation.y = customer.yaw;
+    bag.rotation.y = actor.yaw;
   };
+  ctx.afterPose = hang;
+  const release = () => {
+    bag.removeFromParent();
+    actor.body.reach?.('Right', null);
+    if (ctx.afterPose === hang) ctx.afterPose = null;
+  };
+  ctx.cleanup(release);
+  return release;
 }
 export function attachBag(ctx, bike) {
   const bag = new THREE.Group();
