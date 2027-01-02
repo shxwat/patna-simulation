@@ -17,7 +17,7 @@ try {
   }
   const { page, errors } = await openPage(context, (process.argv.includes('--short') ? '?scale=short&' : '?') + 'storymode&debug&live=0&q=balanced&loc=marine-drive&mode=custom&hour=14');
   page.setDefaultTimeout(120000);
-  await page.click(resume ? '#playCity' : '#playStory');
+  await page.click('#playStory');
   if (process.argv.includes('--short')) {
     await page.waitForURL(url => !url.searchParams.has('scale'));
     await page.waitForFunction(() => window.__game?.story?.active);

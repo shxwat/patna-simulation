@@ -2747,10 +2747,14 @@ async function runOpening() {
   const storyButton = document.getElementById('playStory');
   const resumeButton = document.getElementById('playCity');
   const entry = career?.entry;
-  const compatible = typeof entry?.canContinue === 'boolean' && typeof career.enterStory === 'function';
+  const compatible = !!entry && typeof career.enterStory === 'function';
   storyButton.hidden = !compatible || !storyMode;
-  resumeButton.hidden = compatible && !entry.canContinue;
-  resumeButton.querySelector('small').textContent = compatible && storyMode ? entry.detail : '';
+  const storyWords = () => {
+    const { story, detail } = career.entry;
+    storyButton.querySelector('strong').textContent = story;
+    storyButton.querySelector('small').textContent = detail;
+  };
+  if (compatible) { storyWords(); account.onChange(storyWords); }
   resumeButton.querySelector('strong').textContent = compatible ? entry.title : 'Play';
   await account.ready;   // whose save it is
   account.words();
@@ -2766,19 +2770,16 @@ async function runOpening() {
       if (!button || button.hidden || menu.open) return;
       if (button.id === 'titleSettings') return menu.toggle(true, true);
       if (button !== storyButton && button !== resumeButton) return;
-      if (button === storyButton) {
-        if (career.entry.hasProgress && !window.confirm('Start a new game? This will replace your saved progress.')) return;
-        career.resetProgress();
-      }
       modes.removeEventListener('click', choose);
-      storySelected = storyMode && compatible && (button === storyButton || !!career.state.run);
+      window.__playAsked = button === storyButton ? 'story' : true;   // a start that crashes is tried again the same way (index.html)
+      storySelected = storyMode && compatible && button === storyButton;
       if (compatible && !storySelected) career.continueWorld();
       if (settings.sound) { if (!sound.on) sound.toggle(); else sound.wake(); }
       resolve();
     }
     modes.addEventListener('click', choose);
-    if (window.__playAsked) resumeButton.click();   // Play was pressed while the game was loading (index.html)
-    else if (!modes.contains(document.activeElement) && !document.querySelector('dialog[open]')) (resumeButton.hidden ? storyButton : resumeButton).focus({ preventScroll: true });
+    if (window.__playAsked) (window.__playAsked === 'story' && !storyButton.hidden ? storyButton : resumeButton).click();   // Play was pressed while the game was loading (index.html)
+    else if (!modes.contains(document.activeElement) && !document.querySelector('dialog[open]')) resumeButton.focus({ preventScroll: true });
   }).then(async () => {
     startEl.classList.add('hidden');
     delete loading.dataset.choosing;

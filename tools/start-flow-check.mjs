@@ -5,7 +5,7 @@ import { seedCompletedIntro } from './completed-intro.mjs';
 const { browser, context } = await launch({ width: 1024, height: 600 });
 try {
   let pose;
-  for (const choice of ['new', 'checkpoint', 'world', 'overwrite']) {
+  for (const choice of ['new', 'checkpoint', 'world', 'replay']) {
     if (choice === 'world') await seedCompletedIntro(context, pose, true);
     const { page, errors, net } = await openPage(context, '?storymode&debug&live=0&q=low&loc=marine-drive');
     page.on('pageerror', console.error);
@@ -13,8 +13,8 @@ try {
     const start = page.locator('#playStory');
     const resume = page.locator('#playCity');
     await start.waitFor();
-    assert.equal(await resume.isVisible(), choice !== 'new');
-    assert.equal(await start.locator('strong').textContent(), 'New Game');
+    assert.equal(await resume.isVisible(), true);
+    assert.equal(await start.locator('strong').textContent(), { new: 'Story Mode', checkpoint: 'Continue Story', world: 'Replay Story', replay: 'Replay Story' }[choice]);
     assert.equal(net.files.some(([f]) => f.endsWith('.mp4') && !f.includes('ui/loading/')), false);
     await page.screenshot({ path: '/tmp/patna-title-' + choice + '.jpg' });
     if (choice === 'new') {
@@ -28,14 +28,8 @@ try {
       await page.keyboard.press('Escape');
       await start.click();
     } else if (choice === 'world') {
-      page.once('dialog', dialog => dialog.dismiss());
-      await start.click();
-      assert.equal(await resume.isVisible(), true);
       await resume.click();
-    } else if (choice === 'overwrite') {
-      page.once('dialog', dialog => dialog.accept());
-      await start.click();
-    } else await page.keyboard.press('Enter');
+    } else await start.click();
     await page.waitForFunction(() => window.__game && !document.getElementById('loading'));
     assert.equal(await page.locator('#storyBadge').count(), 0);
     if (choice === 'world') {
@@ -60,8 +54,9 @@ try {
       assert.ok(await page.evaluate(p => Math.hypot(__game.walker.x-p.x, __game.walker.z-p.z) < .5, walked));
     } else {
       await page.waitForFunction(() => __game.story?.current?.id === 'train' && __game.story.clock > .2);
-      assert.equal(await page.evaluate(() => __game.career.state.run?.id), 'arrival');
-      assert.equal(await page.evaluate(() => __game.career.state.chapter), 0);
+      // a replay leaves the finished act finished
+      assert.equal(await page.evaluate(() => __game.career.state.run?.id ?? null), choice === 'replay' ? null : 'arrival');
+      assert.equal(await page.evaluate(() => __game.career.state.chapter), choice === 'replay' ? 1 : 0);
     }
     assert.equal(await page.evaluate(() => __game.mode), 'foot');
     assert.deepEqual(errors, []);

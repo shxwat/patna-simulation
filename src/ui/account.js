@@ -2,7 +2,6 @@
 // Playing needs none of it. A guest's save lives in this browser, an account's as well, and is copied to the account
 // (functions/api/[[path]].js) while the game runs. Without the server the game saves here and catches up later.
 import { saveKey } from '../gameplay/career-save.js';
-import { storyMode } from '../story/enabled.js';
 import { fullscreen } from './fullscreen.js';
 
 const KNOWN = 'patna.account', EVERY = 90000;   // ms between two copies to the account
@@ -26,10 +25,8 @@ function words() {
   signIn.hidden = !login || !!player;
   if (held && signIn.hidden) play.focus({ preventScroll: true });
   signIn.querySelector('small').textContent = note;
-  if (!storyMode) {
-    play.querySelector('strong').textContent = (get(slot())?.freePose ? 'Continue' : 'Play') + (login && !player ? ' as Guest' : '');
-    play.querySelector('small').textContent = player?.name ?? '';
-  }
+  play.querySelector('strong').textContent = (get(slot())?.freePose ? 'Continue' : 'Play') + (login && !player ? ' as Guest' : '');
+  play.querySelector('small').textContent = player?.name ?? '';
 }
 
 // ---------- the save ----------
