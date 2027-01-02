@@ -199,7 +199,7 @@ export function storyPlaces(world) {
   };
 
   // Marine Drive chai stall at Digha promenade (s = 750)
-  const parkX = 3586.73, parkZ = -4795.72;
+  const parkX = 3587.16, parkZ = -4795.64;   // close to the kerb: cars pass it
   // Sample between sparse marks so deck selection follows the ramp up
   // from the local road instead of staying on the ground beneath it.
   let roadY = mamaHouse.autoDrop.y;
@@ -212,7 +212,7 @@ export function storyPlaces(world) {
     return { x, z, y: roadY };
   });
   const parkY = dY(parkX, parkZ, 0.02);
-  const stallX = 3595.07, stallZ = -4794.08;
+  const stallX = 3593.64, stallZ = -4794.35;   // the seller stands inside the railing
   const stallY = gY(stallX, stallZ, parkY + 0.2);
   const chaiStall = {
     x: stallX,

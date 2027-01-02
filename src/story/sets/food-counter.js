@@ -2,7 +2,7 @@
 // snacks, pots on a stove, packed parcels and a tarpaulin with a bulb. Raghu collects a delivery here.
 import * as THREE from 'three';
 import { StageLight } from '../lights.js';
-import { Batch, DEVA, LATIN, box, canvasTex, cyl, place, rbox, rng, rod, tint, wispTex } from './kit.js';
+import { Batch, DEVA, LATIN, box, canvasTex, cyl, place, rbox, rng, rod, takePitch, tint, wispTex } from './kit.js';
 
 const PI = Math.PI;
 export const orderPaper = (own) => own.std({ roughness: .92, map: own.tex(canvasTex(256, 320, (g, w, h) => {
@@ -142,7 +142,7 @@ export function buildFoodCounter({ own, scene, world, at, hindi, latin, company,
   const c = Math.cos(at.yaw), s = Math.sin(at.yaw);
   own.obb(world, at.x, at.z, W / 2 + .04, D / 2 + .05, at.yaw, at.y, 1.3);
   const pitch = { x: at.x - s * .3, z: at.z - c * .3, r: 4 };   // the promenade's own stalls keep off it
-  if (world) world.clearStalls = pitch;
+  const giveBack = takePitch(world, pitch);
   scene.add(group);
   return {
     group, order,
@@ -154,6 +154,6 @@ export function buildFoodCounter({ own, scene, world, at, hindi, latin, company,
         p.scale.set(.12 + k * .18, .2 + k * .36, 1); p.material.opacity = .3 * Math.sin(PI * k);
       });
     },
-    dispose() { if (world?.clearStalls === pitch) world.clearStalls = null; group.removeFromParent(); },
+    dispose() { giveBack(); group.removeFromParent(); },
   };
 }

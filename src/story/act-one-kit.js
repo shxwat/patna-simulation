@@ -238,11 +238,7 @@ export async function ride(ctx, route, objective, { staySeated = false } = {}) {
   const start = route[0],
     next = route[1],
     goal = route.at(-1);
-  const bike = ctx.vehicle(
-    'Bullet',
-    { ...start, yaw: Math.atan2(next.x - start.x, next.z - start.z) },
-    { paint: 0x161618 }
-  );
+  const bike = ctx.vehicle('Bullet', { ...start, yaw: Math.atan2(next.x - start.x, next.z - start.z) });
   attachBag(ctx, bike);
   const hero = ctx.actor('raghu');
   hero.lookAt(null).seat(bike, 'driver', { clip: 'ride' });

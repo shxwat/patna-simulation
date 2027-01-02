@@ -525,6 +525,8 @@ function coatBike(pv, color) {
 
 export class StoryVehicle {
   constructor(story, model, pose, { paint, id } = {}) {
+    // Mama ji's own bike is black whichever scene brings it in first, also after a resume
+    if (model === 'Bullet') paint ??= 0x161618;
     const variant = ALIASES[model] ?? model;
     if (!A.veh[variant]) throw new Error(`[story] no vehicle model "${model}"`);
     const type = vehicleType(variant) ?? Object.keys(VARIANTS).find((k) => VARIANTS[k].includes(variant)) ?? 'suv';

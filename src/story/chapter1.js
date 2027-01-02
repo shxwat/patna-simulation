@@ -620,7 +620,7 @@ export default {
         const s = ctx.set?.anchors;
         ctx.prefetch([p.mamaHouse]);
         // Park Mama ji's black Bullet in the yard
-        ctx.vehicle('Bullet', s?.bulletPark ?? p.mamaHouse.bulletPark, { paint: 0x161618 });
+        ctx.vehicle('Bullet', s?.bulletPark ?? p.mamaHouse.bulletPark);
         const auto = ctx.vehicle('Auto', s.autoDrop);
         ctx.actor('autoDriver').seat(auto, 'driver', { clip: 'sitIdle' });
         const raghu = ctx.actor('raghu', offsetFrom(auto, -1.38, .04, 0));
@@ -855,11 +855,11 @@ export default {
     // -------------------------------------------------------------------------
     {
       id: 'bulletRide',
-      set: null,
+      set: 'chaiStall',   // the stall they ride to stands there when they arrive
       hour: 8 + 20 / 60,
       weather: 'clear',
       grade: 'day',
-      cast: ['raghu', 'mamaji'],
+      cast: ['raghu', 'mamaji', 'hawker'],
       skippable: false,
       fadeIn: false,
       setup(ctx) {
@@ -870,12 +870,13 @@ export default {
         // along the same lane so the chase camera clears the pier at rest.
         const startPose = { ...p.bulletGuide[0], yaw: startYaw };
         ctx.prefetch([startPose, p.chaiStall.park]);
-        const bullet = ctx.vehicle('Bullet', startPose, { paint: 0x161618 });
+        const bullet = ctx.vehicle('Bullet', startPose);
         const raghu = ctx.actor('raghu', s?.gate ?? startPose);
         raghu.detach('suitcase'); raghu.detach('duffel');
         raghu.seat(bullet, 'driver', { clip: 'ride' });
         const mamaji = ctx.actor('mamaji', s?.gate ?? startPose);
         mamaji.show(true).seat(bullet, 'pillion', { clip: 'ride' });
+        ctx.actor('hawker', s?.hawker ?? p.chaiStall.counter).play('interact');
       },
       async run(ctx) {
         const p = ctx.places;
@@ -913,11 +914,15 @@ export default {
         bullet.halt();
         raghu.unseat(offsetFrom(bullet, 1.2, 0, 0));
         mamaji.unseat(offsetFrom(bullet, -1.2, 0, 0));
+        // Mama ji goes ahead to the counter; Raghu is the player's
+        const stand = ctx.set?.anchors;
+        if (stand) mamaji.moveTo(stand.mamaStand, { speed: 1.25 }).catch(handleSceneCancellation);
+        ctx.clearPeople(p.chaiStall.counter, 4);
         await ctx.playable({
           mode: 'foot',
           at: { x: raghu.x, y: raghu.y, z: raghu.z, yaw: p.chaiStall.yaw + Math.PI },
-          marker: p.chaiStall.counter,
-          radius: 2.5,
+          marker: stand?.raghuStand ?? p.chaiStall.counter,
+          radius: 1.5,
           objective: 'Mama ji ke saath chai stall tak jaao',
         });
       },
@@ -947,7 +952,7 @@ export default {
         const p = ctx.places;
         const s = ctx.set?.anchors;
         ctx.prefetch([p.chaiStall.counter]);
-        ctx.vehicle('Bullet', s?.park ?? p.chaiStall.park, { paint: 0x161618 });
+        ctx.vehicle('Bullet', s?.park ?? p.chaiStall.park);
         const hawker = ctx.actor('hawker', s?.hawker ?? p.chaiStall.counter);
         hawker.play('interact');
         const raghu = ctx.actor('raghu', s?.raghuStand ?? p.chaiStall.counter);
@@ -961,7 +966,7 @@ export default {
         const mamaji = ctx.actor('mamaji');
         ctx.ambience('riverMorning', true, { gain: 0.72, fade: 0.8 });
 
-        // Walk up from parked Bullet to the kulhad chai counter if not already there
+        ctx.clearPeople(s.counter, 5, 0.4);
         ctx.cue('chaiPour', { gain: 0.85 });
         raghu.attach('chaiCup', 'RightHand');
         mamaji.attach('chaiCup', 'RightHand');

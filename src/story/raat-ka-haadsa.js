@@ -39,7 +39,7 @@ async function lastOrder(ctx) {
   face(r, customer);
   face(customer, r);
   lamp(ctx, offset(s.gate, 0, 0, 3));
-  const bike = ctx.vehicle('Bullet', s.cigaretteSpot, { paint: 0x161618 });
+  const bike = ctx.vehicle('Bullet', s.cigaretteSpot);
   attachBag(ctx, bike);
   bike.pv.dipped = 0.22;
   const guys = group.map((id, i) =>
@@ -106,7 +106,7 @@ function equipment(ctx, actor, gun) {
 function roadside(ctx, armed) {
   const at = armed ? encounter + 62 : encounter;
   const park = river(ctx, at, 3.6);
-  const bike = ctx.vehicle('Bullet', park, { paint: 0x161618 });
+  const bike = ctx.vehicle('Bullet', park);
   attachBag(ctx, bike);
   const r = person(ctx, 'raghu', park);
   r.seat(bike, 'driver');

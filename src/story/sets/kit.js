@@ -56,6 +56,19 @@ export class Owned {
   urlTex(t) { return !!t.userData?.ready; }   // asset-cache handles carry userData.ready; the cache owns them
 }
 
+// The promenade's own stalls, with what they stop, leave a pitch { x, z, r } while a film set stands on it. Returns the way back.
+export function takePitch(world, pitch) {
+  if (!world) return () => {};
+  const inside = (o) => o.stall && Math.hypot(o.x - pitch.x, o.z - pitch.z) < pitch.r, lists = [world.obbs, ...(world.grid?.values() ?? [])].filter(Boolean);
+  const taken = lists.map((list) => list.filter(inside));
+  lists.forEach((list, i) => { for (const o of taken[i]) list.splice(list.indexOf(o), 1); });
+  world.clearStalls = pitch;
+  return () => {
+    lists.forEach((list, i) => list.push(...taken[i].splice(0)));
+    if (world.clearStalls === pitch) world.clearStalls = null;
+  };
+}
+
 // ---------------------------------------------------------------- geometry
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _v = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1);
 export function place(g, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, order = 'YXZ') {

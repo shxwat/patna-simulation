@@ -445,6 +445,9 @@ function chowSurface(mat) {
   return mat;
 }
 
+// a stall's own collider: it goes with the stall when a film set takes the pitch (src/story/sets/kit.js takePitch)
+const solid = (W, ...box) => { const o = W.addOBB(...box); if (o) o.stall = true; return o; };
+
 // ---------------------------------------------------------------- streaming with a near / far band
 // rows share one location list per set: the visibility test runs once per location
 function lodStreamer(W) {
@@ -653,7 +656,7 @@ export function buildChowpati(scene, W, layout, quality = {}) {
     const bm = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffe0b0, emissiveIntensity: 0.1 });
     waveMaterial(bm); W.nightSet.push((n) => { bm.emissiveIntensity = 0.1 + n * 4; });
     scene.add(new THREE.Mesh(bg, bm));
-    W.addOBB(e.x, e.z, 0.35, 3.2, e.yaw || 0, e.y, 2.6);
+    solid(W, e.x, e.z, 0.35, 3.2, e.yaw || 0, e.y, 2.6);
   }
   S.update({ position: new THREE.Vector3(1e9, 0, 1e9), quaternion: new THREE.Quaternion(), updateMatrixWorld() {}, projectionMatrix: new THREE.Matrix4(), matrixWorldInverse: new THREE.Matrix4() }, true);
   return { kit };
@@ -675,7 +678,7 @@ export const keeperSpot = (st, rr) => st.model === 'thela' ? stallLocal(st, 1.2,
 export const customerSpot = (st, x, z) => stallLocal(st, x, st.model === 'chai' && Math.abs(z) < 0.45 ? (z < 0 ? -1 : 1) * (0.48 + Math.abs(z) * 0.6) : z);
 const addFloor = (W, st) => {
   const jar = ['kulfi', 'icecream', 'bhutta'].includes(st.model) ? [] : [[0.45, -0.95, 0.2, 0.2, 0.5], [0.5, 0.95, 0.21, 0.21, 0.45]];
-  for (const [x, z, hx, hz, h] of [...FLOOR[st.model] || [], ...jar]) { const q = stallLocal(st, x, z); W.addOBB(q.x, q.z, hx, hz, st.th, st.y, h).floor = true; }
+  for (const [x, z, hx, hz, h] of [...FLOOR[st.model] || [], ...jar]) { const q = stallLocal(st, x, z); solid(W, q.x, q.z, hx, hz, st.th, st.y, h).floor = true; }
 };
 export const stallLocal = (st, lx, lz) => ({ x: st.x + lx * Math.cos(st.th) + lz * Math.sin(st.th), z: st.z - lx * Math.sin(st.th) + lz * Math.cos(st.th) });
 const yawX = (dx, dz) => Math.atan2(-dz, dx);
@@ -723,10 +726,10 @@ export function layoutChowpati(W, prom, F, ctx) {
             const q = F.at(ts + ds, tu + du);
             const turn = ty + yy + rr(-0.25, 0.25);
             chairs.push({ x: q.x, y: PY, z: q.z, yaw: turn, s: ts + ds, u: tu + du, face: Math.atan2(tp.x - q.x, tp.z - q.z), seat: true });
-            W.addOBB(q.x - Math.sin(turn) * 0.04, q.z - Math.cos(turn) * 0.04, 0.25, 0.28, turn, PY, 0.85).floor = true;   // the outer ones stand beyond the box of the bay
+            solid(W, q.x - Math.sin(turn) * 0.04, q.z - Math.cos(turn) * 0.04, 0.25, 0.28, turn, PY, 0.85).floor = true;   // the outer ones stand beyond the box of the bay
           }
         }
-        { const q = F.at(c, BACK - 1.0); W.addOBB(q.x, q.z, 0.6, 2.2, yawX(q.nx, q.nz), PY, 1.2); }
+        { const q = F.at(c, BACK - 1.0); solid(W, q.x, q.z, 0.6, 2.2, yawX(q.nx, q.nz), PY, 1.2); }
         sinceBay = 0; s += 5.6; continue;
       }
       if (sinceJeep > rr(140, 220) && d > 0.7 && free(s + 2.2, 2.2)) {
@@ -737,14 +740,14 @@ export function layoutChowpati(W, prom, F, ctx) {
       }
       if (sinceBin > 35 && free(s + 0.6, 0.6)) {
         const q = F.at(s + 0.6, BACK - 0.3); extras.push({ kind: 'bin', x: q.x, y: PY, z: q.z, yaw: yawX(q.nx, q.nz) });
-        W.addOBB(q.x, q.z, 0.25, 0.55, yawX(q.nx, q.nz), PY, 1); sinceBin = 0; s += 1.4; continue;
+        solid(W, q.x, q.z, 0.25, 0.55, yawX(q.nx, q.nz), PY, 1); sinceBin = 0; s += 1.4; continue;
       }
       const model = pickR(R, MIX), k = model === 'thela' ? null : (kitCache[model] ||= KIT[model]());
       const half = model === 'thela' ? 1.25 : k.short ? 1.0 : 1.32;
       if (!free(s + half, half)) { s += 1.2; continue; }
       const st = addStall(s + half, model, half);
-      if (model !== 'thela') { W.addOBB(...(() => { const q = stallLocal(st, -0.35, 0); return [q.x, q.z]; })(), 0.45, half - 0.05, st.th, st.y, 2.5); addFloor(W, st); }
-      else W.addOBB(st.x, st.z, 0.82, 1.22, st.th, st.y, 2.5);
+      if (model !== 'thela') { solid(W, ...(() => { const q = stallLocal(st, -0.35, 0); return [q.x, q.z]; })(), 0.45, half - 0.05, st.th, st.y, 2.5); addFloor(W, st); }
+      else solid(W, st.x, st.z, 0.82, 1.22, st.th, st.y, 2.5);
       lastFood = FOOD.includes(model) ? st : lastFood;
       const gap = d >= 1 ? rr(0.25, 1.1) : rr(0.6, 4 / Math.max(0.2, d));
       s += half * 2 + gap; sinceBay += half * 2 + gap; sinceJeep += half * 2 + gap; sinceBin += half * 2 + gap;
@@ -755,7 +758,7 @@ export function layoutChowpati(W, prom, F, ctx) {
     if (!prom.runAt(s) || prom.inOpen(s, 2) || R() > chowDensity(s) + 0.15) continue;
     const q = F.at(s, PU0 + rr(2.6, 3.4));
     extras.push({ kind: 'balloon', x: q.x, y: PY, z: q.z, yaw: 0, s, u: PU0 + 3.0, seller: true });
-    W.addOBB(q.x, q.z, 0.06, 0.06, 0, PY, 2.2).floor = true;
+    solid(W, q.x, q.z, 0.06, 0.06, 0, PY, 2.2).floor = true;
   }
   // selfie point a little ahead of the Digha start
   if (prom.runAt(selfieS) && !prom.inOpen(selfieS, 4)) {
@@ -775,7 +778,7 @@ export function layoutChowpati(W, prom, F, ctx) {
       if (ctx.blocked?.(p.x, p.z)) { s += 4; continue; }
       const st = { x: p.x, z: p.z, y, th: yawX(-p.nx, -p.nz), s: s + half, u, face: p.yaw + Math.PI, kind: 'band', band: b, model, chow: true, half, noBikes: true, label: pickR(R, k.labels) };
       stalls.push(st);
-      W.addOBB(...(() => { const q = stallLocal(st, -0.35, 0); return [q.x, q.z]; })(), 0.45, half - 0.05, st.th, st.y, 2.5);
+      solid(W, ...(() => { const q = stallLocal(st, -0.35, 0); return [q.x, q.z]; })(), 0.45, half - 0.05, st.th, st.y, 2.5);
       addFloor(W, st);
       s += half * 2 + rr(0.4, 1.6);
     }
@@ -783,7 +786,7 @@ export function layoutChowpati(W, prom, F, ctx) {
     const [lo] = ctx.bandU(b, st0.s + 30);
     const put = (kind, ds, du, r, extra = {}) => {
       const q = F.at(st0.s + ds, lo + du), y = W.groundAt(q.x, q.z);
-      extras.push({ kind, x: q.x, y, z: q.z, yaw: yawX(-q.nx, -q.nz), ...extra }); W.addOBB(q.x, q.z, r, r, 0, y, 2.5);
+      extras.push({ kind, x: q.x, y, z: q.z, yaw: yawX(-q.nx, -q.nz), ...extra }); solid(W, q.x, q.z, r, r, 0, y, 2.5);
     };
     put('trampoline', 26, 15, 1.75); put('swing', 40, 16, 1.9); put('shoot', 54, 12.5, 1.0, { label: 'shoot' });
     put('trampoline', -34, 15, 1.75); put('swing', -48, 17, 1.9, { label: 'rides', bo: [-1.9, 2.4, 0] });
@@ -804,7 +807,7 @@ export function compactChowpati(scene, W, { bays, x = 20.45, y = 0.18, inGhat = 
       const model = pickR(R, MIX.filter((m) => m !== 'thela')), k = kitCache[model] ||= KIT[model](), half = k.short ? 1.0 : 1.32;
       if (inGhat(z, 6) || nearTaken(z + half, half + 1.6)) { z += 1.5; continue; }
       const st = { x, y, z: z + half, th: 0, model, label: pickR(R, k.labels), s: z + half };
-      stalls.push(st); W.addOBB(x - 0.3, z + half, 0.55, half - 0.05);
+      stalls.push(st); solid(W, x - 0.3, z + half, 0.55, half - 0.05);
       W.stallSpots?.push(z + half);
       z += half * 2 + 0.3 + R() * 1.2;
     }

@@ -3,7 +3,7 @@
 // stove, steaming brass kettle, biscuit jars, kulhads, stools and a striped tarpaulin on four posts.
 import * as THREE from 'three';
 import {
-  Owned, Batch, box, cyl, rod, rbox, place, tint, rng, canvasTex, wispTex, groundFn, Frame, DEVA, LATIN,
+  Owned, Batch, box, cyl, rod, rbox, place, tint, rng, canvasTex, wispTex, groundFn, Frame, DEVA, LATIN, takePitch,
 } from './kit.js';
 
 const PI = Math.PI;
@@ -204,7 +204,7 @@ export async function buildChaiStall(game, spot = {}) {
 
   // the promenade's own stalls keep off this pitch while the set stands
   const pitch = spot.roadside ? null : { x: cx, z: cz, r: 2.7 };
-  if (pitch && world) world.clearStalls = pitch;
+  const giveBack = pitch && takePitch(world, pitch);
   game?.scene?.add(group);
   return {
     group, anchors,
@@ -218,7 +218,7 @@ export async function buildChaiStall(game, spot = {}) {
       });
     },
     dispose() {
-      if (pitch && world?.clearStalls === pitch) world.clearStalls = null;
+      giveBack?.();
       group.removeFromParent();
       own.track(group);
       own.dispose();

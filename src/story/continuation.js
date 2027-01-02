@@ -27,8 +27,9 @@ async function convoy(ctx) {
   const s = ctx.set.anchors;
   const r = person(ctx, 'raghu', s.raghuStand, 'idle'),
     m = person(ctx, 'mamaji', s.mamaStand);
-  if (!ctx.vehicles.has('Bullet')) ctx.vehicle('Bullet', ctx.places.chaiStall.park, { paint: 0x161618 });
+  if (!ctx.vehicles.has('Bullet')) ctx.vehicle('Bullet', ctx.places.chaiStall.park);
   const seller = person(ctx, 'hawker', s.hawker, 'interact');
+  ctx.clearPeople(s.counter, 5, 0.4);
   face(m, r);
   m.attach('chaiCup');
   const phone = r.attach('phone');
@@ -130,6 +131,7 @@ async function convoy(ctx) {
   await shot(ctx, s.camRiver, m, .25, 46);
   await ctx.say('mamaji', 'Chalo bhanje, ghar chalein.');
   r.lookAt(river(ctx, 80));
+  ctx.clearPeople(s.counter, 6.5);
   await ctx.parallel(
     ctx.shot({ pose: [s.camPair, s.camWide], look: s.pairFocus, duration: 4, lens: 29 }),
     ctx.title({
@@ -138,6 +140,7 @@ async function convoy(ctx) {
       sub: 'Apna Shehar, Apna Raaj',
       hindi: 'अध्याय १ पूर्ण',
       duration: 3.8,
+      place: 'low',
     })
   );
 }
