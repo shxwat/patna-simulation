@@ -13,6 +13,7 @@ import { account } from './ui/account.js';
 import { fullscreen } from './ui/fullscreen.js';
 import { isUnifiedCity, shortCity } from './locations/geography.js';
 import { storyMode } from './story/enabled.js';
+import { storyAhead } from './story/ahead.js';
 import * as THREE from 'three';
 import * as C from './core/config.js';
 import { buildDiara } from './world/compact/diara.js';
@@ -2615,6 +2616,7 @@ await prepareSpawnTiles();
   // Once the game runs, their shaders and textures are made ready a little at a time before anybody is seen in them. All
   // at once at first sight they held up the first seconds of play on a slow link.
   let late = false;
+  if (storyMode && window.__playAsked === 'story') storyAhead();
   const castReady = streamPedestrians((list) => late ? warmCast(list) : null).then(async (added) => {
     if (added) for (const p of [...crowd.people]) if (!p.av) { crowd.dress(p); if (late) await new Promise(requestAnimationFrame); }
     bootMark('cast');
@@ -2773,6 +2775,7 @@ async function runOpening() {
       modes.removeEventListener('click', choose);
       window.__playAsked = button === storyButton ? 'story' : true;   // a start that crashes is tried again the same way (index.html)
       storySelected = storyMode && compatible && button === storyButton;
+      if (storySelected) storyAhead();
       if (compatible && !storySelected) career.continueWorld();
       if (settings.sound) { if (!sound.on) sound.toggle(); else sound.wake(); }
       resolve();
