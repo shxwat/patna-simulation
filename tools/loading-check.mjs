@@ -90,6 +90,8 @@ for (const [width, height, mobile] of [
       assert(net.files.some(([f]) => (mobile ? /title-mobile\.mp4$/ : /title(-hevc)?\.mp4$/).test(f)));
     }
 
+    const figure = () => page.evaluate(() => ['#loadPercent', '.bar'].map((sel) => document.querySelector(sel).checkVisibility()));
+    assert.deepEqual(await figure(), [false, false], 'no loading figure beside the menu');
     // Play before the game is ready: the slides, a tip, and no more film
     if (mobile) await page.locator('#playCity').tap(); else await page.keyboard.press('Enter');
     await page.waitForFunction(() => !document.querySelector('#loadFilm') || !document.querySelector('#loadFilm').hasAttribute('src'), null, { timeout: 3000 });
@@ -102,6 +104,7 @@ for (const [width, height, mobile] of [
       return { asked: window.__playAsked, start: document.querySelector('#start').checkVisibility(), pictures: pictures.length, small: pictures.every((img) => img.naturalWidth === 1280),
         seen: [...document.querySelectorAll('.slides div')].filter((div) => +getComputedStyle(div).opacity > .5).length, tip: tip.width > 0 && tip.bottom <= innerHeight && (innerHeight > innerWidth || tip.right <= now.left) };
     });
+    assert.deepEqual(await figure(), [true, true], 'the figure comes with the slides');
     assert.deepEqual(slides, { asked: true, start: false, pictures: 6, small: mobile, seen: 1, tip: true });
     await shot('slides');
     // the one retry by itself is behind us (crash-screen-check covers it): the message comes now

@@ -231,6 +231,11 @@
 #loading[data-choosing] .load {
   display: none;
 }
+/* While the player chooses, the city loads behind the words and says nothing of it: a figure there reads as "wait".
+   It comes with the slides, after Play. Word about a bad connection still shows. */
+#loading[data-landing] :is(#loadPercent, .bar) {
+  display: none;
+}
 /* the legal line has the room beside the figure while the title stands */
 @media (max-width: 1000px), (pointer: coarse) {
   #loading[data-landing] #loadStage {
