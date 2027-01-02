@@ -2,7 +2,7 @@
 // bar runs from the edge to the word in hand. Settings and controls open in the same place. While it is open the
 // simulation waits (main.js checks menu.open); a change to the picture draws the frozen frame once more.
 //
-// createMenu({ settings, save, apply, quality, actions: { map, progress, reset, restart, status }, onToggle })
+// createMenu({ settings, save, apply, quality, actions: { map, progress, reset, restart, exit, status }, onToggle })
 //   apply(settings)  pushes the live settings (bloom, grain, volume, ...) into the running game
 //   quality          the preset running now ('low' | 'balanced' | 'performance' | 'high' | 'ultra'); a different
 //                    choice needs a reload, which the menu offers
@@ -85,6 +85,7 @@ export function createMenu({ settings, save, apply, quality, automaticQuality = 
         <button data-act="reset">Reset to road</button>
         <button data-act="feedback">Feedback</button>
         <button data-act="leave">Main menu</button>
+        <button data-act="exit">Exit game</button>
       </nav>
       <nav data-for="settings">${tabs(SETTINGS)}</nav>
       <nav data-for="controls"></nav>
@@ -92,6 +93,10 @@ export function createMenu({ settings, save, apply, quality, automaticQuality = 
       <nav data-for="leave">
         <button data-act="back">Stay in the city</button>
         <button data-act="restart">Go to main menu</button>
+      </nav>
+      <nav data-for="exit">
+        <button data-act="back">Back to the game</button>
+        <button data-act="restart">Main menu</button>
       </nav>
       <section class="pane" data-pane="settings">
         ${Object.entries(SETTINGS).map(([id, [, rows]]) => `<div class="rows" data-tab="${id}">${id === 'graphics' ? presetRow : ''}${rows.map(settingRow).join('')}</div>`).join('')}
@@ -106,6 +111,7 @@ export function createMenu({ settings, save, apply, quality, automaticQuality = 
         </div>
         <p class="about" role="status"></p>
       </section>
+      <section class="pane" data-pane="exit"><p role="status"></p></section>
       <div class="here"><strong></strong><span></span></div>
       <footer><p class="hints"></p><a class="legal" href="./legal.html" target="_blank" rel="noopener">Legal notice and credits</a></footer>
     </div>`;
@@ -197,11 +203,11 @@ export function createMenu({ settings, save, apply, quality, automaticQuality = 
   }
   function hints() {
     const keys = device === 'pad' ? ['D-pad', 'A', 'B'] : ['↑ ↓', 'Enter', 'Esc'];
-    const out = page !== 'home' && !title ? 'Back' : title ? 'Close' : 'Resume';
+    const out = page !== 'home' && page !== 'exit' && !title ? 'Back' : title ? 'Close' : 'Resume';
     $('.hints').innerHTML = [[keys[0], 'Move'], ...(page === 'settings' ? [[device === 'pad' ? 'D-pad' : '← →', 'Change']] : []), ...(page === 'controls' ? [] : [[keys[1], 'Select']]), [keys[2], out]]
       .map(([key, text]) => `<span>${key.split(' ').map((cap) => `<kbd>${cap}</kbd>`).join('')}${text}</span>`).join('');
   }
-  const TITLES = { home: 'Paused', feedback: 'Feedback', settings: 'Settings', controls: 'Controls', leave: 'Leave the city?' };
+  const TITLES = { home: 'Paused', feedback: 'Feedback', settings: 'Settings', controls: 'Controls', leave: 'Leave the city?', exit: 'See you soon' };
   function show(next, focus = null) {
     page = root.dataset.page = next;
     heading.textContent = TITLES[page]; $('.sheet').setAttribute('aria-label', TITLES[page]);
@@ -212,14 +218,24 @@ export function createMenu({ settings, save, apply, quality, automaticQuality = 
       pane().innerHTML = Object.entries(pages).map(([id, [, rows]]) => `<div class="rows" data-tab="${id}">${rows.map(keyRow).join('')}</div>`).join('');
     }
     if (page === 'feedback') told();
-    if (pane()) tab(nav().firstElementChild.dataset.tab);
+    if (pane() && page !== 'exit') tab(nav().firstElementChild.dataset.tab);
     hints();
     (focus && shown(focus) ? focus : first()).focus({ preventScroll: true });
   }
   const first = () => [...nav().children].find(shown);
+  // A page may close only a tab that a script opened, or an installed game its own window: everywhere else the last
+  // step is the player's, and with the screen filled there is no tab to be seen.
+  function exit() {
+    const kept = actions.exit();
+    $('[data-pane="exit"] p').textContent = kept ? 'Your game is saved. You can close this tab now.'
+      : 'This browser keeps no saves, so this game ends when you close the tab.';
+    show('exit');
+    fullscreen.leave();
+    if (kept) window.close();
+  }
   function back() {
     const from = page;
-    if (title || page === 'home') toggle(false); else show('home', $(`nav[data-for="home"] [data-act="${from}"]`));
+    if (title || page === 'home' || page === 'exit') toggle(false); else show('home', $(`nav[data-for="home"] [data-act="${from}"]`));
   }
   // fromTitle: the page to open there, with the way back to the title
   function toggle(next = !open, fromTitle = false) {
@@ -263,6 +279,7 @@ export function createMenu({ settings, save, apply, quality, automaticQuality = 
     else if (act === 'map' || act === 'progress') { toggle(false); actions[act](); }
     else if (act === 'reset') { actions.reset(); toggle(false); }
     else if (act === 'restart') actions.restart();
+    else if (act === 'exit') exit();
     else if (act === 'reload') actions.reload(chosePreset);
     else if (act === 'signIn' || act === 'signOut' || act === 'forget') accountAct(act);
   });

@@ -26,7 +26,8 @@ body:has(#pause:not(.hidden)) :is(#hud, #help, .envPanel, #storyBadge, #start > 
 /* the words */
 #pause nav { display: none; grid-area: 2 / 1; flex-direction: column; min-height: 0; overflow-y: auto; scrollbar-width: none; margin-left: calc(-1 * var(--edge)) }
 #pause[data-page="home"] nav[data-for="home"], #pause[data-page="settings"] nav[data-for="settings"],
-#pause[data-page="controls"] nav[data-for="controls"], #pause[data-page="feedback"] nav[data-for="feedback"], #pause[data-page="leave"] nav[data-for="leave"] { display: flex }
+#pause[data-page="controls"] nav[data-for="controls"], #pause[data-page="feedback"] nav[data-for="feedback"], #pause[data-page="leave"] nav[data-for="leave"],
+#pause[data-page="exit"] nav[data-for="exit"] { display: flex }
 #pause nav button {
   position: relative; flex: none; height: var(--word); padding: .1em 34px 0 var(--edge); isolation: isolate; outline: 0; white-space: nowrap;
   font: 500 calc(var(--word) * .76)/1 var(--disp); text-shadow: 0 1px 10px rgba(0, 0, 0, .35);
@@ -42,7 +43,8 @@ body:has(#pause:not(.hidden)) :is(#hud, #help, .envPanel, #storyBadge, #start > 
 
 /* the lists */
 #pause .pane { display: none; grid-area: 2 / 2; width: 100%; max-width: 860px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; scrollbar-width: thin; scrollbar-color: #ffffff66 transparent }
-#pause[data-page="settings"] [data-pane="settings"], #pause[data-page="controls"] [data-pane="controls"], #pause[data-page="feedback"] [data-pane="feedback"] { display: block }
+#pause[data-page="settings"] [data-pane="settings"], #pause[data-page="controls"] [data-pane="controls"], #pause[data-page="feedback"] [data-pane="feedback"], #pause[data-page="exit"] [data-pane="exit"] { display: block }
+#pause [data-pane="exit"] p { margin: 0; padding-top: .1em; max-width: 22em; font: 600 clamp(20px, 3.6cqh, 32px)/1.3 var(--body); text-wrap: balance; text-shadow: var(--shade) }
 #pause .rows { display: grid; gap: 3px }
 #pause .row {
   display: flex; align-items: center; gap: 18px; width: 100%; min-height: max(44px, min(7cqh, 58px)); padding: 5px 12px 5px 22px;

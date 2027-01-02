@@ -327,6 +327,12 @@ export function createCareer(game) {
           : chapter ? chapter.title + ' · ' + chapter.detail : 'Patna · Act 1 complete',
       };
     },
+    // saves now and tells whether this browser keeps it
+    keep() {
+      if (active) save();
+      account.flush();
+      return active && saved;
+    },
     resetProgress() {
       pausedRun = null;
       s = fresh();

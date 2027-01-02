@@ -44,6 +44,11 @@ const parts = {
     await page.keyboard.down('w'); await page.waitForTimeout(1500); await page.keyboard.up('w');
     await page.keyboard.down('Space'); await page.waitForFunction(() => Math.abs(__game.car.speed) < .1); await page.keyboard.up('Space');
     const left = await now(page); console.log('   ', JSON.stringify(left));
+    // Exit game keeps this very place, and only says so when it is true
+    await page.evaluate(() => { window.close = () => { window.closing = true; }; localStorage.removeItem('patna.career.v1'); });
+    await page.keyboard.press('Escape'); await page.locator('#pause nav[data-for="home"] [data-act="exit"]').click();
+    const exit = await page.evaluate(() => ({ text: document.querySelector('[data-pane="exit"] p').textContent, closing: window.closing, pose: JSON.parse(localStorage.getItem('patna.career.v1'))?.freePose }));
+    assert.equal(exit.text, 'Your game is saved. You can close this tab now.'); assert.equal(exit.closing, true); assert.ok(exit.pose.driving && off(exit.pose, left.car) < 1);
     await page.reload();
     await into(page, /^Continue/);
     const back = await now(page);

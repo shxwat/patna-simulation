@@ -779,7 +779,7 @@ const menu = createMenu({ settings, save: saveSettings, apply: (s) => { applySet
         fps: fpsNow, quality: qualityName, scale: +renderScale.toFixed(2), screen: innerWidth + ' x ' + innerHeight + ' @' + devicePixelRatio,
         graphics: String(card ? gl.getParameter(card.UNMASKED_RENDERER_WEBGL) : '').slice(0, 120), browser: navigator.userAgent.slice(0, 220), build: window.__build ?? 'local' };
     },
-    reset: () => resetCar(), restart: () => location.reload(),
+    reset: () => resetCar(), restart: () => location.reload(), exit: () => !!career?.keep(),
     // the saved choice applies after the reload; without storage (private mode, blocked cookies) the URL carries it
     reload: (chosePreset) => {
       const next = new URL(location.href);

@@ -130,10 +130,18 @@ const areas = {
         assert.equal(await menu(), 'settings Camera');
         await type('Escape', 'ArrowDown', 'Enter');
         assert.equal(await menu(), 'controls Driving');
-        await type('Escape', 'ArrowUp', 'ArrowUp', 'ArrowUp', 'ArrowUp', 'Enter');
+        await type('Escape', ...Array(5).fill('ArrowUp'), 'Enter');
         assert.equal(await menu(), 'leave Stay in the city');
         await type('Enter');
         assert.equal(await menu(), 'home Main menu');
+        // Exit, and the way back is one key (resume-check.mjs looks at what it saves)
+        await page.evaluate(() => { window.close = () => {}; });
+        await type('ArrowDown', 'Enter');
+        assert.equal(await menu(), 'exit Back to the game');
+        await type('Enter');
+        assert.equal(await paused(page), false);
+        await type('Escape');
+        assert.equal(await menu(), 'home Resume');
       });
       await check('a gamepad moves, chooses and goes back', async () => {
         await page.evaluate(() => { window.pads[0] = { index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) }; });
