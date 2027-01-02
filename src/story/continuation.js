@@ -158,7 +158,7 @@ async function twoWeeks(ctx) {
   await ctx.parallel(
     into(ctx, courtyard, offset(s.hugSpot, 0, -0.12, 1.36), 3.4, 28),
     r.moveTo(s.hugSpot, { speed: 1.1 }),
-    ctx.title({ kicker: 'ACT 1  /  CHAPTER 2', text: 'Apni Kamai', sub: 'Digha · Mama ji ka ghar', duration: 3.2 })
+    ctx.title({ kicker: 'ACT 1  /  CHAPTER 2', text: 'Apni Kamai', sub: 'Digha · Mama ji ka ghar', duration: 3.2, place: 'low' })
   );
   await ctx.fade('black', 0.35);
   drop(r, 'duffel');
@@ -211,7 +211,7 @@ async function mandir(ctx) {
   ctx.cue('mandirBell');
   await ctx.parallel(
     into(ctx, offset(plaza(94, 1), 0, 0, 4.6), offset(temple, 0, 0, 10), 3, 28),
-    ctx.title({ text: 'Mahavir Mandir', kicker: 'PATNA JUNCTION', duration: 2.8 })
+    ctx.title({ text: 'Mahavir Mandir', kicker: 'PATNA JUNCTION', duration: 2.8, place: 'low' })
   );
   await shot(ctx, offset(gate, 1.45, -1.85, 1.45), offset(gate, -0.4, 0, 1.28), 0.65, 37);
   await ctx.say('raghu', 'Bas itni taaqat dena ki mehnat kar sakein. Ghar waalon ka sahara banna hai.', {
