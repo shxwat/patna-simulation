@@ -51,7 +51,7 @@ async function lastOrder(ctx) {
   receiveOrder(ctx, customer);
   await ctx.parallel(
     into(ctx, interiorCam, offset(s.hugSpot, 0, 0.34, 1.37), 2.6),
-    ctx.title({ kicker: 'CHAPTER 3 · 11:00 PM', text: 'Raat Ka Haadsa', sub: 'Aakhri delivery', duration: 2.5 })
+    ctx.title({ kicker: 'CHAPTER 3 · 11:00 PM', text: 'Raat Ka Haadsa', sub: 'Aakhri delivery', duration: 2.5, place: 'low' })
   );
   await ctx.say('raghu', 'Shukriya. Good night!', { duration: 1.9 });
   await ctx.parallel(r.moveTo(s.gate), shot(ctx, gateCam, r, 1.45));
@@ -302,7 +302,7 @@ async function morning(ctx) {
   lamp(ctx, offset(s.hugSpot, 0.9, -0.6, 2.55), 6);
   await ctx.parallel(
     into(ctx, courtyard, pair, 3.1, 25),
-    ctx.title({ kicker: 'AGLI SUBAH · 9:00 AM', text: 'Digha', duration: 2.7 }),
+    ctx.title({ kicker: 'AGLI SUBAH · 9:00 AM', text: 'Digha', duration: 2.7, place: 'low' }),
     m.moveTo(offset(s.hugSpot, 0.16, -0.91), { face: r, then: 'idle' })
   );
   r.lookAt(m);
@@ -386,7 +386,7 @@ async function thana(ctx) {
   r.pose('frown', 0.74).pose('lookDown', 0.5);
   await ctx.parallel(
     into(ctx, at(2.85, 2.8, 1.72), at(0, 0.35, 1.32), 3.2, 29),
-    ctx.title({ kicker: 'PATNA · 9:45 AM', text: 'Digha Police Station', duration: 2.8 }),
+    ctx.title({ kicker: 'PATNA · 9:45 AM', text: 'Digha Police Station', duration: 2.8, place: 'low' }),
     r.moveTo(at(0.63, 1.46), { face: officer }),
     m.moveTo(at(-0.62, 1.3), { face: officer })
   );

@@ -175,7 +175,7 @@ async function twoWeeks(ctx) {
   });
   await ctx.parallel(
     into(ctx, offset(s.hugSpot, 0.38, -0.32, 1.49), offset(news, 0.16, 0.62, 1.36), 2),
-    ctx.title({ kicker: 'DO HAFTE BAAD', text: 'Digha', sub: '4:30 PM', duration: 2.5 })
+    ctx.title({ kicker: 'DO HAFTE BAAD', text: 'Digha', sub: '4:30 PM', duration: 2.5, place: 'low' })
   );
   r.pose('warm', 1);
   drop(r, 'phone');
