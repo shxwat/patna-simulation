@@ -130,9 +130,17 @@ try {
           while (index < route.length - 1 && d(...route[index]) < Math.max(5, a.speed * 0.72)) index++;
           const [x, z] = route[index];
           const angle = Math.atan2(x - a.x, z - a.z) - a.yaw;
-          const turn = Math.atan2(Math.sin(angle), Math.cos(angle)) - 0.15 * a.steer;
+          let turn = Math.atan2(Math.sin(angle), Math.cos(angle)) - 0.15 * a.steer;
+          // ride round whoever is in the way, as a player would
+          let ahead = 12, side = 0;
+          for (const v of g.traffic.near(a.x, a.z, 14)) {
+            if (v === a || Math.abs(v.y - a.y) > 2) continue;
+            const c = Math.cos(a.yaw), q = Math.sin(a.yaw), dx = v.x - a.x, dz = v.z - a.z, forward = dx * q + dz * c, left = dx * c - dz * q;
+            if (forward > 0.5 && forward < ahead && Math.abs(left) < (v.dims?.W ?? 0.8) / 2 + 0.9) { ahead = forward; side = left > 0 ? -1 : 1; }
+          }
+          if (side) turn += side * 0.34 * (1 - ahead / 14);
           const speed =
-            Math.abs(turn) > 0.32 ? 3 : (index >= 10 && index <= 16) || (index >= 38 && index <= 43) ? 4 : 8;
+            side ? 4 : Math.abs(turn) > 0.32 ? 3 : (index >= 10 && index <= 16) || (index >= 38 && index <= 43) ? 4 : 8;
           if (d(...route.at(-1)) < 4.6 && index === route.length - 1) {
             if (a.speed > 0.7) keys.push('s');
           } else if (a.speed < speed) keys.push('w');
