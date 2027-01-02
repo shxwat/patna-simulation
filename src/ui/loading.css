@@ -100,6 +100,22 @@
   width: var(--w);
   height: var(--h);
 }
+/* the game is out, and not finished: a small plate behind the word below */
+.loadBrand .beta {
+  position: absolute;
+  left: 101.5%;
+  top: calc(var(--h) * 0.845);
+  padding: 0.2em 0.5em 0.08em;
+  border-radius: 0.22em;
+  background: #fff;
+  color: #0a141b;
+  font: 600 calc(var(--h) * 0.125) / 1 var(--disp);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+#loading[data-press] .loadBrand .beta {
+  animation: dawnIn 0.6s 2s ease-out both;
+}
 /* what hangs below the letters must not show while they drop */
 .loadBrand i:nth-child(2) img {
   clip-path: inset(0 0 20.5% 0);
@@ -142,7 +158,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .loadBrand { transition: none }
-  #loading[data-press] :is(.loadBrand i, .loadHero img, .loadHero video) { animation: none !important }
+  #loading[data-press] :is(.loadBrand i, .loadBrand .beta, .loadHero img, .loadHero video) { animation: none !important }
 }
 
 /* The slides: six pictures of seven seconds under a slowly moving lens. All of it runs on the
