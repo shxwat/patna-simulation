@@ -12,6 +12,9 @@ const OPENING = [
   'assets/models/crowd/teen.glb', 'assets/anims/story-motion.bin.gz', 'assets/anims/crowd-motion.bin.gz',
 ];
 let asked = false;
+// the scenes that open at Patna Junction: the station has to stand before they do
+const THERE = new Set(['train', 'notification', 'smile', 'flashback', 'arrival', 'walkToAuto', 'autoRide', 'mandir']);
+export const atStation = (scene) => !scene || THERE.has(scene);
 
 export function storyAhead() {
   if (asked) return;
@@ -21,6 +24,6 @@ export function storyAhead() {
   importOnline(() => import('./index.js')).then((runtime) => runtime.loadChapter('arrival')).catch(quiet);
   let scene = null;
   try { scene = JSON.parse(localStorage.getItem(saveKey))?.run?.scene; } catch { /* no save */ }
-  if (scene) return;   // further on, other people and places come first
-  for (const file of OPENING) fetch(ROOT + file, { priority: 'low' }).then((answer) => answer.arrayBuffer()).catch(quiet);
+  // further on, other people and places come first
+  for (const file of scene ? OPENING.filter((name) => atStation(scene) && name.includes('/patna-junction/')) : OPENING) fetch(ROOT + file, { priority: 'low' }).then((answer) => answer.arrayBuffer()).catch(quiet);
 }

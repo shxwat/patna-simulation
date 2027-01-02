@@ -69,7 +69,17 @@ for (const name of names) {
     // The story goes on where it was left, and free roam keeps its place meanwhile.
     if (name === 'midway') {
       await page.reload();
+      // The loading screen goes only once the scene stands: no glimpse of free roam, and the station is already built.
+      const first = page.evaluate(() => new Promise((resolve) => {
+        const look = () => {
+          const loading = document.getElementById('loading');
+          if (loading && !loading.dataset.leaving) return setTimeout(look, 10);
+          resolve([__game.story?.current?.id, __game.story?.begun, !!__game.scene.getObjectByName('patna-junction landmarks')]);
+        };
+        look();
+      }));
       await page.locator('#playStory').click();
+      assert.deepEqual(await first, ['mandir', true, true]);
       await page.waitForFunction(() => window.__game?.story?.current?.id === 'mandir' && !document.getElementById('loading'));
       const during = JSON.parse(await page.evaluate((key) => localStorage.getItem(key), saveKey));
       assert.ok(Math.hypot(during.freePose.x - walked[0], during.freePose.z - walked[1]) < 1);

@@ -126,7 +126,7 @@ export function createStory(game) {
   const reducedMotion = !!game.reducedMotion || matchMedia('(prefers-reduced-motion: reduce)').matches;
   const actors = new Map(), vehicles = new Map();
   let modules = null, ui = null, audio = silentAudio, places = {}, set = null, setName = null;
-  let openingCovered = false;
+  let openingCovered = false, begun = false;
   let chapter = null, scene_ = null, token = null, clock = 0, mode = 'idle', revealPending = false;
   const lamps = stageLights(game.scene, () => game.lendLights?.() ?? []);
   let timers = [], exposure = 1, grade = null, gradeName = 'day', userLens = null, baseBloom = null, baseThreshold = null, baseWarmth = null;
@@ -137,6 +137,8 @@ export function createStory(game) {
   const story = {
     game, scene, camera, world, traffic, actors, vehicles, reducedMotion, tick: TICK, prefetchPoints: [],
     get active() { return mode !== 'idle'; },
+    // a scene stands ready to be looked at; before that the picture is still the free roam
+    get begun() { return begun; },
     // the story draws the camera and owns input (a cutscene); false while the player has control
     afterRender(canvas) { ui?.captureMemory?.(canvas); },
     get drawsCamera() { return mode === 'cutscene'; },
@@ -524,6 +526,7 @@ export function createStory(game) {
       await prepare(def, ctx);
       if (aborted) return false;
       enterCutscene();
+      begun = true;
       if (revealPending) { revealPending = false; if (def.fadeIn !== false) ui.fade?.('clear', .5); }
       try { await runBody(def, ctx); } catch (error) {
         if (!(error instanceof StorySkip)) throw error;
@@ -601,7 +604,7 @@ export function createStory(game) {
   }
 
   function finishChapter() {
-    openingCovered = false;
+    openingCovered = begun = false;
     const hero = actors.get('raghu');
     const pose = hero && !hero.hidden ? { x: hero.x, y: hero.seated ? undefined : hero.y, z: hero.z, yaw: hero.yaw } : null;
     for (const v of vehicles.values()) if (v.controlled) { v.controlled = false; game.releaseVehicle?.(v.pv); }

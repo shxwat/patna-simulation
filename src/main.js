@@ -13,7 +13,7 @@ import { account } from './ui/account.js';
 import { fullscreen } from './ui/fullscreen.js';
 import { isUnifiedCity, shortCity } from './locations/geography.js';
 import { storyMode } from './story/enabled.js';
-import { storyAhead } from './story/ahead.js';
+import { atStation, storyAhead } from './story/ahead.js';
 import * as THREE from 'three';
 import * as C from './core/config.js';
 import { buildDiara } from './world/compact/diara.js';
@@ -2789,8 +2789,8 @@ async function runOpening() {
     bootMark('chosen');
     window.__showSlides?.();
     // Build Junction behind the title loader, before the train starts moving.
-    // Leave free roam and later checkpoints on their usual streaming path.
-    if (storySelected && !career.state.run?.scene && world.prepareStationSpawn && world.streetTiles) {
+    // Leave free roam and the checkpoints elsewhere on their usual streaming path.
+    if (storySelected && atStation(career.state.run?.scene) && world.prepareStationSpawn && world.streetTiles) {
       loadProgress(.978, 'Preparing Patna Junction');
       const { cityTransform } = await import('./locations/patna-junction/geo.js');
       world.streetTiles.setCinematicLookahead([cityTransform.origin]);
@@ -2892,7 +2892,9 @@ const storyHandles = {
     if (yaw != null) camS.yaw = yaw;
   },
 };
-async function startStory(id, options = {}) {
+let storyFailed = false;
+const startStory = (id, options) => openStory(id, options).catch((error) => { storyFailed = true; throw error; });
+async function openStory(id, options = {}) {
   if (shortCity(Q)) {
     // Restore the original world before the career loads its saved scene.
     const url = new URL(location.href);
@@ -2996,5 +2998,12 @@ if (Q.has('enterChapter') && !shortCity(Q) && !Q.has('story') && !Q.has('capture
   career?.enterStory();
 }
 if (Q.has('story') && !Q.has('capture')) startStory(Q.get('story') || 'arrival', { from: Q.get('scene') || undefined }).catch(error => console.error('[story]', error));
+// A story goes on from its own first picture: the free roam it starts out of is never seen.
+if (storySelected && !story?.begun) {
+  const patience = performance.now() + 30000;
+  loadProgress(.99, 'Opening the scene');
+  while (!story?.begun && !storyFailed && performance.now() < patience) await new Promise(resolve => setTimeout(resolve, 30));
+  await new Promise(requestAnimationFrame);
+}
 if (Q.has('capture')) document.getElementById('loading')?.remove();
 else fadeAway(document.getElementById('loading'), 800);

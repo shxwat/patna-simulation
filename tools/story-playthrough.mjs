@@ -152,14 +152,16 @@ try {
           if (d(driver.x, driver.z) > 1.5) Object.assign(driver, { since: s.clock, x: a.x, z: a.z });
           if (s.clock - driver.since > 3 && s.clock > driver.recovery && d(...route.at(-1)) > 4.62) {
             if (++driver.attempts > 5) throw Error('Blocked on ' + id + ' near ' + a.x + ', ' + a.z);
-            driver.recovery = s.clock + 2.25;
+            driver.back = 0.9 + 0.7 * driver.attempts;   // further back each time
+            driver.recovery = s.clock + driver.back + 1;
             driver.since = driver.recovery;
           }
           const left = driver.recovery - s.clock;
           if (left > 0) {
             keys.length = 0;
-            keys.push(left > 1.05 ? 's' : 'w');
-            if (left < 0.87 && left > 0.28) keys.push(driver.attempts % 2 ? 'd' : 'a');
+            keys.push(left > 1 ? 's' : 'w');
+            // the nose comes round to the road: in reverse the bars turn the other way
+            if (Math.abs(turn) > 0.05) keys.push(turn > 0 === left > 1 ? 'd' : 'a');
           }
         }
       }
