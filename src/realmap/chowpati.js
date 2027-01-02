@@ -451,6 +451,7 @@ function lodStreamer(W) {
   if (W._chowStream) return W._chowStream;
   const sets = [], frustum = new THREE.Frustum(), proj = new THREE.Matrix4(), sphere = new THREE.Sphere();
   const last = new THREE.Vector3(Infinity, 0, Infinity), lastQ = new THREE.Quaternion();
+  let pitch;
   const api = {
     add(meshes, locs, near, far) {
       const batches = meshes.map((mesh) => {
@@ -462,16 +463,17 @@ function lodStreamer(W) {
       sets.push({ batches, locs, near, far }); last.set(Infinity, 0, Infinity);
     },
     update(camera, force = false) {
-      if (!force && camera.position.distanceToSquared(last) < 4 && Math.abs(camera.quaternion.dot(lastQ)) > 0.9995) return;
-      last.copy(camera.position); lastQ.copy(camera.quaternion);
+      if (!force && pitch === W.clearStalls && camera.position.distanceToSquared(last) < 4 && Math.abs(camera.quaternion.dot(lastQ)) > 0.9995) return;
+      last.copy(camera.position); lastQ.copy(camera.quaternion); pitch = W.clearStalls;
       camera.updateMatrixWorld();
       frustum.setFromProjectionMatrix(proj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-      const cp = camera.position;
+      const cp = camera.position, clear = W.clearStalls;   // { x, z, r }: a film set stands on this pitch
       for (const { batches, locs, near, far } of sets) {
         let n = 0;
         for (let i = 0; i < locs.length; i++) {
           const d2 = locs[i].distanceToSquared(cp);
           if (d2 > far * far || d2 < near * near) continue;
+          if (clear && Math.hypot(locs[i].x - clear.x, locs[i].z - clear.z) < clear.r) continue;
           sphere.center.copy(locs[i]); sphere.radius = 4;
           if (d2 > 30 * 30 && !frustum.intersectsSphere(sphere)) continue;
           for (const b of batches) {

@@ -112,10 +112,24 @@ export function portraitShader(shader, profile, expression, acting) {
       * (1.-smoothstep(.68,1.15,length(mouth))));
     ` : ''}
     ${acting?.bruise ? `
-    vec2 cheek = vec2((p.x-.86)*1.48,(p.y-.30)*4.65);
-    float mark = 1.-smoothstep(.21,1.18,length(cheek));
-    float cut = 1.-smoothstep(.02,.12,length(vec2(p.x+.69,(p.y-.98+.18*(p.x+.69))*6.)));
-    paint *= vec3(1.)-bruise*(mark*vec3(.29,.68,.38)+cut*vec3(.34,.84,.77));
+    // The morning after: one eye blue-black and puffed, the cheekbone below it grazed, a split brow and a split lip.
+    float blotch = .5+.5*sin(p.x*9.1+sin(p.y*13.)*1.7)*sin(p.y*17.+p.x*5.);
+    float pouch = 1.-smoothstep(.25,1.15,length(vec2((p.x-1.02)*1.35,(p.y-.17)*4.6)));
+    float lidded = (1.-smoothstep(.45,1.1,length(vec2((p.x-1.)*1.15,(p.y+.10)*5.6))))*smoothstep(.75,1.05,socket);
+    float halo = 1.-smoothstep(.3,1.2,length(vec2((p.x-1.1)*.92,(p.y-.25)*2.5)));
+    paint *= mix(vec3(1.),vec3(.97,.80,.70),bruise*halo*.9);
+    paint *= mix(vec3(1.),mix(vec3(.50,.26,.38),vec3(.36,.24,.42),blotch),bruise*max(pouch,lidded*.8)*.92);
+    vec2 graze = vec2((p.x-1.28)*.94+(p.y-.50)*.5,p.y-.50-(p.x-1.28)*.22);
+    float raw = (1.-smoothstep(.16,.42,length(graze*vec2(1.,3.4))));
+    float lines = smoothstep(.25,.8,sin(graze.y*118.+sin(graze.x*7.)*1.4))*(.55+.45*sin(graze.x*31.+graze.y*60.));
+    paint = mix(paint,paint*vec3(.94,.55,.50),bruise*raw*.75);
+    paint = mix(paint,vec3(.20,.022,.014),bruise*raw*lines*.72);
+    float brow = length(vec2(max(abs(p.x-1.36)-.13,0.),(p.y+.36+.34*(p.x-1.36))*3.2));
+    paint = mix(paint,paint*vec3(.92,.52,.48),bruise*(1.-smoothstep(.05,.30,brow))*.8);
+    paint = mix(paint,vec3(.17,.014,.010),bruise*(1.-smoothstep(.02,.075,brow)));
+    float split = length(vec2((p.x-.46)*1.5,max(abs(p.y-1.03)-.035,0.)*5.));
+    paint = mix(paint,paint*vec3(.90,.46,.44),bruise*(1.-smoothstep(.08,.42,split))*.8);
+    paint = mix(paint,vec3(.15,.012,.010),bruise*(1.-smoothstep(.03,.085,split)));
     ` : ''}
     diffuseColor.rgb = mix(diffuseColor.rgb,paint,weight);
   `);

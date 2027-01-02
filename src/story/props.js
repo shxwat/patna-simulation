@@ -9,6 +9,7 @@
 //   PROPS             the list of names
 import * as THREE from 'three';
 import { mergeGeometries } from '../../lib/addons/BufferGeometryUtils.js';
+import { wispTex } from './sets/kit.js';
 
 export const PROPS = ['goggles', 'suitcase', 'duffel', 'phone', 'cigarette', 'chaiCup', 'paanipuriPlate', 'helmet'];
 const PI = Math.PI;
@@ -143,24 +144,37 @@ function suitcase() {
 function duffel() {
   const L = 0.56, R = 0.15;
   const canvas = cvTex(256, 128, (g, w, h) => {
-    g.fillStyle = '#5b5a3c'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#4f5138'; g.fillRect(0, 0, w, h);
     for (let i = 0; i < 4000; i++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '0,0,0' : '255,255,255'},${Math.random() * 0.06})`; g.fillRect(Math.random() * w, Math.random() * h, 2, 1); }
-    g.fillStyle = '#3e2a1a'; g.fillRect(0, h * 0.44, w, h * 0.12);   // leather band
   });
   canvas.wrapS = canvas.wrapT = THREE.RepeatWrapping;
   const cloth = std({ map: canvas, roughness: 0.92 });
   const leather = std({ color: 0x4a2f1c, roughness: 0.55 });
   const brass = std({ color: 0xb08a3a, metalness: 0.9, roughness: 0.3 });
   // a soft barrel: capsule squashed flat at the bottom, hanging 0.2 m under the handles
-  const body = new THREE.CapsuleGeometry(R, L - 2 * R, 6, 16).rotateZ(PI / 2);
-  { const p = body.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i); p.setY(i, y < -R * 0.55 ? -R * 0.55 + (y + R * 0.55) * 0.2 : y); p.setZ(i, p.getZ(i) * 0.85); } body.computeVertexNormals(); }
+  // full at the ends, slack in the middle where it hangs from the handles, with creases running from the zip
+  const loft = new THREE.CylinderGeometry(R, R, L, 40, 36).rotateZ(PI / 2), seam = (x) => 1 - 0.42 * Math.pow(Math.abs(x) / (L / 2), 9);
+  const slack = (x, y, z) => {
+    const a = Math.atan2(z, y), u = x / (L / 2), crease = 0.0045 * Math.sin(u * 19 + 2.2 * Math.sin(a * 2)) * Math.max(0, Math.cos(a)) + 0.003 * Math.sin(u * 8 + a * 3);
+    const k = seam(x) + crease / R, yy = y * k - 0.016 * Math.max(0, Math.cos(a)) * (1 - u * u);
+    return [yy < -R * 0.62 ? -R * 0.62 + (yy + R * 0.62) * 0.2 : yy, z * k * 0.9];
+  };
+  const body = loft;
+  { const p = body.attributes.position; for (let i = 0; i < p.count; i++) { const [y, z] = slack(p.getX(i), p.getY(i), p.getZ(i)); p.setY(i, y); p.setZ(i, z); } body.computeVertexNormals(); }
   body.translate(0, -0.22, 0);
   const straps = [];
   for (const s of [-1, 1]) straps.push(tube([[s * 0.12, -0.1, -0.11], [s * 0.1, -0.01, -0.06], [s * 0.05, 0.0, 0], [s * 0.1, -0.01, 0.06], [s * 0.12, -0.1, 0.11]], 0.008));
   straps.push(tube([[-0.06, 0, 0], [0, 0.004, 0], [0.06, 0, 0]], 0.014));                       // wrapped grip
   // A cross-body strap runs over the left shoulder and back to the side ring.
   straps.push(tube([[-.24,-.2,0],[-.13,.015,.15],[.05,.23,.27],[.1,.23,.34],[.17,.04,.16],[.24,-.2,0]], .012));
-  for (const s of [-1, 1]) straps.push(new THREE.CylinderGeometry(R * 0.95, R * 0.95, 0.012, 16).rotateZ(PI / 2).translate(s * (L / 2 - 0.02), -0.22, 0).scale(1, 1, 0.85));
+  // two webbing bands go round the bag under the handles; piping round both ends; the zip along the top
+  for (const s of [-1, 1]) {
+    const band = new THREE.CylinderGeometry(R + 0.003, R + 0.003, 0.036, 40, 1, true).rotateZ(PI / 2).translate(s * 0.12, 0, 0), q = band.attributes.position;
+    for (let i = 0; i < q.count; i++) { const [y, z] = slack(q.getX(i), q.getY(i), q.getZ(i)); q.setY(i, y); q.setZ(i, z); }
+    band.computeVertexNormals(); straps.push(band.translate(0, -0.22, 0));
+    const ring = []; for (let i = 0; i < 24; i++) { const a = i / 24 * PI * 2, [y, z] = slack(s * (L / 2 - 0.012), R * 1.01 * Math.cos(a), R * 1.01 * Math.sin(a)); ring.push([s * (L / 2 - 0.012), y - 0.22, z]); }
+    straps.push(tube(ring, 0.0045, 5, true));
+  }
   const bits = [-1, 1].map((s) => new THREE.TorusGeometry(0.014, 0.003, 6, 12).translate(s * 0.12, -0.1, 0.11));
   bits.push(new THREE.BoxGeometry(0.03, 0.02, 0.008).translate(0.2, -0.12, 0.13));
   return assemble('duffel', [[cloth, [body]], [leather, straps], [brass, bits]],
@@ -261,10 +275,12 @@ function chaiCup() {
     { bone: 'RightHand', position: [0.012, 0.06, 0.05], rotation: [0, 0, -PI / 2] },
     { mounts: { sip: { bone: 'RightHand', position: [0.012, 0.06, 0.05], rotation: [0.6, 0, -PI / 2] } } });
   // a little steam wisp (sprites, animate via userData.update)
-  const steamMat = new THREE.SpriteMaterial({ map: cvTex(32, 32, (g) => { const gr = g.createRadialGradient(16, 16, 0, 16, 16, 16); gr.addColorStop(0, 'rgba(255,255,255,0.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 32, 32); }, false), transparent: true, depthWrite: false, opacity: 0.35 });
-  const puffs = [0, 1, 2].map((i) => { const s = new THREE.Sprite(steamMat); s.name = 'steam'; s.position.set(0, 0.05 + i * 0.03, 0); s.scale.setScalar(0.03 + i * 0.015); grp.add(s); return s; });
+  const wisp = wispTex(), puffs = [0, 1, 2, 3].map((i) => {
+    const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: wisp, transparent: true, depthWrite: false, opacity: 0, rotation: (i - 1.5) * .25 }));
+    m.name = 'steam'; grp.add(m); return m;
+  });
   let t0 = 0;
-  grp.userData.update = (dt) => { t0 += dt; puffs.forEach((s, i) => { const k = (t0 * 0.35 + i / 3) % 1; s.position.set(Math.sin(t0 + i) * 0.006, 0.04 + k * 0.09, 0); s.scale.setScalar(0.025 + k * 0.05); s.material.opacity = 0.32 * Math.sin(PI * k); }); };
+  grp.userData.update = (dt) => { t0 += dt; puffs.forEach((m, i) => { const k = (t0 * .3 + i / 4) % 1; m.position.set(Math.sin(t0 * .8 + i * 2) * .008 * (1 + k), .06 + k * .11, 0); m.scale.set(.035 + k * .05, .07 + k * .1, 1); m.material.opacity = .42 * Math.sin(PI * k); }); };
   grp.userData.setSteam = (on) => { for (const s of puffs) s.visible = on; };
   return grp;
 }
@@ -298,20 +314,47 @@ function paanipuriPlate() {
   return plate;
 }
 
-// ---------------------------------------------------------------- helmet: open-face (ISI) with peak
+// ---------------------------------------------------------------- helmet: open-face with a short peak
 function helmet() {
   const shellMat = std({ color: 0x1a1a1c, roughness: 0.25, metalness: 0.2, envMapIntensity: 1 });
   const pad = std({ color: 0x3a2f28, roughness: 0.9 });
   const strap = std({ color: 0x222222, roughness: 0.8 });
-  const R = 0.142;
-  const shell = new THREE.SphereGeometry(R, 28, 16, 0, PI * 2, 0, PI * 0.58); shell.scale(0.92, 1, 1.08);
-  // cut-out at the face: push the front lower part up so it reads as an open-face shell
-  { const p = shell.attributes.position; for (let i = 0; i < p.count; i++) { const z = p.getZ(i), y = p.getY(i); if (z > 0.06 && y < 0.04) p.setY(i, Math.max(y, 0.04 - (0.11 - z) * 0.2)); } shell.computeVertexNormals(); }
-  const inner = new THREE.SphereGeometry(R * 0.93, 20, 10, 0, PI * 2, 0, PI * 0.56).scale(0.92, 1, 1.08); inner.index && inner.index.array.reverse();
-  const peak = new THREE.SphereGeometry(R * 1.05, 18, 4, -PI * 0.28, PI * 0.56, PI * 0.47, PI * 0.06).scale(0.92, 1, 1.25).rotateY(PI / 2).translate(0, 0.0, 0.0);
-  const straps = [-1, 1].map((s) => tube([[s * 0.118, -0.02, 0.0], [s * 0.1, -0.09, 0.03], [s * 0.04, -0.14, 0.06], [0, -0.15, 0.065]], 0.006));
-  const stripe = new THREE.SphereGeometry(R * 1.005, 28, 8, PI / 2 - 0.12, 0.24, 0.05, PI * 0.5).scale(0.92, 1, 1.08);
-  const white = std({ color: 0xd8d8d0, roughness: 0.4 });
+  // A full open-face shell: it comes down over the ears and the nape and leaves the face free from the brow to the chin.
+  const R = 0.138, AROUND = 56, DOWN = 18, { smoothstep } = THREE.MathUtils;
+  const low = (f) => THREE.MathUtils.lerp(0.052, -0.118, smoothstep(Math.abs(f), 0.92, 1.22));   // where the edge lies, by the angle from the front
+  const at = (f, v, k = 1) => {
+    const end = low(f), depth = v * (R - end), y = R - depth;
+    const r = y > 0 ? Math.sqrt(Math.max(0, R * R - y * y)) : R * (1 - 0.16 * (y / 0.118) ** 2);
+    return [Math.sin(f) * r * 0.93 * k, y * (k + (1 - k) * 0.3), Math.cos(f) * r * (Math.cos(f) > 0 ? 1.07 : 1.02) * k];
+  };
+  const dome = (k, inward) => {
+    const p = [], index = [];
+    for (let i = 0; i <= AROUND; i++) for (let j = 0; j <= DOWN; j++) p.push(...at((i / AROUND - 0.5) * 2 * PI, (j / DOWN) ** 1.35, k));
+    for (let i = 0; i < AROUND; i++) for (let j = 0; j < DOWN; j++) { const q = i * (DOWN + 1) + j, t = q + DOWN + 1; index.push(...(inward ? [q, t, q + 1, t, t + 1, q + 1] : [q, q + 1, t, t, q + 1, t + 1])); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(p.length / 3 * 2), 2)); g.setIndex(index); g.computeVertexNormals();
+    return g;
+  };
+  const shell = dome(1), inner = dome(0.93, true);
+  const edge = []; for (let i = 0; i < 72; i++) edge.push(at((i / 72 - 0.5) * 2 * PI, 1, 0.985));
+  const trim = tube(edge, 0.0055, 6, true);
+  // a short peak over the eyes
+  const peak = new THREE.BufferGeometry(); {
+    const p = [], index = [], n = 20;
+    for (let i = 0; i <= n; i++) { const f = (i / n - 0.5) * 1.7, out = 0.046 * Math.cos(f * 1.7) ** 0.6 || 0, [x, y, z] = at(f, 1); for (const [k, lift] of [[0, 0.016], [1, -0.004], [1, -0.009], [0, 0.006]]) p.push(x * (1 + k * 0.05), y + lift - 0.004 * k, z + k * out); }
+    for (let i = 0; i < n; i++) for (let j = 0; j < 3; j++) { const q = i * 4 + j, t = q + 4; index.push(q, q + 1, t, t, q + 1, t + 1); }
+    peak.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); peak.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(p.length / 3 * 2), 2)); peak.setIndex(index); peak.computeVertexNormals();
+  }
+  const straps = [tube([[0.117, -0.1, 0.028], [0.085, -0.135, 0.06], [0.03, -0.158, 0.082], [-0.03, -0.158, 0.082], [-0.085, -0.135, 0.06], [-0.117, -0.1, 0.028]], 0.005), trim];
+  for (const s of [-1, 1]) straps.push(new THREE.CylinderGeometry(0.011, 0.011, 0.006, 14).rotateZ(PI / 2).translate(s * 0.129, 0.012, 0.03));
+  // reflective tape low on the back
+  const stripe = new THREE.BufferGeometry(); {
+    const p = [], index = [], n = 16;
+    for (let i = 0; i <= n; i++) for (const v of [0.72, 0.8]) p.push(...at(PI + (i / n - 0.5) * 1.5 - (i / n > 0.5 ? 2 * PI : 0), v, 1.006));
+    for (let i = 0; i < n; i++) if (i !== n / 2) index.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 2, i * 2 + 1, i * 2 + 3);
+    stripe.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); stripe.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(p.length / 3 * 2), 2)); stripe.setIndex(index); stripe.computeVertexNormals();
+  }
+  const white = std({ color: 0xc9ccc8, roughness: 0.35 });
+  shellMat.side = white.side = THREE.DoubleSide;
   return assemble('helmet', [[shellMat, [shell, peak]], [pad, [inner]], [strap, straps], [white, [stripe]]],
     { bone: 'Head', position: [0, 0.085, 0.005], rotation: [0, 0, 0] },
     { mounts: { hand: { bone: 'RightHand', position: [0, 0.12, 0.1], rotation: [PI / 2, 0, 0] } } });

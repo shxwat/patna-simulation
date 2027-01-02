@@ -82,6 +82,7 @@ export function commuterBike(rider, id, far = false, kitOnly = false) {
     } else add(g, m);
   }
   const lacquer = finish(classic ? 0x633024 : sport ? 0x183b86 : 0x121720, 0.48, 0.2);
+  lacquer.userData.coat = true;   // the panels a repaint covers
   const chrome = finish(0xe6e7ea, 0.88, 0.14);
   const pipe = (points, r, m, n = 12) =>
     add(
@@ -270,6 +271,7 @@ export function commuterBike(rider, id, far = false, kitOnly = false) {
   tank.map = new T.CanvasTexture(paint);
   tank.map.colorSpace = T.SRGBColorSpace;
   tank.map.anisotropy = 4;
+  tank.userData.coat = true;
   const end = fork - 0.004;
   const sections = classic
     ? [

@@ -373,7 +373,7 @@ export function screenEffects(renderer, compact, force, options = {}) {
     const range = options.balanced && !force && budget ? (budget > 1 ? 34 : 65) : 110;
     uniforms.wetRange.value += (range - uniforms.wetRange.value) * .10;
     uniforms.wet.value = budget > 1 && !force && !options.balanced ? 0 : wet;
-    uniforms.toneMappingExposure.value = bright.exposure.value = renderer.toneMappingExposure;
+    uniforms.toneMappingExposure.value = bright.exposure.value = renderer.toneMappingExposure * draw.exposure;
     finish.time.value = performance.now() * .001;
     const previous = renderer.getRenderTarget(), cleared = renderer.autoClear;
     renderer.setRenderTarget(target);
@@ -415,6 +415,7 @@ export function screenEffects(renderer, compact, force, options = {}) {
     if (lens?.flare) finish.cineSun.value.copy(lens.flareAt);
     if (camera) finish.cineClip.value.set(camera.near, camera.far);
   };
+  draw.exposure = 1;   // a story scene in the shade opens the lens a little
   draw.cinematic(null);
   draw.uniforms = uniforms; draw.bright = bright;
   Object.defineProperty(draw, 'ao', { get: () => aoMode });

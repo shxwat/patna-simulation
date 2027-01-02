@@ -8,11 +8,11 @@ New Game starts on the train. Continue resumes at the beginning of the saved sce
 | Apni Kamai | twoWeeks through eveningShift | Pick up and deliver two orders on the riverfront |
 | Raat Ka Haadsa | lastOrder through thana | Ride from Digha onto Marine Drive after the last order |
 
-The final call closes the act. After the station scene, control returns on foot near Mamaji’s house. The police station interior exists only during this scene. The attackers use a scene-specific unbadged sedan with a reshaped Baleno shell and a consistent PS plate across both encounters. It represents the Honda in the script. Mamaji lends Raghu his Bullet. The MLA’s constituency and the girl’s identity remain unspecified.
+The final call closes the act. After the station scene, control returns on foot near Mamaji’s house. The police station interior exists only during this scene. The attackers use a scene-specific unbadged sedan with a reshaped Baleno shell and a consistent PS plate across both encounters. It is the blue car of the script, which named a real make there. Mamaji lends Raghu his black motorcycle. Real brand names of the script are left out: the delivery firm is the made-up MealMile. The MLA’s constituency and the girl’s identity remain unspecified.
 
 ## Dialogue and action
 
-The dialogue takes are synthesized Hindi performances. The current and next lines load on demand when sound is active. Each take is matched by speaker and subtitle text. Unmatched or unavailable lines play with subtitles alone. The live voice envelope drives mouth opening and the text drives lip rounding. Enter or a tap stops the current take. The attack uses the existing jab, cross, recoil and fall clips, followed by separate helmet and phone motion. The cheek injury belongs to the morning and station scenes only.
+The dialogue takes are synthesized Hindi performances. The current and next lines load on demand when sound is active. Each take is matched by speaker and subtitle text. Unmatched or unavailable lines play with subtitles alone. The live voice envelope drives mouth opening and the text drives lip rounding. Enter or a tap stops the current take. The attack uses the existing jab, cross, recoil and fall clips, followed by separate helmet and phone motion. The injuries to his face belong to the morning and station scenes only.
 
 ## Saves and replay
 

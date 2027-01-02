@@ -23,8 +23,9 @@ const trainMessages = {
 // A checkpoint can start mid-conversation with no previous director shot.
 function phoneShot(ctx, raghu, duration) {
   return ctx.shot({
-    anchor: 'set', pose: [-.34, 2.62, 1.46], look: raghu, aim: [0.05, .96, 0.16],
-    lens: 35, dof: .95, duration, shake: .25,
+    // From the aisle side, where the lit screen faces. The phone of the interface covers the right of the frame.
+    anchor: 'set', pose: [-.42, 2.66, .60], look: raghu, aim: [-.05, .99, .04],
+    lens: 27, dof: .8, duration, shake: .25,
   });
 }
 
@@ -292,6 +293,7 @@ export default {
     // -------------------------------------------------------------------------
     {
       id: 'arrival',
+      exposure: 1.75,   // the platform and the forecourt are still in the shade of the station
       set: 'trainCoach',
       hour: 7.45,
       weather: 'clear',
@@ -339,7 +341,7 @@ export default {
         await ctx.parallel(
           ctx.fade('clear', 0.8),
           ctx.shot({
-            pose: [offsetFrom(s.doorOut, .05, 1.26, 2.12), offsetFrom(s.doorOut, .21, 1.26, 2.18)],
+            pose: [offsetFrom(s.doorOut, -.86, 1.3, 2.02), offsetFrom(s.doorOut, -.62, 1.3, 2.1)],
             look: raghu,
             aim: [0, .88, 0],
             lens: 19,
@@ -359,8 +361,8 @@ export default {
         await ctx.parallel(
           teen.moveTo(offsetFrom(s.doorOut, 0.65, 0, .55), { speed: 1.2, face: raghu }),
           ctx.shot({
-            pose: [offsetFrom(s.doorOut, .21, 1.32, 2.18)],
-            look: offsetFrom(s.doorOut, .23, 1.14, .12),
+            pose: [offsetFrom(s.doorOut, -.62, 1.36, 2.1)],
+            look: offsetFrom(s.doorOut, .34, 1.14, .12),
             lens: 19, duration: .65, blend: .55,
           }),
         );
@@ -378,6 +380,7 @@ export default {
         // Cut to forecourt arch: Raghu struts out in a great mood, goggles on
         await ctx.fade('black', 0.45);
         raghu.place(p.forecourt);
+        ctx.clearTraffic(p.snatchPoint, 14);   // no auto between him and the camera
         await raghu.face(p.snatchPoint, { instant: true });
         pp.place([p.snatchPoint.x - 6.5, p.snatchPoint.y, p.snatchPoint.z + 3.2]);
         pp.face(p.snatchPoint).catch(handleSceneCancellation);
@@ -452,9 +455,9 @@ export default {
           ctx.shot({
             pose: [p.revealCamera.from, p.revealCamera.to],
             look: [p.snatchPoint, p.revealCamera.look],
-            lens: 26,
-            toLens: 18,
-            duration: 5.2,
+            lens: 30,
+            toLens: 24,
+            duration: 6,
             ease: 'inOut',
             blend: 0.8,
           }),
@@ -544,6 +547,7 @@ export default {
     // -------------------------------------------------------------------------
     {
       id: 'autoRide',
+      exposure: 1.6,
       set: null,
       hour: 8.05,
       weather: 'clear',
@@ -568,26 +572,23 @@ export default {
           const m = p.montageShots[i];
           const [x0, z0] = m.path[0], [x1, z1] = m.path[1] ?? m.path[0];
           const yaw = Math.atan2(x1 - x0, z1 - z0);
-          ctx.prefetch(m.path.slice(0, 3));
+          const marks = ({ path: [a, b] }) => [0, .5, 1].map((k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k]);
+          ctx.prefetch([...marks(m), ...(p.montageShots[i + 1] ? marks(p.montageShots[i + 1]) : [])]);
           auto.place({ x: x0, z: z0, yaw });
+          if (i) await ctx.streets(marks(m).slice(0, 2));
           ctx.ui.objective?.(m.label);
+          // the camera rides in this lane: nobody else drives through it for these few seconds
+          for (let d = 0; d < 84; d += 7) ctx.clearTraffic({ x: x0 + Math.sin(yaw) * d, y: auto.y, z: z0 + Math.cos(yaw) * d }, 5);
+          auto.drive(m.path.slice(1), { speed: 11.5, stop: false, follow: true }).catch(handleSceneCancellation);   // the cut comes before the end of the road
           await ctx.parallel(
             i ? ctx.fade('clear', 0.28) : null,
-            auto.drive(m.path.slice(1), { speed: 11.5, stop: i === p.montageShots.length - 1, follow: true }),
-            ctx.shot({
-              follow: auto,
-              // Track inside the narrow lanes, clear of pedestrians and ramp piers.
-              // The Digha lane ends at a wall. Trail the auto into its stop.
-              offset: m.cameraOffset ?? [1.38, 2.35, 4.7],
-              aim: m.lookOffset,
-              lens: 26,
-              duration: 3.4,
-              blend: i === 0 ? 0.4 : 0.25,
-            }),
+            (async () => {
+              for (const [n, { offset, aim, lens, duration }] of m.cuts.entries()) {
+                await ctx.shot({ follow: auto, offset, aim, lens, duration, blend: i || n ? 0 : .4 });
+              }
+            })(),
           );
-          if (i < p.montageShots.length - 1) {
-            await ctx.fade('black', 0.28);
-          }
+          await ctx.fade('black', 0.28);
         }
         ctx.ui.objective?.('');
       },
@@ -607,6 +608,7 @@ export default {
     // -------------------------------------------------------------------------
     {
       id: 'mamaArrival',
+      exposure: 2.3,   // the lane is still in the shade of the houses at this hour
       set: 'mamaHouse',
       hour: 8.2,
       weather: 'clear',
@@ -641,6 +643,7 @@ export default {
 
         // Pay the driver at the lane entrance. Keep both bags with Raghu.
         const counter = s.tapri, vendor = ctx.actor('hawker');
+        ctx.fade('clear', .4).catch(handleSceneCancellation);
         await ctx.shot({
           pose: [offsetFrom(counter, 4.5, 1.62, 1.9)],
           look: raghu, aim: [0, .98, 0], lens: 29, duration: 1.55, blend: 0,
@@ -694,6 +697,7 @@ export default {
           s.gate, offsetFrom(s.gateInside, -.36, 0, -.1), offsetFrom(s.gateInside, -1.82, 0, -.65)], { speed: 1.47, face: s.mamaDoor });
         await ctx.shot({ pose: [offsetFrom(counter, -5, 1.56, 5.6), offsetFrom(counter, -14, 1.42, 5.6)],
           look: raghu, aim: [0, 1, 0], lens: 32, duration: 7.4, blend: 0 });
+        ctx.exposure(1.6);
         await ctx.parallel(walk, autoLeave, ctx.shot({
           pose: [offsetFrom(s.gate, 3.9, 1.78, -6.1)], look: raghu,
           aim: [0, 1.1, 0], lens: 30, duration: 3.4, blend: 0,
@@ -783,6 +787,7 @@ export default {
         // Warm hug — framed tight at shoulder level
         // Open arms before contact, step shoulder-to-shoulder and keep faces parallel.
         await ctx.shot({pose: [s.camHug],look: [offsetFrom(s.greeting,0,1.32,.25)],lens: 34,duration:.32,blend:0});
+        raghu.body.girth = .062;   // a loose kurta
         raghu.pose('hug', .65);
         mamaji.pose('hug', .65);
         await ctx.wait(.38);
@@ -892,7 +897,7 @@ export default {
             blend: 0,
           }),
         );
-        await ctx.say('mamaji', 'Chalo bhanje, aaj tum Bullet chalao. Seedha Marine Drive chalte hain chai peene!', { voice: 'ch1_s9_mama_01' });
+        await ctx.say('mamaji', 'Chalo bhanje, aaj tum bike chalao. Seedha Marine Drive chalte hain chai peene!', { voice: 'ch1_s9_mama_01' });
 
         await ctx.playable({
           mode: 'drive',
@@ -901,7 +906,7 @@ export default {
           marker: p.chaiStall.park,
           radius: 5,
           until: ({ near, car }) => near(p.chaiStall.park, 5) && Math.abs(car.y - p.chaiStall.park.y) < 2 && Math.abs(car.speed) < 1,
-          objective: 'Mama ji ke saath Marine Drive jaao aur chai stall par Bullet roko',
+          objective: 'Mama ji ke saath Marine Drive jaao aur chai stall par bike roko',
         });
 
         // Disembark cleanly near the stall

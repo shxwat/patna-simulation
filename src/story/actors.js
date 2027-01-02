@@ -462,7 +462,7 @@ export function spawnActor(story, id) {
 }
 
 // ---------------------------------------------------------------------------------------------- vehicles
-// Script names for the chapter's vehicles. The Royal Enfield Classic 350 stands in for Mama ji's Bullet.
+// Script names for the chapter's vehicles: Mama ji's black motorcycle is the Old Guard 350.
 const ALIASES = { Bullet: 'Classic350', bullet: 'Classic350', auto: 'Auto', tempo: 'Auto', ybr: 'YBR125' };
 
 function smoothPath(points, rounds = 2) {
@@ -492,6 +492,37 @@ function sampleAt(path, d, out) {
   return out;
 }
 
+// A motorcycle's lacquer and the drawing on its tank belong to every bike of that model in the city. Mama ji's gets
+// its own copies in his colour, with the gold lines left as they are.
+function coatBike(pv, color) {
+  const own = new Map(), made = [];
+  pv.group.traverse((o) => {
+    if (!o.isMesh || !o.material.userData?.coat) return;
+    let mat = own.get(o.material);
+    if (!mat) {
+      own.set(o.material, mat = o.material.clone()); made.push(mat);
+      const image = mat.map?.image;
+      if (!image) mat.color.copy(color);
+      else {
+        const canvas = document.createElement('canvas'); canvas.width = image.width; canvas.height = image.height;
+        const pen = canvas.getContext('2d', { willReadFrequently: true }); pen.drawImage(image, 0, 0);
+        const pixels = pen.getImageData(0, 0, canvas.width, canvas.height), { data } = pixels;
+        const to = '#' + color.getHexString(), paint = [1, 3, 5].map((i) => parseInt(to.slice(i, i + 2), 16)), base = data.slice(0, 3);
+        for (let i = 0; i < data.length; i += 4) {
+          const gold = THREE.MathUtils.clamp((data[i + 1] - base[1]) / (187 - base[1]), 0, 1);
+          for (let k = 0; k < 3; k++) data[i + k] = paint[k] * (1 - gold) + data[i + k] * gold;
+        }
+        pen.putImageData(pixels, 0, 0);
+        mat.map = new THREE.CanvasTexture(canvas);
+        mat.map.colorSpace = THREE.SRGBColorSpace; mat.map.anisotropy = 4; mat.map.flipY = o.material.map.flipY;
+        made.push(mat.map);
+      }
+    }
+    o.material = mat;
+  });
+  return made;
+}
+
 export class StoryVehicle {
   constructor(story, model, pose, { paint, id } = {}) {
     const variant = ALIASES[model] ?? model;
@@ -502,6 +533,7 @@ export class StoryVehicle {
     this.pv = new PlayerVehicle(story.scene, type, variant, {
       detailed: !story.game.quality?.low, paint: paint == null ? undefined : new THREE.Color(paint),
     });
+    this.coat = type === 'bike' && paint != null ? coatBike(this.pv, new THREE.Color(paint)) : [];
     this.dims = this.pv.dims;
     this.seats = this.buildSeats();
     this.occupants = new Map();
@@ -696,6 +728,7 @@ export class StoryVehicle {
   dispose() {
     for (const actor of [...this.occupants.values()]) actor.leaveSeat();
     this.pv.dispose();
+    for (const made of this.coat) made.dispose();
     this.story.vehicles.delete(this.id);
   }
 }

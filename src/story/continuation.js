@@ -9,10 +9,13 @@ import {
   drop,
   river,
   path,
+  openKerb,
+  kerbPath,
   vehicle,
   ride,
   block,
   sign,
+  company,
   receiveOrder,
 } from './act-one-kit.js';
 import { cityTransform } from '../locations/patna-junction/geo.js';
@@ -158,34 +161,35 @@ async function twoWeeks(ctx) {
   await ctx.fade('black', 0.35);
   drop(r, 'duffel');
   ctx.time(16.5);
+  ctx.exposure(1.55);
   const news = offset(s.hugSpot, -1.68, -0.82);
   r.place(news).play('phone');
   face(r, s.hugSpot);
   ctx.cue('phoneChime');
   r.attach('phone').userData.notify({
-    from: 'Zomato',
+    from: company,
     text: 'Delivery partner application approved',
     time: '4:30',
   });
   await ctx.parallel(
-    into(ctx, offset(s.hugSpot, 0.38, -0.32, 1.49), offset(news, 0, 0, 1.39), 2),
+    into(ctx, offset(s.hugSpot, 0.38, -0.32, 1.49), offset(news, 0.16, 0.62, 1.36), 2),
     ctx.title({ kicker: 'DO HAFTE BAAD', text: 'Digha', sub: '4:30 PM', duration: 2.5 })
   );
   r.pose('warm', 1);
   drop(r, 'phone');
   await ctx.parallel(
     r.moveTo(s.hugSpot, { run: true, face: m }),
-    shot(ctx, courtyard, offset(s.hugSpot, 0, -0.63, 1.32), 1.2),
+    shot(ctx, courtyard, offset(s.hugSpot, 0, -0.16, 1.36), 1.2),
     ctx.say('raghu', 'MAMA JI! Kahan ho! Bhanje ki job lag gayi! Mahavir Mandir chalo!')
   );
   await m.moveTo(offset(s.hugSpot, 0, -1.65), { face: r });
   face(m, r);
   face(r, m);
   await shot(ctx, offset(s.hugSpot, 1.23, -1.28, 1.49), r, .38, 39);
-  await ctx.say('raghu', 'Zomato mein delivery ka kaam mila hai. Pehli shift se pehle darshan kar lein?');
+  await ctx.say('raghu', 'MealMile mein delivery ka kaam mila hai. Pehli shift se pehle darshan kar lein?');
   m.pose('warm', 0.9);
   await shot(ctx, offset(s.hugSpot, 1.34, -.26, 1.49), m, .36, 42);
-  await ctx.say('mamaji', 'Bilkul! Aur kaam ke liye meri Bullet le jaana.');
+  await ctx.say('mamaji', 'Bilkul! Aur kaam ke liye meri bike le jaana.');
 }
 
 async function mandir(ctx) {
@@ -217,12 +221,13 @@ async function mandir(ctx) {
 }
 
 // Two different days on the riverfront. Orders require a stopped bike and a hand-off on foot.
-function shift(id, hour, start, end, label) {
+function shift(id, hour, start, finish, label) {
   return scene(
     id,
     hour,
     ['raghu', 'customer', 'hawker'],
     async (ctx) => {
+      const end = openKerb(ctx, finish);
       const stall = river(ctx, start, 7.8);
       stall.y = ctx.world.walkAt(stall.x, stall.z, stall.y);
       const destination = river(ctx, end, 7.9);
@@ -241,7 +246,7 @@ function shift(id, hour, start, end, label) {
         ctx.title({
           kicker: hour < 12 ? '10:00 AM · PEHLA ORDER' : 'KUCH DIN BAAD · 6:15 PM',
           text: label,
-          sub: 'Zomato · Pickup',
+          sub: company + ' · Pickup',
           duration: 2.2,
         })
       );
@@ -257,8 +262,8 @@ function shift(id, hour, start, end, label) {
       await shot(ctx, offset(stall, -2, -3, 1.4), vendor, 1.15);
       bag.visible = false;
       await ctx.fade('black', 0.35);
-      const route = path(ctx, start, end, 3.45);
-      const bike = await ride(ctx, route, 'Order pahunchao · marker par Bullet roko');
+      const route = kerbPath(ctx, openKerb(ctx, start), end);
+      const bike = await ride(ctx, route, 'Order pahunchao · marker par bike roko');
       await ctx.playable({
         mode: 'foot',
         marker: destination,
@@ -289,7 +294,7 @@ function shift(id, hour, start, end, label) {
 
 export const continuation = [
   scene('convoy', 8.55, [...family, 'hawker'], convoy, { set: 'chaiStall' }),
-  scene('twoWeeks', 10, family, twoWeeks, { set: 'mamaHouse' }),
+  scene('twoWeeks', 10, family, twoWeeks, { set: 'mamaHouse', exposure: 1.2 }),
   scene('mandir', 17, family.concat('customer', 'hawker'), mandir),
   shift('firstShift', 10, 28, 245, 'Digha · Nashta Ghar'),
   shift('eveningShift', 18.25, 315, 628, 'Ganga Path · Rasoi'),

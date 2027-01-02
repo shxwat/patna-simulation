@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { encounterCar } from './encounter-car.js';
 import { roadsideAction } from './roadside-action.js';
 import { earnings } from './progress.js';
+import { buildThana } from './sets/thana.js';
+import { Batch, box, rod, rbox } from './sets/kit.js';
 import {
   scene,
   offset,
@@ -12,11 +14,12 @@ import {
   drop,
   river,
   path,
+  kerbPath,
   vehicle,
   ride,
   block,
-  sign,
   attachBag,
+  company,
   receiveOrder,
 } from './act-one-kit.js';
 
@@ -37,6 +40,7 @@ async function lastOrder(ctx) {
   lamp(ctx, offset(s.gate, 0, 0, 3));
   const bike = ctx.vehicle('Bullet', s.cigaretteSpot, { paint: 0x161618 });
   attachBag(ctx, bike);
+  bike.pv.dipped = 0.22;
   const guys = group.map((id, i) =>
     person(ctx, id, offset(s.gate, -2.5 - 0.82 * i, -1.6 + 0.5 * (i % 2)), i % 2 ? 'foldArms' : 'talkIdle')
   );
@@ -45,29 +49,29 @@ async function lastOrder(ctx) {
   const interiorCam = offset(s.hugSpot, 1.24, -0.55, 1.42);
   receiveOrder(ctx, customer);
   await ctx.parallel(
-    into(ctx, interiorCam, offset(s.hugSpot, 0, 0.34, 1.3), 2.6),
+    into(ctx, interiorCam, offset(s.hugSpot, 0, 0.34, 1.37), 2.6),
     ctx.title({ kicker: 'CHAPTER 3 · 11:00 PM', text: 'Raat Ka Haadsa', sub: 'Aakhri delivery', duration: 2.5 })
   );
   await ctx.say('raghu', 'Shukriya. Good night!', { duration: 1.9 });
   await ctx.parallel(r.moveTo(s.gate), shot(ctx, gateCam, r, 1.45));
   r.attach('phone').userData.notify({
     time: '11:04',
-    from: 'Zomato',
+    from: company,
     text: 'Aaj ki kamai · ₹' + earnings.lastOrder.amount,
   });
   r.play('idle');
   r.pose('warm', 0.8);
   ctx.cue('phoneChime');
   await ctx.parallel(
-    shot(ctx, gateCam, offset(s.gate, 0, 0, 1.4), 2.5, 39),
+    shot(ctx, gateCam, offset(s.gate, -0.5, 0, 1.4), 2.5, 34),
     ctx.title({ kicker: 'AAJ KI KAMAI', text: '₹' + earnings.lastOrder.amount, duration: 2.35 })
   );
   await shot(ctx, offset(s.gate, -1, -3, 1.52), guys[1], 0.7, 34);
-  await speak(ctx, 1, 'Bullet leke delivery boy ka kaam kar raha hai chutiya.');
+  await speak(ctx, 1, 'Aisi bike leke delivery boy ka kaam kar raha hai chutiya.');
   drop(r, 'phone');
   r.pose('warm', 0);
   await shot(ctx, gateCam, offset(s.gate, 0, 0, 1.43), 0.62);
-  await speak(ctx, 2, 'Oye, Bullet wale!');
+  await speak(ctx, 2, 'Oye, bike wale!');
   await ctx.parallel(
     r.moveTo(offset(s.cigaretteSpot, 0.97, 0)),
     shot(ctx, offset(s.gate, 0.18, -3.65, 1.44), r, 1.7, 27)
@@ -80,7 +84,7 @@ async function lastOrder(ctx) {
 const encounter = 92;
 async function rideHome(ctx) {
   const r = person(ctx, 'raghu', ctx.places.bulletGuide[0]);
-  const route = [...ctx.places.bulletGuide, ...path(ctx, 8, encounter, 3.6)];
+  const route = [...ctx.places.bulletGuide, ...kerbPath(ctx, 8, encounter, 3.6)];
   const bike = await ride(ctx, route, 'Marine Drive se ghar ki taraf jaao · nishaan par dheere ruko', {
     staySeated: true,
   });
@@ -114,6 +118,7 @@ function roadside(ctx, armed) {
     else actor.hide();
     return actor;
   });
+  bike.pv.dipped = car.pv.dipped = 0.22;   // people stand two steps before these lamps
   const tick = ctx.tick;
   // Reserve the single section of carriageway occupied by actors. Keep the
   // other lanes, opposing traffic, parked vehicles and other decks intact.
@@ -180,7 +185,7 @@ async function confrontation(ctx) {
   r.pose('shock', 0.8);
   await ctx.say('raghu', 'Andha hai kya!');
   await approach(ctx, cast, false);
-  // The default seated target is at car-window height. The Bullet's
+  // The default seated target is at car-window height. The motorcycle's
   // higher saddle put the rider's helmet above the top cinematic bar.
   const rider = offset(park, 0, 0, 1.42);
   await shot(ctx, offset(park, -1.4, 2.8, 1.47), rider, 0.65);
@@ -189,7 +194,7 @@ async function confrontation(ctx) {
   await speak(ctx, 1, 'Arey, ye toh wahi chutiya hai jo thodi der pehle mila tha.');
   men[1].play('talk');
   await shot(ctx, offset(park, -1.05, -0.82, 1.52), men[1], 0.6);
-  await speak(ctx, 2, 'Main toh ye soch raha hoon, is pe Bullet lene ke paise kahan se aaye?');
+  await speak(ctx, 2, 'Main toh ye soch raha hoon, is pe aisi bike lene ke paise kahan se aaye?');
   await speak(ctx, 2, 'Bata, chori ki toh nahi hai?');
   r.pose('shock', 0).pose('frown', 0.7);
   await shot(ctx, offset(park, 1.07, 1.95, 1.47), rider, 0.55, 40);
@@ -255,8 +260,14 @@ async function morning(ctx) {
   ctx.stage.add(bench);
   bench.position.copy(offset(s.hugSpot, 0, 0.12));
   bench.rotation.y = s.hugSpot.yaw;
-  block(ctx, bench, 0x72462d, 2, 0.09, 0.53, 0, 0.39, 0);
-  for (const side of [-1, 1]) block(ctx, bench, 0x392c22, 0.11, 0.35, 0.45, side * 0.87, 0.175, 0);
+  const timber = new Batch(), plank = ctx.owned.std({ color: 0x7a4f31, roughness: 0.68 }), frame = ctx.owned.std({ color: 0x4a2f1d, roughness: 0.7 });
+  for (const z of [-0.182, 0, 0.182]) timber.add(plank, rbox(2, 0.04, 0.172, 0.009, 2).translate(0, 0.415, z));
+  for (const x of [-0.84, 0.84]) {
+    timber.add(frame, rbox(0.06, 0.05, 0.5, 0.01, 2).translate(x, 0.37, 0), box(0.045, 0.045, 0.4, x, 0.12, 0));
+    for (const z of [-0.2, 0.2]) timber.add(frame, rod([x, 0.36, z * 0.9], [x * 1.05, 0, z * 1.12], 0.026, 8));
+  }
+  timber.add(frame, box(1.68, 0.045, 0.03, 0, 0.12, 0));
+  timber.build(bench, ctx.owned, { name: 'bench' });
   const r = person(ctx, 'raghu', s.hugSpot);
   r.seat(ctx.stage, { ...offset(s.hugSpot, 0, 0, 0.54), yaw: s.hugSpot.yaw + Math.PI });
   afterInjury(ctx, r);
@@ -333,7 +344,7 @@ async function morning(ctx) {
   await nephew();
   await ctx.say(
     'raghu',
-    'Kal aakhri delivery ke baad chaar ladke mile. Pehle Bullet par taana maara, phir Marine Drive pe gaadi se raasta roka. Bahut maara, Mama ji.'
+    'Kal aakhri delivery ke baad chaar ladke mile. Pehle bike par taana maara, phir Marine Drive pe gaadi se raasta roka. Bahut maara, Mama ji.'
   );
   await uncle();
   await ctx.say('mamaji', 'Police ko bataya?');
@@ -351,54 +362,14 @@ async function morning(ctx) {
 // Its coordinates must never become a free-roam spawn.
 function station(ctx) {
   const base = { ...ctx.places.mamaHouse.autoDrop, y: 55, yaw: 0 };
-  const interior = ctx.stage;
-  interior.position.set(base.x, base.y, base.z);
-  const box = (...args) => block(ctx, interior, ...args);
-  const paint = 0xd6d1b3,
-    blue = 0x38545a,
-    wood = 0x603925,
-    iron = 0x3a4344;
-  box(0x97928a, 9, 0.12, 10, 0, -0.06, 0);
-  box(paint, 9, 0.12, 10, 0, 3.52, 0);
-  for (const side of [-1, 1]) {
-    for (const [color, h, y] of [
-      [paint, 2.35, 2.325],
-      [blue, 1.15, 0.575],
-    ]) {
-      box(color, 9, h, 0.14, 0, y, 4.8 * side);
-      box(color, 0.14, h, 9.6, 4.45 * side, y, 0);
-    }
-    box(iron, 1.25, 2.14, 0.68, 3.33 * side, 1.07, -4.3);
-    for (let i = 0; i < 5; i++) {
-      box(0x6a7875, 1.18, 0.39, 0.04, 3.33 * side, 0.23 + i * 0.41, -3.94);
-      box(0xc9c3aa, 0.23, 0.055, 0.07, 3.33 * side, 0.29 + i * 0.41, -3.9);
-    }
-    box(wood, 0.46, 0.085, 3.3, side * 3.72, 0.46, 0.85);
-    for (const z of [-0.45, 2.15]) box(iron, 0.35, 0.45, 0.075, side * 3.72, 0.22, z);
-    box(wood, 0.075, 1.33, 2.56, side * 4.33, 2.17, 0.75);
-    for (let i = -3; i <= 3; i++) box(0x839c9d, 0.085, 1.22, 0.32, side * 4.3, 2.17, 0.75 + i * 0.35);
-    for (const y of [1.85, 2.2, 2.55]) box(iron, 0.056, 0.025, 2.57, side * 4.22, y, 0.75);
-  }
-  sign(ctx, interior, 'दीघा थाना  •  पटना', 3.6, 0.6, 0, 2.42, -4.7);
-  sign(ctx, interior, 'CITY POLICE', 2.25, 0.31, 0, 1.91, -4.69, '#8f3025');
-  box(wood, 2.45, 0.09, 1.08, 0, 0.79, 0);
-  box(0x704733, 2.34, 0.73, 0.08, 0, 0.37, 0.43);
-  for (const x of [-1.12, 1.12]) box(wood, 0.09, 0.76, 1, x, 0.38, 0);
-  box(iron, 0.55, 0.09, 0.57, 0, 0.435, -0.9);
-  box(iron, 0.55, 0.88, 0.08, 0, 0.83, -1.16);
-  for (let i = 0; i < 6; i++)
-    box(i % 2 ? 0xb7945a : 0x953923, 0.38, 0.049, 0.25, 0.8 + 0.018 * (i % 2), 0.861 + 0.05 * i, -0.14);
-  box(0xeee7cc, 0.45, 0.012, 0.32, 0.02, 0.843, 0);
-  box(0x1e2734, 0.41, 0.14, 0.09, -0.57, 0.91, 0.35);
-  sign(ctx, interior, 'थाना प्रभारी', 0.39, 0.113, -0.57, 0.91, 0.399);
-  ctx.deskPhone = box(0x111517, 0.076, 0.015, 0.145, 0.4, 0.85, -0.28);
-  for (const z of [-1.8, 1.5]) {
-    const light = new THREE.PointLight(0xfff5df, 27, 8);
-    light.position.set(0.6, 3.15, z);
-    interior.add(light);
-    const tube = box(0xffffff, 1.45, 0.06, 0.1, 0, 3.39, z);
-    tube.material.emissive.setHex(0xffffff);
-  }
+  ctx.stage.position.set(base.x, base.y, base.z);
+  const room = buildThana(ctx.owned, ctx.stage);
+  ctx.deskPhone = room.deskPhone;
+  const tick = ctx.tick;
+  ctx.tick = (dt, t) => {
+    tick(dt, t);
+    room.tick(dt);
+  };
   return (x, z, y = 0) => offset(base, x, z, y);
 }
 
@@ -432,7 +403,7 @@ async function thana(ctx) {
   await desk();
   await police('Kaun the?');
   await reverse(r);
-  await ctx.say('raghu', 'Sir, chaar ladke the. Ek Honda car thi. Gaadi ka number bhi...');
+  await ctx.say('raghu', 'Sir, chaar ladke the. Ek neeli gaadi thi. Gaadi ka number bhi...');
   await desk();
   officer.lookAt(r);
   await police('Naam jaante ho unka?');
@@ -502,7 +473,7 @@ export const nightScenes = [
   scene('rideHome', 23.45, ['raghu'], rideHome, { skippable: false }),
   scene('confrontation', 23.5, ['raghu', ...group], confrontation),
   scene('assault', 23.55, ['raghu', ...group], assault),
-  scene('morningAfter', 9, family, morning, { set: 'mamaHouse' }),
+  scene('morningAfter', 9, family, morning, { set: 'mamaHouse', exposure: 1.22 }),
   scene('thana', 9.75, family, thana, {
     end(ctx) {
       const p = ctx.places.mamaHouse.autoDrop;

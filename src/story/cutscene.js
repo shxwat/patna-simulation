@@ -38,7 +38,7 @@ export function createDirector(story) {
   const eye = new THREE.Vector3(), aim = new THREE.Vector3(), tmp = new THREE.Vector3();
   const fromEye = new THREE.Vector3(), fromAim = new THREE.Vector3(), smoothAim = new THREE.Vector3();
   const lastEye = new THREE.Vector3(), lastAim = new THREE.Vector3();
-  const focus = { x: 0, y: 0, z: 0, vx: 0, vz: 0, speed: 0 };
+  const focus = { x: 0, y: 0, z: 0, floor: 0, vx: 0, vz: 0, speed: 0 };
   let shot = null, posed = false, previousFocus = null, waitingFor = 0;
   const lookahead = [];
 
@@ -198,6 +198,8 @@ export function createDirector(story) {
       } else focus.vx = focus.vz = 0;
       focus.speed = Math.hypot(focus.vx, focus.vz);
       focus.x = tmp.x; focus.z = tmp.z; focus.y = world.heightAt(tmp.x, tmp.z);
+      // The film sets stand high above the streets. The sun's shadow has to be cast up there, not on the ground below.
+      focus.floor = Math.abs(tmp.y - focus.y) > 20 ? tmp.y - 1.2 : focus.y;
       previousFocus = true;
       return true;
     },

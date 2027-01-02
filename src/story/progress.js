@@ -26,7 +26,7 @@ const chapters = [
     {
       lastOrder: 'Last delivery',
       rideHome: 'Marine Drive',
-      confrontation: 'The Honda',
+      confrontation: 'The blue car',
       assault: '11:30 PM',
       morningAfter: 'Digha',
       thana: 'Digha Police Station',

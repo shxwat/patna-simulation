@@ -911,7 +911,7 @@ export class PlayerVehicle {
       const [, y, z] = this.lampAt[0];
       lamp.spot.position.set(0, this.lift + y, z + .06);
       lamp.spot.target.position.set(0, this.lift - 0.4, z + 22);
-      lamp.spot.intensity = night * 70 * on * front;
+      lamp.spot.intensity = night * 70 * on * front * (this.dipped ?? 1);   // dipped: a story scene plays in front of it
     }
     this.beamMat.opacity = Math.min(1, night * 1.2) * on * front;
     this.beam.visible = this.beamMat.opacity > .01;

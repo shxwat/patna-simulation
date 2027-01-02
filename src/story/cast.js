@@ -13,7 +13,7 @@ import { poseHand } from '../people/hand-pose.js';
 import { Avatar, orientHand } from '../people/avatar.js';
 import { measureGaits, fallbackMotion, reach } from '../people/rig.js';
 import { applyPortrait } from '../pedestrians/portraits.js';
-import { fitSaree } from '../pedestrians/suits.js';
+import { dyeShirt, fitSaree, maroonSaree, drapeHead, sewSeams } from '../pedestrians/suits.js';
 
 const ROOT = new URL('../../', import.meta.url).href;
 export const CAST = ['raghu', 'mamaji', 'girl', 'teen', 'pickpocket', 'autoDriver', 'hawker'];
@@ -22,11 +22,11 @@ export const CAST = ['raghu', 'mamaji', 'girl', 'teen', 'pickpocket', 'autoDrive
 const BODIES = {
   raghu: { file: 'story/raghu', base: 'man_pattern', face: 'hero' },
   mamaji: { file: 'story/mamaji', base: 'man_kurta', face: 'man_kurta', faceMap: 'story/mamaji-face.webp' },
-  youth1: { file: 'crowd/man_tshirt', base: 'man_tshirt', face: 'man_tshirt' },
+  youth1: { file: 'crowd/man_tshirt', base: 'man_tshirt', face: 'man_tshirt', dress: (root) => dyeShirt(root, 0x2c3a33, { arms: .75 }) },   // only one of the four wears a bright print
   youth2: { file: 'crowd/man_plain', base: 'man_plain', face: 'man_plain' },
   youth3: { file: 'crowd/man_pattern', base: 'man_pattern', face: 'man_pattern' },
-  youth4: { file: 'crowd/man_kurta2', base: 'man_kurta2', face: 'man_kurta2' },
-  customer: { file: 'crowd/woman_office', base: 'woman_office', face: 'woman_office' },
+  youth4: { file: 'crowd/man_kurta2', base: 'man_kurta2', face: 'man_kurta2', dress: (root) => dyeShirt(root, 0x39435a, { low: .3, arms: .7, plain: .55 }) },
+  customer: { file: 'crowd/woman_saree', base: 'woman_saree', face: 'woman_saree', dress: (root) => { maroonSaree(root); drapeHead(root); } },
   girl: { file: 'story/girl', base: 'woman_saree', face: 'woman_saree' },
   teen: { file: 'crowd/teen', base: 'teen' },
   pickpocket: { file: 'story/pickpocket', base: 'man_tshirt', face: 'man_tshirt' },
@@ -103,6 +103,8 @@ async function loadTemplate(id) {
     mesh.material.envMapIntensity = .7;
   });
   if (spec.base === 'woman_saree') fitSaree(root);   // the same body and clothes as in the crowd
+  spec.dress?.(root);
+  if (/^man_/.test(spec.base)) sewSeams(root);
   let clips = { ...base, ...(extra[spec.base]?.clips || {}) };
   if (!clips.idle || !clips.walk) clips = { ...fallbackMotion(root).clips, ...clips };
   const tpl = { name: id, root, clips, gaits: {}, combat: {}, story: true };
@@ -347,7 +349,7 @@ class Body {
       // forehead in front of the knees. Keep wrists above the toes.
       for (const side of ['Left', 'Right']) {
         const sign = side === 'Left' ? 1 : -1;
-        arm(side, local(sign * .235, .108, sign > 0 ? .71 : .74), k, sign * .5, .2, -.8);
+        arm(side, local(sign * .198, .106, sign > 0 ? .722 : .748), k, sign * .5, .2, -.8);
         const fingers = v1.set(-sign * .08, -.51, .86).normalize().applyQuaternion(gq);
         const span = v2.set(sign, 0, 0).applyQuaternion(gq);
         orientHand(b[side+'Hand'], b[side+'HandMiddle1'], b[side+'HandIndex1'], b[side+'HandPinky1'], fingers, span, k);
@@ -356,16 +358,16 @@ class Body {
     if (w.hug > 0) {
       // arms ringed round someone standing ~.3 m in front: hands meet on their back (one over the shoulder,
       // one under the arm), elbows wide; chin turned past their shoulder
-      const k = w.hug, y = chestY();
+      const k = w.hug, y = chestY(), girth = this.girth ?? 0;
       turn(b.Spine2, lat, .055 * k);
       turn(b.Head, up, -.52 * k);
       b.Spine1.rotateZ(.18 * k);
-      // Open outside the partner's shoulders before closing behind the back.
+      // Open outside the partner's shoulders before closing behind the back. girth: how much deeper the partner's clothes stand.
       const wrap = THREE.MathUtils.smoothstep(k, .65, 1);
       for (const [side, sign] of [['Left',1],['Right',-1]]) {
-        const x = sign * (.48 - wrap*.232) + .035*wrap;
-        arm(side, local(x, y + (sign>0 ? .095 : -.136), .295+.119*wrap), Math.min(1,k*1.5), sign, -.04, -.1);
-        const across = v1.set(-sign,-.21,.29).normalize().applyQuaternion(gq);
+        const x = sign * (.48 - wrap*.318 + (sign<0 ? girth*wrap : 0)) + .035*wrap;
+        arm(side, local(x, y + (sign>0 ? .095 : -.136), .295+(.137+girth*(sign>0 ? .6 : 1.25))*wrap), Math.min(1,k*1.5), sign, -.04, -.1);
+        const across = v1.set(-sign,-.16,.1+(sign<0 ? girth*4 : 0)).normalize().applyQuaternion(gq);
         const span = v2.set(.34*sign,-1,0).normalize().applyQuaternion(gq);
         orientHand(b[side+'Hand'],b[side+'HandMiddle1'],b[side+'HandIndex1'],b[side+'HandPinky1'],across,span,wrap);
       }

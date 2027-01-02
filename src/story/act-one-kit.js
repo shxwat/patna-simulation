@@ -1,7 +1,11 @@
 import * as THREE from 'three';
 import { circleOBB, separatePedestrian } from '../core/collision.js';
 import { poseHand } from '../people/hand-pose.js';
-import { Owned } from './sets/kit.js';
+import { Owned, rbox } from './sets/kit.js';
+
+// Raghu's employer. A made-up name: no real delivery company appears in the story.
+export const company = 'MealMile';
+const livery = 0x0d6b64;
 
 export function offset(p, side, forward, up = 0) {
   const yaw = p.yaw || 0,
@@ -102,6 +106,30 @@ export function path(ctx, start, end, lane) {
   return marks;
 }
 
+// Autos wait for fares along the kerb of Marine Drive, where the riding line of an order runs.
+const standing = (ctx, p, reach) =>
+  ctx.world.parked?.some((v) => Math.abs((v.y ?? p.y) - p.y) < 2 && Math.hypot(v.x - p.x, v.z - p.z) < reach);
+// The nearest stretch of kerb with room to stop a motorcycle and get off it.
+export function openKerb(ctx, metres, lane = 3.45) {
+  for (let k = 0; k < 24; k++) {
+    const at = metres + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 4;
+    if (!standing(ctx, river(ctx, at, lane), 9)) return at;
+  }
+  return metres;
+}
+// The line along the kerb, moved out into the lane in time to pass whatever is parked there.
+export function kerbPath(ctx, start, end, lane = 3.45, passing = 1.5) {
+  const marks = [];
+  for (let m = start; ; m = Math.min(m + 6, end)) {
+    const blocked = [0, 7, 14].some((ahead) => standing(ctx, river(ctx, Math.min(end, m + ahead), lane), 4.5)) ||
+      standing(ctx, river(ctx, Math.max(start, m - 6), lane), 4.5);
+    const p = river(ctx, m, blocked ? passing : lane), last = marks.at(-1);
+    if (!last || Math.hypot(last.x - p.x, last.z - p.z) > 0.05) marks.push(p);
+    if (m === end) break;
+  }
+  return marks;
+}
+
 export function block(ctx, parent, color, w, h, d, x, y, z) {
   const mesh = new THREE.Mesh(
     ctx.owned.geo(new THREE.BoxGeometry(w, h, d)),
@@ -160,7 +188,7 @@ export function receiveOrder(ctx, customer) {
     block(ctx, bag, 0x654835, 0.012, 0.116, 0.009, side * 0.051, -0.053, 0);
   }
   block(ctx, bag, 0x654835, 0.114, 0.012, 0.01, 0, 0.002, 0);
-  sign(ctx, bag, 'zomato', 0.153, 0.048, 0, -0.228, 0.082, '#b51a28');
+  sign(ctx, bag, company, 0.17, 0.048, 0, -0.228, 0.082, '#0d6b64');
   const p = offset(customer, -0.17, 0.33, 1.1);
   customer.body.reach?.('Right', new THREE.Vector3(p.x, p.y, p.z));
   ctx.afterPose = () => {
@@ -173,10 +201,23 @@ export function attachBag(ctx, bike) {
   const bag = new THREE.Group();
   bike.pv.body.add(bag);
   bag.position.set(0, 0.83, -0.55);
-  block(ctx, bag, 0xb51a28, 0.48, 0.42, 0.43, 0, 0.21, 0);
-  block(ctx, bag, 0xe42b36, 0.5, 0.065, 0.45, 0, 0.44, 0);
-  for (const side of [-1, 1]) block(ctx, bag, 0x272427, 0.035, 0.49, 0.458, 0.175 * side, 0.245, 0);
-  sign(ctx, bag, 'zomato', 0.32, 0.104, 0, 0.245, -0.218, '#bb1928').rotation.y = Math.PI;
+  // A padded insulated box: soft corners, a lid that overhangs, webbing straps with buckles and a reflective band.
+  const pad = (color, w, h, d, r, x, y, z, more) => {
+    const mesh = new THREE.Mesh(ctx.owned.geo(rbox(w, h, d, r, 4)), ctx.owned.std({ color, roughness: 0.82, ...more }));
+    mesh.position.set(x, y, z);
+    mesh.castShadow = mesh.receiveShadow = true;
+    bag.add(mesh);
+  };
+  pad(livery, 0.46, 0.41, 0.42, 0.035, 0, 0.205, 0);
+  pad(0x0a544f, 0.482, 0.085, 0.442, 0.032, 0, 0.418, 0);
+  pad(0x15191b, 0.468, 0.03, 0.428, 0.012, 0, 0.018, 0);
+  pad(0xc9d3d4, 0.464, 0.026, 0.424, 0.006, 0, 0.1, 0, { roughness: 0.35, metalness: 0.35 });
+  for (const side of [-1, 1]) {
+    pad(0x1b1f20, 0.032, 0.452, 0.45, 0.01, 0.172 * side, 0.236, 0);
+    pad(0x2b3032, 0.046, 0.05, 0.016, 0.006, 0.172 * side, 0.3, -0.228);
+  }
+  sign(ctx, bag, company, 0.29, 0.1, 0, 0.245, -0.2145, '#0d6b64').rotation.y = Math.PI;
+  for (const side of [-1, 1]) sign(ctx, bag, company, 0.3, 0.1, 0.2345 * side, 0.245, 0, '#0d6b64').rotation.y = (side * Math.PI) / 2;
 }
 // Prefer the kerb. If a passing auto blocks it, check beside the front and
 // rear wheels, then the opposite side. Do not dismount into live traffic.

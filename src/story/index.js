@@ -127,7 +127,7 @@ export function createStory(game) {
   let modules = null, ui = null, audio = silentAudio, places = {}, set = null, setName = null;
   let openingCovered = false;
   let chapter = null, scene_ = null, token = null, clock = 0, mode = 'idle', revealPending = false;
-  let timers = [], grade = null, gradeName = 'day', userLens = null, baseBloom = null, baseThreshold = null, baseWarmth = null;
+  let timers = [], exposure = 1, grade = null, gradeName = 'day', userLens = null, baseBloom = null, baseThreshold = null, baseWarmth = null;
   let playState = null, marker = null, savedEnv = null, stallCovered = false, aborted = false, prompt = null;
   const obstacles = [];
   const lens = { shot: { grade: null }, dof: 0, flare: 0 }, NEUTRAL = { tint: [1, 1, 1], saturation: 1 };
@@ -431,6 +431,7 @@ export function createStory(game) {
       },
       fade(to = 'black', seconds = .8) { return bound(ui.fade(to, own.instant ? 0 : seconds)); },
       grade(name) { setGrade(name); },
+      exposure(value = 1) { exposure = value; },
       time(hour, weather) { setTime(hour, weather); },
       weather(name) { setTime(null, name); },
       letterbox(on) { ui.letterbox?.(on); },
@@ -445,6 +446,13 @@ export function createStory(game) {
       prefetch(points) {
         story.prefetchPoints = (points ?? []).map((m) => { const p = resolvePoint(story, m); return new THREE.Vector3(p.x, p.y ?? 0, p.z); });
         if (director.current) world.streetTiles?.setCinematicLookahead([...story.prefetchPoints]);
+      },
+      // Behind a black frame: wait until the streets round these marks stand in full, at most `seconds`.
+      async streets(points, seconds = 3) {
+        const tiles = world.streetTiles;
+        if (own.instant || !tiles?.readyAt) return;
+        const at = points.map((m) => resolvePoint(story, m));
+        for (let t = 0; t < seconds && !at.every((p) => tiles.readyAt(p.x, p.z)); t += .1) await ctx.wait(.1);
       },
       clearTraffic: (at, radius) => story.clearTraffic(at, radius),
       playable: (opts) => playable(opts, own),
@@ -479,6 +487,7 @@ export function createStory(game) {
     await useSet(def.set);
     if (def.hour != null || def.weather) setTime(def.hour, def.weather);
     if (def.grade !== undefined) setGrade(def.grade);
+    exposure = def.exposure ?? 1;
     // actors outside the scene's cast step out of frame until a scene calls them again
     if (def.cast) for (const [id, a] of actors) if (!def.cast.includes(id) && !a.seated?.vehicle?.controlled) a.hide();
     await def.setup?.(ctx);
@@ -655,6 +664,7 @@ export function createStory(game) {
     for (const v of vehicles.values()) v.present(alpha);
     for (const a of actors.values()) if (!a.hidden) a.present(alpha);
     const post = game.post;
+    if (post) post.exposure = mode === 'cutscene' ? exposure : 1;
     if (post && baseBloom != null) {
       if (grade) {
         lens.shot.grade = grade; lens.dof = mode === 'cutscene' ? director.dof() : 0;
@@ -678,7 +688,7 @@ export function createStory(game) {
     }
     game.sky?.position.copy(camera.position);
     const f = director.focus;
-    game.updateSunShadow?.(f.x, f.y, f.z);
+    game.updateSunShadow?.(f.x, f.floor, f.z);
     return true;
   }
   // Keyboard during the story. Returns true when the key belongs to the story (main.js then ignores it).

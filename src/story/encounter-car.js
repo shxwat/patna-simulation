@@ -3,7 +3,7 @@ import * as THREE from 'three';
 // Scene-only, unbadged City-style saloon. Keep the donor's articulated cabin,
 // glass, tyres, handles, door pivots and registration. Never edit cached meshes.
 export function encounterCar(ctx, at) {
-  const car = ctx.vehicle('Baleno', at, { id: 'nightSedan', paint: 0x455568 });
+  const car = ctx.vehicle('Baleno', at, { id: 'nightSedan', paint: 0x1d4583 });
   const pv = car.pv;
   ctx.story.encounterPlate ??= pv.plateId;
   pv.plateId = ctx.story.encounterPlate;

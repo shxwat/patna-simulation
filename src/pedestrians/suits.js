@@ -395,7 +395,171 @@ export function fitSaree(root) {
 export function secondSaree(people) {
   for (const tpl of people) if (tpl.name === 'woman_saree') try { fitSaree(tpl.root); } catch (error) { console.warn('[pedestrians] saree left as it was', error.message); }
   const tpl = people.filter((t) => t.name === 'woman_saree')[1];
-  tpl?.root.traverse((m) => {
+  if (tpl) maroonSaree(tpl.root);
+}
+// The fronts, the back and the sleeves of a shirt are loose along the shoulder and round the armhole. Each side followed its
+// own bones, so with an arm raised the seam stood open in long slits. Where two free edges lie together there in the rest
+// pose they now share one place, one normal and one set of bones.
+export function sewSeams(root, reach = .016) {
+  root.traverse((m) => {
+    if (!m.isSkinnedMesh || !m.geometry.index || /hair|face|head|body|skin|eye|lash|brow/i.test(m.material.name)) return;
+    const { geometry } = m, { position, normal, skinIndex, skinWeight } = geometry.attributes, n = position.count, { index } = geometry;
+    // corners split by the picture count as one point
+    const first = new Map(), same = new Int32Array(n), panel = Int32Array.from({ length: n }, (_, i) => i);
+    const top = (i) => { while (panel[i] !== i) i = panel[i] = panel[panel[i]]; return i; };
+    for (let i = 0; i < n; i++) {
+      const key = Math.round(position.getX(i) * 1e4) + ',' + Math.round(position.getY(i) * 1e4) + ',' + Math.round(position.getZ(i) * 1e4);
+      if (!first.has(key)) first.set(key, i); same[i] = first.get(key);
+    }
+    const edges = new Map(), third = new Map(), loose = [], next = Array.from({ length: n }, () => []), tall = new Map();
+    for (let i = 0; i < index.count; i += 3) for (let k = 0; k < 3; k++) {
+      const a = same[index.getX(i + k)], b = same[index.getX(i + (k + 1) % 3)]; if (a === b) continue;
+      panel[top(a)] = top(b); next[a].push(b); next[b].push(a);
+      const key = a < b ? a * n + b : b * n + a; edges.set(key, (edges.get(key) || 0) + 1); third.set(key, [index.getX(i + k), index.getX(i + (k + 1) % 3), index.getX(i + (k + 2) % 3)]);
+    }
+    for (let i = 0; i < n; i++) { const t = top(i); tall.set(t, Math.max(tall.get(t) ?? 0, position.getY(i))); }
+    const shoulder = (i) => { const x = Math.abs(position.getX(i)), y = position.getY(i); return y < 1.5 && tall.get(top(i)) < 1.56 && (x > .058 && x < .25 && y > 1.2 || x < .05 && y > .7 && y < 1.4 && position.getZ(i) > .04); };   // cloth, not the neck; and the strip of buttons
+    // what a corner reaches along the cloth within a short way is its own side of the seam
+    const beside = (i) => {
+      const way = new Map([[i, 0]]), todo = [i];
+      for (const q of todo) for (const o of next[q]) { const l = way.get(q) + at(q).distanceTo(at(o)); if (l < 2 * reach && l < (way.get(o) ?? 9)) { way.set(o, l); todo.push(o); } }
+      return way;
+    };
+    // the free edges, sorted into boxes as wide as the reach of the needle
+    const free = new Set(), boxes = new Map(), cell = .04, at = (i) => new THREE.Vector3().fromBufferAttribute(position, i);
+    const box = (p, f) => { const c = [p.x, p.y, p.z].map((v) => Math.floor(v / cell)); for (let x = -1; x < 2; x++) for (let y = -1; y < 2; y++) for (let z = -1; z < 2; z++) f(`${c[0] + x},${c[1] + y},${c[2] + z}`); };
+    for (const [key, count] of edges) if (count === 1) {
+      const a = Math.floor(key / n), b = key % n; if (!shoulder(a) || !shoulder(b)) continue; free.add(a); free.add(b); loose.push([...third.get(key)]);
+      const A = at(a), D = at(b).sub(A), cuts = Math.ceil(D.length() / cell), put = new Set();
+      for (let c = 0; c <= cuts; c++) { const q = A.clone().addScaledVector(D, c / cuts); put.add([q.x, q.y, q.z].map((v) => Math.floor(v / cell)).join()); }
+      for (const c of put) { if (!boxes.has(c)) boxes.set(c, []); boxes.get(c).push([a, b, A, D]); }
+    }
+    const P = position.clone(), N = normal.clone(), J = skinIndex.clone(), W = skinWeight.clone(), moved = new Map(), v = new THREE.Vector3();
+    for (const i of free) {
+      const p = at(i), own = beside(i); let best = reach, hit = null;
+      box(p, (c) => { for (const e of boxes.get(c) || []) {
+        if (own.has(e[0]) || own.has(e[1])) continue;
+        const u = THREE.MathUtils.clamp(v.subVectors(p, e[2]).dot(e[3]) / (e[3].lengthSq() || 1), 0, 1), d = v.copy(e[2]).addScaledVector(e[3], u).distanceTo(p);
+        if (d < best) { best = d; hit = [e[0], e[1], u]; }
+      } });
+      if (hit) moved.set(i, hit);
+    }
+    for (let i = 0; i < n; i++) {
+      const hit = moved.get(same[i]); if (!hit || Math.abs(position.getX(i)) < .055) continue;
+      const [a, b, u] = hit, bones = new Map(), share = (j, k) => { for (let c = 0; c < 4; c++) { const w = skinWeight.getComponent(j, c) * k, q = skinIndex.getComponent(j, c); if (w) bones.set(q, (bones.get(q) || 0) + w); } };
+      share(i, .5); share(a, .5 * (1 - u)); share(b, .5 * u);
+      const four = [...bones].sort((x, y) => y[1] - x[1]).slice(0, 4), sum = four.reduce((t, [, w]) => t + w, 0);
+      for (let c = 0; c < 4; c++) { J.setComponent(i, c, four[c]?.[0] ?? 0); W.setComponent(i, c, (four[c]?.[1] ?? 0) / sum); }
+      const q = at(a).lerp(at(b), u); P.setXYZ(i, (P.getX(i) + q.x) / 2, (P.getY(i) + q.y) / 2, (P.getZ(i) + q.z) / 2);
+      const o = new THREE.Vector3().fromBufferAttribute(normal, a).lerp(v.fromBufferAttribute(normal, b), u), mine = new THREE.Vector3().fromBufferAttribute(normal, i);
+      if (o.dot(mine) > .3) { mine.add(o).normalize(); N.setXYZ(i, mine.x, mine.y, mine.z); }
+    }
+    if (!moved.size) return;
+    // The two edges do not have their corners in the same places. A strip of cloth across what is left between them.
+    const strips = loose.filter(([a, b]) => moved.has(same[a]) || moved.has(same[b])), made = { position: P, normal: N, skinIndex: J, skinWeight: W }, faces = [];
+    const more = Object.fromEntries(Object.keys(geometry.attributes).map((k) => {
+      const from = made[k] || geometry.attributes[k], to = new THREE.BufferAttribute(new from.array.constructor((n + strips.length * 4) * from.itemSize), from.itemSize, from.normalized);
+      for (let i = 0; i < n; i++) for (let c = 0; c < from.itemSize; c++) to.setComponent(i, c, from.getComponent(i, c));
+      return [k, to];
+    }));
+    const edge = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    strips.forEach(([a, b, inner], s) => {
+      const o = n + s * 4, copy = (k, from, to) => { for (let c = 0; c < more[k].itemSize; c++) more[k].setComponent(to, c, more[k].getComponent(from, c)); };
+      [a, b, a, b].forEach((q, to) => {
+        for (const k in more) copy(k, q, o + to);
+        // its colour from inside the panel: the picture ends at the edge
+        for (let c = 0; c < 2; c++) more.uv.setComponent(o + to, c, more.uv.getComponent(q, c) * .6 + more.uv.getComponent(inner, c) * .4);
+        const hit = to > 1 && moved.get(same[q]);
+        if (hit) {
+          const [e, f, u] = hit, near = u < .5 ? e : f;
+          v.fromBufferAttribute(P, e).lerp(edge[0].fromBufferAttribute(P, f), u); more.position.setXYZ(o + to, v.x, v.y, v.z);
+          copy('skinIndex', near, o + to); copy('skinWeight', near, o + to);
+        }
+      });
+      faces.push(o + 1, o, o + 2, o + 1, o + 2, o + 3);   // the far side of an edge runs the other way round, so the strip faces as the panel does
+    });
+    for (const k in more) geometry.setAttribute(k, more[k]);
+    geometry.setIndex([...index.array, ...faces]);
+  });
+}
+// Another colour for one person's shirt. The crowd's bodies keep skin, hair and clothes on one picture, so the panels of
+// the shirt are found on the body and only their part of the picture is dyed. `plain` takes the print out of it.
+export function dyeShirt(root, hex, { plain = .9, low = .55, arms = .5 } = {}) {
+  root.traverse((m) => {
+    if (!m.isSkinnedMesh || !m.material.map?.image || !m.geometry.index) return;
+    const { position, uv } = m.geometry.attributes, { index } = m.geometry, n = position.count, piece = Int32Array.from({ length: n }, (_, i) => i), seen = new Map(), size = new Map();
+    const top = (i) => { while (piece[i] !== i) i = piece[i] = piece[piece[i]]; return i; };
+    for (let i = 0; i < n; i++) { const key = [position.getX(i), position.getY(i), position.getZ(i)].map((v) => Math.round(v * 1e4)).join(); if (seen.has(key)) piece[top(i)] = top(seen.get(key)); else seen.set(key, i); }
+    for (let i = 0; i < index.count; i += 3) { const a = top(index.getX(i)); piece[top(index.getX(i + 1))] = a; piece[top(index.getX(i + 2))] = a; }
+    for (let i = 0; i < n; i++) { const t = top(i), q = size.get(t) || { low: 9, high: -9, wide: 0, near: 9 }; size.set(t, q); const x = Math.abs(position.getX(i)), y = position.getY(i); q.low = Math.min(q.low, y); q.high = Math.max(q.high, y); q.wide = Math.max(q.wide, x); q.near = Math.min(q.near, x); }
+    const shirt = (i) => { const q = size.get(top(i)); return q.low > low && q.high > 1.2 && q.high < 1.57 && q.wide < arms && q.near < .2; };
+    const { image } = m.material.map, [w, h] = [image.width, image.height], sheet = () => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c.getContext('2d', { willReadFrequently: true }); };
+    const mask = sheet(), pen = sheet(); mask.fillStyle = mask.strokeStyle = '#fff'; mask.lineWidth = Math.max(2, w / 512); mask.beginPath(); let found = 0;
+    for (let i = 0; i < index.count; i += 3) { if (!shirt(index.getX(i))) continue; found++; for (let k = 0; k < 3; k++) { const j = index.getX(i + k), x = uv.getX(j) * w, y = (m.material.map.flipY ? 1 - uv.getY(j) : uv.getY(j)) * h; if (k) mask.lineTo(x, y); else mask.moveTo(x, y); } mask.closePath(); }
+    if (!found) return;
+    mask.fill(); mask.stroke(); pen.drawImage(image, 0, 0);
+    const pixels = pen.getImageData(0, 0, w, h), { data } = pixels, where = mask.getImageData(0, 0, w, h).data, dye = [hex >> 16, hex >> 8 & 255, hex & 255];
+    let mean = 0, count = 0; for (let i = 0; i < data.length; i += 4) if (where[i + 3]) { mean += .3 * data[i] + .59 * data[i + 1] + .11 * data[i + 2]; count++; } mean /= count;
+    for (let i = 0; i < data.length; i += 4) { const k = where[i + 3] / 255; if (!k) continue; const shade = 1 + (1 - plain) * ((.3 * data[i] + .59 * data[i + 1] + .11 * data[i + 2]) / mean - 1); for (let c = 0; c < 3; c++) data[i + c] += (Math.min(255, dye[c] * shade) - data[i + c]) * k; }
+    pen.putImageData(pixels, 0, 0);
+    const map = m.material.map.clone(); map.source = new THREE.Source(pen.canvas); map.needsUpdate = true;
+    m.material = m.material.clone(); m.material.map = map;
+  });
+}
+// The end of the saree drawn over the head, as worn at the door in Patna. Every row of the cloth runs from one temple round
+// the back of the hair to the other. The crown follows the head; the fall lies on the back and follows that.
+export function drapeHead(root) {
+  let body = null; const bone = {};
+  root.traverse((o) => {
+    if (o.isSkinnedMesh) body ??= o;
+    const name = o.isBone && /(?:^|[:_ ]|mixamorig)(Head|Neck|Spine2)(?:_\d+)?$/i.exec(o.name)?.[1]; if (name) bone[name] ??= o;
+  });
+  const { Head, Neck, Spine2 } = bone, bones = body?.skeleton.bones;
+  if (!Head || !Neck || !Spine2) return;
+  root.updateMatrixWorld(true);
+  const at = root.worldToLocal(Head.getWorldPosition(new THREE.Vector3())), three = [Head, Neck, Spine2].map((b) => bones.indexOf(b));
+  const posed = three.map((i) => bones[i].matrixWorld.clone().multiply(body.skeleton.boneInverses[i]).multiply(body.bindMatrix));
+  // height over the head bone, half width, back, front edge
+  const rows = [[.2, .008, .0, .02], [.198, .05, -.036, .05], [.188, .086, -.064, .074], [.16, .112, -.09, .082], [.115, .126, -.106, .07], [.06, .131, -.116, .054],
+    [0, .134, -.13, .04], [-.06, .136, -.152, .03], [-.12, .14, -.172, .018], [-.18, .15, -.184, .008], [-.25, .168, -.186, 0], [-.33, .182, -.178, -.006], [-.42, .186, -.168, -.012]];
+  const N = 56, last = rows.length - 1, position = [], uv = [], skin = [], weight = [], index = [], p = new THREE.Vector3(), M = new THREE.Matrix4();
+  rows.forEach(([y, wide, back, front], r) => {
+    const low = THREE.MathUtils.smoothstep(-y, .02, .22), mid = 4 * low * (1 - low) * .5, w = [(1 - low) * (1 - mid), mid, low * (1 - mid)];
+    M.elements.fill(0); posed.forEach((m, i) => m.elements.forEach((v, j) => { M.elements[j] += v * w[i]; }));
+    M.invert();
+    for (let k = 0; k <= N; k++) {
+      const t = k / N * 2 - 1, turn = t * Math.PI / 2, fall = THREE.MathUtils.smoothstep(r, 4, last), fold = (Math.sin(t * 19 + y * 9) + .6 * Math.sin(t * 33 + 1)) * .007 * fall;
+      p.set(at.x + Math.sin(turn) * (wide + fold), at.y + y + .004 * Math.sin(t * 13) * fall, at.z + front - Math.cos(turn) * (front - back + fold));
+      p.applyMatrix4(root.matrixWorld).applyMatrix4(M);
+      position.push(p.x, p.y, p.z); skin.push(...three, 0); weight.push(...w, 0); uv.push(k / N, r / last);
+      if (r && k) { const d = r * (N + 1) + k, u = d - N - 1; index.push(u - 1, d - 1, d, u - 1, d, u); }
+    }
+  });
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skin, 4));
+  geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weight, 4));
+  geometry.setIndex(index); geometry.computeVertexNormals();
+  // dark maroon, woven flowers, a gold border along every edge that shows
+  const canvas = document.createElement('canvas'), W = canvas.width = canvas.height = 1024, pen = canvas.getContext('2d');
+  pen.fillStyle = '#4a0f16'; pen.fillRect(0, 0, W, W);
+  for (let i = 0; i < W; i += 3) { pen.fillStyle = i % 2 ? 'rgba(0,0,0,.13)' : 'rgba(255,170,130,.045)'; pen.fillRect(0, i, W, 1); pen.fillRect(i, 0, 1, W); }
+  for (let y = 0; y < 15; y++) for (let x = 0; x < 13; x++) {
+    const cx = (x + (y % 2 ? .75 : .25)) * W / 13, cy = (y + .5) * W / 15;
+    pen.fillStyle = '#94682c'; for (let k = 0; k < 5; k++) { const a = k * Math.PI * .4; pen.beginPath(); pen.arc(cx + Math.cos(a) * 5.5, cy + Math.sin(a) * 5.5, 3.4, 0, 7); pen.fill(); }
+  }
+  const border = (x, y, w, h) => { pen.fillStyle = '#8d6527'; pen.fillRect(x, y, w, h); pen.fillStyle = '#5b1117'; if (w < h) for (let i = 6; i < h; i += 16) pen.fillRect(x + w * .3, i, w * .4, 8); else for (let i = 6; i < w; i += 16) pen.fillRect(i, y + h * .3, 8, h * .4); };
+  border(0, 0, 30, W); border(W - 30, 0, 30, W); border(0, W - 34, W, 34);
+  const map = new THREE.CanvasTexture(canvas); map.colorSpace = THREE.SRGBColorSpace; map.flipY = false; map.anisotropy = 4;
+  const mesh = new THREE.SkinnedMesh(geometry, new THREE.MeshStandardMaterial({ map, roughness: .7, side: THREE.DoubleSide, envMapIntensity: .7, name: 'outfit pallu' }));
+  mesh.name = 'pallu'; mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false;
+  mesh.position.copy(body.position); mesh.quaternion.copy(body.quaternion); mesh.scale.copy(body.scale);
+  body.parent.add(mesh); mesh.updateMatrixWorld(true);
+  mesh.bind(body.skeleton, body.bindMatrix);
+}
+export function maroonSaree(root) {
+  root.traverse((m) => {
     if (!m.isMesh || !m.material.name.startsWith('outfit') || !m.material.map?.image) return;
     const { image } = m.material.map, canvas = document.createElement('canvas');
     canvas.width = image.width; canvas.height = image.height;

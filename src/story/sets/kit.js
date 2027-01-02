@@ -157,6 +157,19 @@ export function glowTex() {
     g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
   }, { srgb: false });
 }
+// a curl of steam: overlapping soft streaks, so a few of them drifting up never read as round puffs
+export function wispTex(seed = 5) {
+  return canvasTex(64, 128, (g, w, h) => {
+    const R = rng(seed);
+    for (let k = 0; k < 26; k++) {
+      const t = R(), x = w / 2 + Math.sin(t * 7 + seed) * w * .2 + (R() - .5) * w * .22, y = h * (.14 + t * .72), r = w * (.06 + R() * .13);
+      g.save(); g.translate(x, y); g.rotate((R() - .5) * .9); g.scale(.55, 1.9);
+      const gr = g.createRadialGradient(0, 0, 0, 0, 0, r);
+      gr.addColorStop(0, `rgba(255,255,255,${.1 + R() * .16})`); gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = gr; g.fillRect(-r, -r, r * 2, r * 2); g.restore();
+    }
+  });
+}
 export const DEVA = '"RXDeva", "Noto Sans Devanagari", "Kohinoor Devanagari", sans-serif';
 export const LATIN = '"Helvetica Neue", Arial, sans-serif';
 

@@ -129,43 +129,50 @@ export function storyPlaces(world) {
 
   const revealCamera = {
     from: [snatchPoint.x - 2.6, snatchPoint.y + 1.65, snatchPoint.z - 2.2],
-    to: [snatchPoint.x + 18, snatchPoint.y + 165, snatchPoint.z + 48],
-    look: [snatchPoint.x + 120, snatchPoint.y + 4, snatchPoint.z + 60],
+    // high over the forecourt: the Mahavir Mandir spires, the flag and the station with the city behind them
+    to: [snatchPoint.x + 4, snatchPoint.y + 46, snatchPoint.z - 108],
+    look: [snatchPoint.x + 6, snatchPoint.y + 9, snatchPoint.z + 40],
   };
 
   // Reserved gap in the station's parked auto row, forecourtAt(-35.5, AUTO_BAY_U).
   const autoStand = pt(-1837.263, -315.877, 1.95, wY);
 
+  // Auto ride montage: each stop of the route with its camera cuts, in the frame of the moving auto
+  // (x towards the footpath, where Raghu sits; z ahead).
   const montageShots = [
     {
       label: 'Station Road · Patna Junction',
       path: AUTO_ROUTE.slice(7, 10),
-      // Clear the canopy of autos queued ahead at the station.
-      cameraOffset: [1.1, 3.55, 5.15],
-      pose: (v) => [v.x + 7.5, v.y + 2.2, v.z - 6.0],
-      lookOffset: [0, 1.0, 0],
+      cuts: [
+        { offset: [1.55, 1.62, 5.5], aim: [0, 1.12, 0], lens: 27, duration: 2.7 },
+        { offset: [2.5, 1.5, 1.35], aim: [.1, 1.16, -.5], lens: 23, duration: 2.5 },
+      ],
     },
     {
       label: 'Boring Canal · Bailey Road',
       // Stay on the straight canal stretch. The earlier eased bend cut across a grass verge.
       path: AUTO_ROUTE.slice(54, 56),
-      cameraOffset: [-.85, 2.42, -4.9],
-      pose: (v) => [v.x - 8.0, v.y + 2.5, v.z + 6.5],
-      lookOffset: [0, 1.0, 0],
+      cuts: [
+        { offset: [-.85, 2.1, -5.1], aim: [0, 1.15, 0], lens: 26, duration: 2.3 },
+        { offset: [1.15, 1.5, 4.7], aim: [0, 1.12, 0], lens: 27, duration: 2.2 },
+      ],
     },
     {
       label: 'JP Ganga Path',
       path: AUTO_ROUTE.slice(99, 105),
-      pose: (v) => [v.x + 9.0, v.y + 3.2, v.z + 7.5],
-      lookOffset: [0, 1.0, 0],
+      cuts: [
+        { offset: [2.9, 1.55, 1.9], aim: [0, 1.2, -.3], lens: 22, duration: 2.8 },
+        { offset: [1.9, 1.75, 5.9], aim: [0, 1.2, 0], lens: 25, duration: 2.5 },
+      ],
     },
     {
       label: 'Digha · Arriving',
       // Start on the residential lane below the ramp, clear of the stacked road.
       path: AUTO_ROUTE.slice(149),
-      cameraOffset: [.45, 2.15, -5.2],
-      pose: (v) => [v.x + 6.0, v.y + 2.3, v.z + 7.0],
-      lookOffset: [0, 0.9, 0],
+      cuts: [
+        { offset: [.45, 2.05, -5.2], aim: [0, 1, 0], lens: 26, duration: 2.5 },
+        { offset: [1.35, 1.6, 5.1], aim: [0, 1.12, 0], lens: 27, duration: 2.6 },
+      ],
     },
   ];
 
