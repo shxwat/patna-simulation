@@ -1,6 +1,6 @@
 # Naya Shehar · Act 1
 
-New Game starts on the train. Continue resumes at the beginning of the saved scene. Each playable delivery includes pickup, riding, stopping and handing the order to a customer. Enter advances dialogue. Escape skips a cinematic when the skip control is shown. The scripted drive and delivery objectives still require player input.
+The title has Play for free roam and a second button for the story: Story Mode starts on the train, Continue Story resumes at the beginning of the saved scene and Replay Story plays a finished act again. Play and the place saved in free roam are never touched by the story. An act left unfinished is also under Story in the pause menu. Each playable delivery includes pickup, riding, stopping and handing the order to a customer. Enter advances dialogue. Escape skips a cinematic when the skip control is shown. The scripted drive and delivery objectives still require player input.
 
 | Chapter | Saved scenes | Player actions |
 | --- | --- | --- |
@@ -18,7 +18,7 @@ The dialogue takes are synthesized Hindi performances. The current and next line
 
 The storage key remains `patna.career.v1`. Scene IDs in `src/story/progress.js` are the stable checkpoint keys. The old numeric chapter field cannot distinguish finishing chai from finishing Act 1. A prior introduction win resumes at the convoy. Only completing the extended script sets `act1Complete`. A legacy job stays archived in its original slot, with story progress in `arrivalCheckpoint`. Legacy routes remain available to old test tools but the game only imports their save schema.
 
-The three days of delivery earnings are applied when advancing to the next scene. Reloading the same checkpoint and replaying the act do not pay them again. Starting a new game replaces the save after confirmation.
+The three days of delivery earnings are applied when advancing to the next scene. Reloading the same checkpoint and replaying the act do not pay them again. Services in free roam stay free; the career book with prices opens only with `?storymode`.
 
 ## Local checks
 

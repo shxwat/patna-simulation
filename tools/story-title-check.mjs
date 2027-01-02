@@ -1,4 +1,4 @@
-// Story mode is off the menu (src/story/enabled.js): every kind of save opens in free roam and no story save is lost.
+// Story mode stands beside Play: every kind of save still opens in free roam with one press, and no story save is lost.
 import assert from 'node:assert/strict';
 import { launch, openPage } from './headless.mjs';
 import { fresh, saveKey } from '../src/gameplay/career-save.js';
@@ -9,6 +9,7 @@ const saves = {
   midway: { ...fresh(), cash: 4321, run },
   finished: { ...fresh(), chapter: 1, act1Complete: true, records: { arrival: { wins: 1, time: 300, grade: 'S' } } },
 };
+const words = { first: /Story Mode\s*Act 1 · Naya Shehar/i, midway: /Continue Story\s*Apni Kamai · Mahavir Mandir/i, finished: /Replay Story\s*Act 1/i };
 const names = process.argv[2] ? [process.argv[2]] : Object.keys(saves);
 for (const name of names) {
   const { browser, context } = await launch({ width: 1024, height: 600 });
@@ -21,9 +22,10 @@ for (const name of names) {
     const play = page.locator('#playCity');
     const shows = async (label) => {
       await play.waitFor();
-      assert.equal(await page.locator('#playStory').isVisible(), false);
       assert.equal(await play.locator('strong').textContent(), label);
-      assert.doesNotMatch(await page.locator('#start').innerText(), /act 1|naya shehar|new game|chapter/i);
+      assert.equal(await page.evaluate(() => document.activeElement.id), 'playCity');
+      await page.waitForFunction(() => window.__game && document.getElementById('loading')?.dataset.choosing);
+      assert.match(await page.locator('#playStory').innerText(), words[name]);
     };
     await shows('Play');
     if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/' + name + '-title.png' });
@@ -34,8 +36,7 @@ for (const name of names) {
 
     await page.keyboard.press('Escape');
     await page.locator('[data-act="resume"]').waitFor();
-    assert.equal(await page.locator('[data-act="progress"]').isVisible(), false);
-    assert.doesNotMatch(await page.locator('#pause').innerText(), /garage|progress/i);
+    assert.equal(await page.locator('[data-act="progress"]').innerText(), 'Story');
     if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/' + name + '-pause.png' });
     await page.locator('[data-act="resume"]').click();
 
@@ -58,13 +59,20 @@ for (const name of names) {
     assert.equal(net.files.some(([f]) => /src\/story\/(index|chapter1)\.js$/.test(f)), false, 'story downloaded');
     assert.deepEqual(errors, []);
 
-    // Switched back on, the unfinished act is where it was left.
+    // Services cost nothing, and the book offers the story alone.
+    await page.keyboard.press('Escape');
+    await page.locator('[data-act="progress"]').click();
+    assert.match(await page.locator('#career').innerText(), /story/i);
+    assert.doesNotMatch(await page.locator('#career').innerText(), /₹|garage|property|rep\b/i);
+    if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/' + name + '-book.png' });
+
+    // The story goes on where it was left, and free roam keeps its place meanwhile.
     if (name === 'midway') {
-      await page.close();
-      const back = await openPage(context, '?storymode&debug&live=0&q=low&loc=marine-drive');
-      await back.page.locator('#playCity').waitFor({ timeout: 120000 });
-      assert.match(await back.page.locator('#playCity').innerText(), /Continue\s+Apni Kamai · Mahavir Mandir/);
-      assert.equal(await back.page.locator('#playStory').isVisible(), true);
+      await page.reload();
+      await page.locator('#playStory').click();
+      await page.waitForFunction(() => window.__game?.story?.current?.id === 'mandir' && !document.getElementById('loading'));
+      const during = JSON.parse(await page.evaluate((key) => localStorage.getItem(key), saveKey));
+      assert.ok(Math.hypot(during.freePose.x - walked[0], during.freePose.z - walked[1]) < 1);
     }
     console.log('PASS', name);
   } finally {

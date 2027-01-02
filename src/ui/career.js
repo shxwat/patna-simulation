@@ -2,7 +2,7 @@ import { label, fresh, restore } from '../gameplay/career-save.js';
 import { account } from './account.js';
 import { trapFocus } from './focus.js';
 import { checkpoints, earnings, resumeAct } from '../story/progress.js';
-import { storyMode } from '../story/enabled.js';
+import { careerBook, storyMode } from '../story/enabled.js';
 import { garage, garageIds, garageType } from '../vehicles/catalog.js';
 import { specFor } from '../vehicles/vehicle-specs.js';
 
@@ -12,8 +12,8 @@ const button = (action, name, disabled = false) =>
 const row = (title, desc, cta) =>
   `<article><div><strong>${title}</strong><small>${desc}</small></div>${cta}</article>`;
 const tabs = ['Story', 'Garage', 'Property'];
-// Free roam has no jobs to earn from, so services cost nothing while the story is hidden.
-const fee = (n) => (storyMode ? n : 0);
+// Free roam has no jobs to earn from, so services cost nothing.
+const fee = (n) => (careerBook ? n : 0);
 const priced = (name, n) => name + (fee(n) ? ' ' + money(n) : '');
 const figures = (id) => {
   const s = specFor(garageType(id), id);
@@ -45,14 +45,13 @@ export function createCareer(game) {
   }
   read();
   const arrivalComplete = () => s.act1Complete === true;
-  // With the story hidden an unfinished act stays in the save, and free roam goes on beside it.
-  const roaming = () => !storyMode || (arrivalComplete() && !s.run);
   function playArrival() {
     return startCineChapter(arrivalComplete() && !s.run, s.run?.scene);
   }
   function save() {
     if (account.leaving) return;
-    if (roaming() && !storyPlaying) {
+    // an unfinished act stays in the save, and free roam goes on beside it
+    if (!storyPlaying) {
       const pose = game.safePose?.();
       if (pose) s.freePose = pose;
     }
@@ -94,7 +93,7 @@ export function createCareer(game) {
     const chapter = checkpoints.get(s.run?.scene);
     const completed = arrivalComplete() ? 3 : (chapter?.number ?? 1) - 1;
     let body;
-    if (storyMode && (!active || tab === 0)) {
+    if (storyMode && (!careerBook || !active || tab === 0)) {
       const action = s.run ? 'Continue' : arrivalComplete() ? 'Replay Act 1' : 'Start';
       body = `<section class="career-cover"><small>ACT 1 · ${chapter ? 'CHAPTER ' + chapter.number : completed ? 'COMPLETE' : 'CHAPTER 1'}</small>
         <h2>${chapter?.title ?? 'Naya Shehar'}</h2><div>${chapter?.detail ?? 'Apna Shehar, Apna Raaj'}</div>
@@ -134,9 +133,9 @@ export function createCareer(game) {
     const progress = Math.round((completed * 100) / count);
     const scrolled = panel.querySelector('.pages')?.scrollTop ?? 0,
       slid = panel.querySelector('.shelves')?.scrollLeft ?? 0;
-    panel.innerHTML = `<div class="book"><header><div>${storyMode ? `<small>Patna · ${completed} of ${count}</small><h2>${money(s.cash)} · ${s.rep} REP</h2>` : `<small>Patna</small><h2>Garage</h2>`}</div>${button('close', 'Resume')}</header>
+    panel.innerHTML = `<div class="book"><header><div>${careerBook ? `<small>Patna · ${completed} of ${count}</small><h2>${money(s.cash)} · ${s.rep} REP</h2>` : `<small>Patna</small><h2>${storyMode ? 'Story' : 'Garage'}</h2>`}</div>${button('close', 'Resume')}</header>
       ${storyMode ? `<div class="chapters"><div style="width:${progress}%"></div></div>` : ''}
-      ${active && storyMode ? '<nav>' + tabs.map((n, i) => button('tab' + i, n, i === tab)).join('') + '</nav>' : ''}
+      ${active && careerBook ? '<nav>' + tabs.map((n, i) => button('tab' + i, n, i === tab)).join('') + '</nav>' : ''}
       <div class="pages">${!saved ? '<p>Save unavailable · progress may be lost</p>' : ''}
       ${body}</div>${notice ? `<p class="answer" role="alert">${notice}</p>` : ''}</div>`;
     panel.querySelector('.pages').scrollTop = scrolled;
@@ -228,7 +227,7 @@ export function createCareer(game) {
           } else {
             // A stopped chapter is resumable from its latest onScene save.
             save();
-            hud.toast('Story paused · Pause → Progress', 4);
+            hud.toast('Story paused · Pause → Story to go on', 4);
           }
         },
       })
@@ -237,7 +236,7 @@ export function createCareer(game) {
         // Loading can reject before the director has entered a single scene.
         // Keep any previous checkpoint and make a retry available from the pause menu.
         save();
-        hud.toast('Story could not load · Pause → Progress to retry', 5);
+        hud.toast('Story could not load · Pause → Story to retry', 5);
         console.error('[career story]', err);
       });
   }
@@ -299,7 +298,7 @@ export function createCareer(game) {
       if (car.impact > 5 && damageCd <= 0) {
         s.health = Math.max(0, s.health - (car.impact - 4) * 1.2);
         damageCd = 0.7;
-        if (s.run && storyMode) s.run.hits++;
+        if (s.run && careerBook) s.run.hits++;
       }
     }
     if ((flush += dt) > 5) {
@@ -320,11 +319,10 @@ export function createCareer(game) {
     get entry() {
       const chapter = checkpoints.get(s.run?.scene);
       return {
-        canContinue: !storyMode || !!s.run || arrivalComplete() || !!s.freePose,
-        hasProgress: !!pausedRun || !!s.run || arrivalComplete() || !!s.freePose,
-        title: storyMode || s.freePose ? 'Continue' : 'Play',
-        detail: !storyMode || (!chapter && !arrivalComplete()) ? 'Patna · Free roam'
-          : chapter ? chapter.title + ' · ' + chapter.detail : 'Patna · Act 1 complete',
+        title: s.freePose ? 'Continue' : 'Play',
+        // the story goes on where it was left, and never touches what free roam has saved
+        story: chapter ? 'Continue Story' : arrivalComplete() ? 'Replay Story' : 'Story Mode',
+        detail: chapter ? chapter.title + ' · ' + chapter.detail : 'Act 1 · Naya Shehar · Strong language and violence',
       };
     },
     // saves now and tells whether this browser keeps it
@@ -332,10 +330,6 @@ export function createCareer(game) {
       if (active) save();
       account.flush();
       return active && saved;
-    },
-    resetProgress() {
-      pausedRun = null;
-      s = fresh();
     },
     continueWorld() {
       active = true;
